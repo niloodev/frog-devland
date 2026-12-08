@@ -656,7 +656,9 @@ mod tests {
         drop(held);
         assert!(wipe(&root, Some(&root)).is_err(), "só pasta .avd");
         // Fora da pasta dos AVDs e do perfil: recusa.
-        assert!(!avd_dir_ok(&d, Some(&root.join("outra"))) || d.starts_with(frog_devland_win::system::user_profile().unwrap()));
+        // (a pasta temporária pode estar no perfil: então ainda vale; compara resolvido, sem nome curto 8.3)
+        let in_profile = inside(&d, frog_devland_win::system::user_profile().unwrap());
+        assert_eq!(avd_dir_ok(&d, Some(&root.join("outra"))), in_profile);
         let _ = std::fs::remove_dir_all(&root);
     }
     #[test]
