@@ -1,4 +1,6 @@
-<h1 align="center">🐸 Frog Devland</h1>
+<p align="center">
+  <img src="./docs/assets/frog-devland-banner.png" alt="Frog Devland — desktop islands for developers on Windows 11" width="100%">
+</p>
 
 <h4 align="center">Floating desktop "islands" for Windows 11 developers: system, WSL, Docker, Android emulators, projects and PC cleanup in a small native window that follows the Fluent look. Built in Rust with <a href="https://iced.rs/" target="_blank">iced</a>.</h4>
 
