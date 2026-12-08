@@ -191,7 +191,7 @@ impl Docker {
 pub(crate) fn decode(b: &[u8]) -> String {
     let utf16 = b.len() >= 4 && b.len().is_multiple_of(2) && b.iter().skip(1).step_by(2).filter(|&&x| x == 0).count() * 2 > b.len() / 2;
     if utf16 {
-        let w: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let w: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         String::from_utf16_lossy(&w)
     } else {
         String::from_utf8_lossy(b).into_owned()

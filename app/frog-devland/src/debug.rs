@@ -88,7 +88,7 @@ fn bmp(path: &std::path::Path, s: &window::Screenshot) {
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&32u16.to_le_bytes());
     out.extend_from_slice(&[0u8; 24]);
-    for px in s.rgba.chunks_exact(4) {
+    for px in s.rgba.as_chunks::<4>().0 {
         out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
     }
     if let Err(e) = std::fs::write(path, out) {

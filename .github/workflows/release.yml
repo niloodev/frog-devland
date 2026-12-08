@@ -14,9 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      # Versão fixa (a do desenvolvimento): lint novo do clippy não quebra a Release de surpresa.
+      # Atualizar de propósito junto com o toolchain local.
+      - name: Toolchain
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --component clippy
+          rustup default 1.96.0
 
       - uses: Swatinem/rust-cache@v2
 
