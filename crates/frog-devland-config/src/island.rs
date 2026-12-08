@@ -27,6 +27,21 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    /// Valor no `config.toml` (`top-right`…).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::Top => "top",
+            Self::TopRight => "top-right",
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+            Self::BottomLeft => "bottom-left",
+            Self::Bottom => "bottom",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+
     /// Alinhamento `(x, y)` em -1/0/1.
     pub fn align(self) -> (i8, i8) {
         match self {
@@ -108,6 +123,25 @@ impl Island {
         }
         if !MODULES.contains(&self.module.as_str()) {
             errs.push(format!("island '{id}': module '{}' desconhecido (conhecidos: {})", self.module, MODULES.join(", ")));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `key()` (gravado pelas Opções) volta à mesma âncora pelo serde: os dois nomes não divergem.
+    #[test]
+    fn anchor_key_round_trips() {
+        #[derive(Deserialize)]
+        struct W {
+            anchor: Anchor,
+        }
+        use Anchor::*;
+        for a in [TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight] {
+            let w: W = toml::from_str(&format!("anchor = \"{}\"", a.key())).unwrap();
+            assert_eq!(w.anchor, a);
         }
     }
 }

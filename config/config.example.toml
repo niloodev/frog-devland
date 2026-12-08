@@ -2,8 +2,8 @@
 # Inválido → a config anterior é mantida e o erro vai para %LOCALAPPDATA%\frog-devland\frog-devland.log.
 # Ilhas vivem no desktop (atrás das janelas); "mostrar área de trabalho" (Win+D) traz para cima.
 
-# anchor = top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right
-# offset = [x, y] em DIPs além da margem (theme: space.edge); size = [largura, altura máxima] em DIPs (largura: puxe a borda esquerda, mín. 400; a Dev ajusta a altura ao conteúdo; acima disso, rola)
+# anchor = top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right (Opções › Canto da tela grava um dos 4 cantos)
+# offset = [x, y] em DIPs além da margem (theme: space.edge); size = [largura, altura máxima] em DIPs (largura: puxe a borda de dentro (a direita se a ilha está à esquerda), mín. 400; a Dev ajusta a altura ao conteúdo; acima disso, rola)
 # monitor = "primary" (padrão) | "secondary" (1º monitor não principal; com um só, o principal) | "all" (uma cópia por monitor)
 [[island]]
 id = "dev"

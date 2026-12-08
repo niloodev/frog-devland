@@ -12,8 +12,8 @@ use std::path::PathBuf;
 pub struct Ctx {
     /// Pasta da config.
     pub dir: PathBuf,
-    /// `[[island]]` da Dev: id, monitor (`primary`/`secondary`/`all`) e tamanho.
-    pub island: Option<(String, &'static str, [u32; 2])>,
+    /// `[[island]]` da Dev: id, monitor (`primary`/`secondary`/`all`), tamanho e âncora (`top-right`…).
+    pub island: Option<(String, &'static str, [u32; 2], &'static str)>,
     /// `theme.toml`: `mode` e `backdrop`.
     pub mode: &'static str,
     /// Ver [`Ctx::mode`].

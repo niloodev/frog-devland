@@ -66,7 +66,9 @@ unsafe extern "system" fn always_active(
         WM_NCPAINT, WM_WINDOWPOSCHANGING,
     };
     // SAFETY: repasse ao próximo proc da cadeia com argumentos recebidos do sistema; o HDC de
-    // WM_ERASEBKGND e o WINDOWPOS de WM_WINDOWPOSCHANGING são válidos durante a mensagem.
+    // WM_ERASEBKGND e o WINDOWPOS de WM_WINDOWPOSCHANGING são válidos durante a mensagem. As propriedades
+    // da janela (`GetPropW`/`RemovePropW`) só guardam inteiro/marcador, nunca desreferenciados; saem em
+    // WM_NCDESTROY.
     unsafe {
         match msg {
             // Camada desktop (`data` = PIN_BOTTOM): qualquer mudança de ordem Z volta para o fundo.
@@ -92,15 +94,21 @@ unsafe extern "system" fn always_active(
                 FillRect(HDC(wp.0 as *mut _), &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
                 LRESULT(1)
             }
-            // Borda esquerda (6 px) redimensiona na horizontal: a ilha fica ancorada à direita.
+            // A borda do lado de dentro da tela (6 px) redimensiona na horizontal: a esquerda (ilha à direita,
+            // padrão) ou a direita (ilha à esquerda, `set_resize_right`).
             windows::Win32::UI::WindowsAndMessaging::WM_NCHITTEST => {
-                use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, HTLEFT};
+                use windows::Win32::UI::WindowsAndMessaging::{GetPropW, GetWindowRect, HTLEFT, HTRIGHT};
                 let x = i32::from(lp.0 as u16 as i16);
                 let mut r = RECT::default();
-                if GetWindowRect(h, &mut r).is_ok() && x >= r.left && x < r.left + RESIZE_EDGE {
-                    LRESULT(HTLEFT as isize)
-                } else {
-                    DefSubclassProc(h, msg, wp, lp)
+                let near = GetWindowRect(h, &mut r).is_ok().then(|| (x >= r.left && x < r.left + RESIZE_EDGE, x < r.right && x >= r.right - RESIZE_EDGE));
+                // A propriedade só é lida perto de uma borda (o hit-test chega a cada movimento do mouse).
+                match near {
+                    Some((left, right_edge)) if left || right_edge => match (!GetPropW(h, RESIZE_RIGHT_PROP).0.is_null(), left, right_edge) {
+                        (false, true, _) => LRESULT(HTLEFT as isize),
+                        (true, _, true) => LRESULT(HTRIGHT as isize),
+                        _ => DefSubclassProc(h, msg, wp, lp),
+                    },
+                    _ => DefSubclassProc(h, msg, wp, lp),
                 }
             }
             // Largura mínima (px) guardada na propriedade da janela por `set_min_width`.
@@ -121,6 +129,7 @@ unsafe extern "system" fn always_active(
             WM_NCDESTROY => {
                 use windows::Win32::UI::WindowsAndMessaging::RemovePropW;
                 let _ = RemovePropW(h, MIN_WIDTH_PROP);
+                let _ = RemovePropW(h, RESIZE_RIGHT_PROP);
                 let _ = RemoveWindowSubclass(h, Some(always_active), SUBCLASS_ID);
                 DefSubclassProc(h, msg, wp, lp)
             }
@@ -131,8 +140,10 @@ unsafe extern "system" fn always_active(
 
 /// `data` da subclass: manter a janela no fundo da ordem Z.
 const PIN_BOTTOM: usize = 1;
-/// Faixa da borda esquerda que redimensiona (px).
+/// Faixa da borda que redimensiona (px).
 const RESIZE_EDGE: i32 = 6;
+/// Propriedade da janela: redimensiona pela borda direita (ilha ancorada à esquerda).
+const RESIZE_RIGHT_PROP: windows::core::PCWSTR = windows::core::w!("devland.right");
 /// Propriedade da janela com a largura mínima (px).
 const MIN_WIDTH_PROP: windows::core::PCWSTR = windows::core::w!("devland.minw");
 
@@ -146,6 +157,20 @@ pub fn set_min_width(h: SurfaceHwnd, dips: u32) {
         let dpi = GetDpiForWindow(h.hwnd()).max(96);
         let px = (i64::from(dips) * i64::from(dpi) / 96).clamp(0, 16_384) as isize;
         let _ = SetPropW(h.hwnd(), MIN_WIDTH_PROP, Some(windows::Win32::Foundation::HANDLE(px as *mut _)));
+    }
+}
+
+/// Borda que redimensiona: `true` = direita (ilha ancorada à esquerda), `false` = esquerda (padrão).
+pub fn set_resize_right(h: SurfaceHwnd, right: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
+    // SAFETY: HWND validado (vivo, nosso); a propriedade guarda só um marcador (sem ponteiro de verdade)
+    // e é removida em WM_NCDESTROY.
+    unsafe {
+        if right {
+            let _ = SetPropW(h.hwnd(), RESIZE_RIGHT_PROP, Some(windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut())));
+        } else {
+            let _ = RemovePropW(h.hwnd(), RESIZE_RIGHT_PROP);
+        }
     }
 }
 

@@ -253,7 +253,12 @@ impl Nilo {
             },
         )];
         geral.push(option_row(l, "Notificações", toggler(self.cfg.notify).on_toggle(move |v| set(Change::NiloBool("notify", v))).size(20).into()));
-        if let Some((id, monitor, size)) = &o.ctx.island {
+        if let Some((id, monitor, size, anchor)) = &o.ctx.island {
+            // Canto da tela (os 4 cantos; outra âncora feita à mão na config fica sem seleção).
+            let corners = [((-1, -1), "Superior esquerdo", "top-left"), ((1, -1), "Superior direito", "top-right"), ((-1, 1), "Inferior esquerdo", "bottom-left"), ((1, 1), "Inferior direito", "bottom-right")];
+            let sel = corners.iter().position(|(_, _, v)| v == anchor).unwrap_or(usize::MAX);
+            let id1 = id.clone();
+            geral.push(option_row(l, "Canto da tela", kit::corner_picker(l, &corners.map(|c| (c.0, c.1)), sel, move |i| set(Change::IslandAnchor(id1.clone(), corners[i].2)))));
             let mons = [("Principal", "primary"), ("Secundário", "secondary"), ("Todos", "all")];
             let sel = mons.iter().position(|(_, v)| v == monitor).unwrap_or(0);
             let id2 = id.clone();

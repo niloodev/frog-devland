@@ -1,5 +1,10 @@
 # Validação visual (acumulada)
 
+## Opções › Canto da tela (2026-12-07)
+- [ ] Os 4 cantos (telinha com o quadradinho; o atual em destaque) movem a ilha na hora; a escolha fica em `anchor` na config.
+- [ ] Embaixo, a altura cresce para cima; em cima, para baixo. Nada sai da área de trabalho (barra de tarefas).
+- [ ] À esquerda, a borda que alarga é a **direita**; à direita, a esquerda.
+
 ## I4.4: aba Limpeza (2026-12-07)
 - [ ] Trilho: Geral, Desenvolvimento, Docker, Projetos, **Limpeza** (lixeira) e ⚙ Opções.
 - [ ] **Disco C:**: livre/total batem com o Explorer; a barra muda de cor com o disco cheio.

@@ -11,6 +11,8 @@ pub enum Change {
     IslandSize(String, [u32; 2]),
     /// `[[island]]` de `id`: `monitor = "…"`.
     IslandMonitor(String, &'static str),
+    /// `[[island]]` de `id`: `anchor = "…"` (canto/posição).
+    IslandAnchor(String, &'static str),
     /// `[nilo]`: chave de texto.
     NiloText(&'static str, String),
     /// `[nilo]`: chave booleana.
@@ -51,6 +53,9 @@ pub fn edit(cfg: &str, theme: &str, c: &Change) -> Result<(String, String), Stri
         }
         Change::IslandMonitor(id, m) => {
             keep_comment(&mut island(&mut doc, id)?["monitor"], Value::from(*m));
+        }
+        Change::IslandAnchor(id, a) => {
+            keep_comment(&mut island(&mut doc, id)?["anchor"], Value::from(*a));
         }
         Change::NiloText(k, v) => keep_comment(table(&mut doc, "nilo").entry(k).or_insert(Item::None), Value::from(v.as_str())),
         Change::NiloBool(k, v) => keep_comment(table(&mut doc, "nilo").entry(k).or_insert(Item::None), Value::from(*v)),
@@ -98,6 +103,9 @@ mod tests {
     fn edits_keep_comments() {
         let (c, _) = edit(CFG, THEME, &Change::IslandMonitor("dev".into(), "secondary")).unwrap();
         assert!(c.contains("monitor = \"secondary\" # onde") && c.starts_with("# topo"));
+        let (c, _) = edit(CFG, THEME, &Change::IslandAnchor("dev".into(), "bottom-left")).unwrap();
+        assert!(c.contains("anchor = \"bottom-left\""), "cria a chave se faltar");
+        crate::parse(&c, THEME).unwrap();
         let (c, _) = edit(CFG, THEME, &Change::NiloText("distro", "Debian".into())).unwrap();
         assert!(c.contains("distro = \"Debian\" # nome"));
         let (c, _) = edit(CFG, THEME, &Change::IslandSize("dev".into(), [480, 640])).unwrap();

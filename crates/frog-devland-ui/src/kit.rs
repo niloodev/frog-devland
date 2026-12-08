@@ -123,21 +123,65 @@ pub fn count_badge<'a, M: 'a>(l: &Look, n: u32) -> Element<'a, M> {
 
 /// Controle segmentado: trilho com os itens; o selecionado vira "cartão" com contorno.
 pub fn segmented<'a, M: Clone + 'a>(l: &Look, items: &[&'a str], selected: usize, on: impl Fn(usize) -> M) -> Element<'a, M> {
+    segmented_with(l, items.len(), selected, |i, sel| plain(items[i], CAPTION, if sel { FONT_STRONG } else { FONT }).into(), |_| None, on)
+}
+
+/// Marca do canto dentro da "telinha" do [`corner_picker`] (DIPs).
+const CORNER_MARK: (f32, f32) = (6.0, 4.0);
+
+/// Seletor de canto da tela: segmentado com uma "telinha" (`ICON`×`ICON_SM`) por item e a marca no canto
+/// `(x, y)` (-1/1); a dica de cada item é o rótulo.
+pub fn corner_picker<'a, M: Clone + 'a>(l: &Look, corners: &[((i8, i8), &'a str)], selected: usize, on: impl Fn(usize) -> M) -> Element<'a, M> {
+    let (sec, txt, accent) = (l.text_secondary(), l.text(), l.accent);
+    let (w, h) = (crate::ICON, crate::ICON_SM);
+    segmented_with(
+        l,
+        corners.len(),
+        selected,
+        |i, sel| {
+            let ((x, y), _) = corners[i];
+            let (frame, dot) = if sel { (txt, accent) } else { (sec, sec) };
+            let mark = container(Space::new().width(CORNER_MARK.0).height(CORNER_MARK.1))
+                .style(move |_| container::Style { background: Some(Background::Color(dot)), border: Border { radius: 1.0.into(), ..Border::default() }, ..Default::default() });
+            let mut screen = container(mark).width(w).height(h).padding(SPACE_XXS);
+            screen = if x < 0 { screen.align_left(w) } else { screen.align_right(w) };
+            screen = if y < 0 { screen.align_top(h) } else { screen.align_bottom(h) };
+            screen.style(move |_| container::Style { border: Border { radius: (RADIUS_CONTROL / 2.0).into(), width: 1.0, color: frame }, ..Default::default() }).into()
+        },
+        |i| Some(corners[i].1),
+        on,
+    )
+}
+
+/// Segmentado genérico: `face(i, selecionado)` desenha cada item; `tip(i)` = dica opcional.
+fn segmented_with<'a, M: Clone + 'a>(
+    l: &Look,
+    n: usize,
+    selected: usize,
+    face: impl Fn(usize, bool) -> Element<'a, M>,
+    tip_of: impl Fn(usize) -> Option<&'a str>,
+    on: impl Fn(usize) -> M,
+) -> Element<'a, M> {
     let (track, card_bg, stroke, txt, sec) = (l.control_fill()[0], l.card_selected(), l.stroke(), l.text(), l.text_secondary());
+    let hover = l.subtle_fill()[0];
     let mut row = Row::new().spacing(SPACE_XXS);
-    for (i, label) in items.iter().enumerate() {
+    for i in 0..n {
         let sel = i == selected;
-        let b = button(container(plain(*label, CAPTION, if sel { FONT_STRONG } else { FONT })).center_y(20).padding([0, 10]))
+        let b = button(container(face(i, sel)).center_y(20).padding([0, 10]))
             .height(20)
             .padding(0)
             .on_press_maybe((!sel).then(|| on(i)))
             .style(move |_, st| ButtonStyle {
-                background: sel.then_some(Background::Color(card_bg)),
+                // Não selecionado com hover: preenchimento sutil (retorno também para itens desenhados).
+                background: if sel { Some(Background::Color(card_bg)) } else { matches!(st, Status::Hovered).then_some(Background::Color(hover)) },
                 text_color: if sel || matches!(st, Status::Hovered) { txt } else { sec },
                 border: Border { radius: (RADIUS_CONTROL - 2.0).into(), width: if sel { 1.0 } else { 0.0 }, color: stroke },
                 ..ButtonStyle::default()
             });
-        row = row.push(b);
+        row = row.push(match tip_of(i) {
+            Some(t) => tip(l, b, t),
+            None => b.into(),
+        });
     }
     container(row)
         .padding(2)

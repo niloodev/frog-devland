@@ -1,4 +1,4 @@
-﻿//! Frog Devland: ilhas flutuantes no desktop (iced daemon), no visual do Windows 11, com hot-reload.
+//! Frog Devland: ilhas flutuantes no desktop (iced daemon), no visual do Windows 11, com hot-reload.
 //! Uso: `frog-devland [--config <dir>]`. Config: `%APPDATA%\frog-devland\{config,theme}.toml` (criados no 1º uso).
 //! Log: `%LOCALAPPDATA%\frog-devland\frog-devland.log`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -66,7 +66,7 @@ enum Msg {
     DebugShot(usize),
     /// Depuração: ir para a aba `n` da Dev (a captura vem depois).
     DebugTab(usize),
-    /// Uma janela mudou de tamanho (o usuário puxou a borda esquerda).
+    /// Uma janela mudou de tamanho (o usuário puxou a borda de dentro).
     Resized(window::Id, iced::Size),
     /// Fim da espera para gravar a largura nova.
     SaveWidth,
@@ -201,7 +201,7 @@ impl App {
                 MonitorSel::Secondary => "secondary",
                 MonitorSel::All => "all",
             };
-            (s.id.clone(), m, s.size)
+            (s.id.clone(), m, s.size, s.anchor.key())
         });
         let t = &self.loaded.theme;
         nilo::Ctx {

@@ -40,7 +40,7 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 - **Pausa**: `winevents::Event::Covered` (todas as ilhas inteiramente cobertas por janelas acima delas na ordem Z) ou `display::Event::Screen(false)` (tela apagada/sessão bloqueada) → `nilo::set_paused(true)` + `Nilo::set_visible(false)` (coleta dorme numa `Condvar`, animação e vigia do Docker param; detalhes em `nilo/SUMMARY.md` e `frog-devland-win/SUMMARY.md`). Troca logada.
 - **Win+D**: `winevents::Event::Desktop` — desktop em primeiro plano → `Layer::Raised` (acima do desktop, sem topmost); sai → `Layer::Desktop`.
 - **Atalho**: `display::Event::Hotkey` (Win+Shift+D) → `Layer::Front` (topmost) + `winevents::set_front(true)`; `winevents::Event::Foreground` (> 400 ms depois) ou o atalho de novo → camada anterior + `set_front(false)` (o vigia reavalia a cobertura: jogo por cima volta a pausar). Ocupado: `HotkeyTaken` → log.
-- **Largura**: borda esquerda 6 px (`HTLEFT`; mín. 400 ou `size[0]`, máx. 1600) → `Resized` → vale para as cópias → 600 ms depois do último evento, `edit::apply` grava `size[0]`.
+- **Largura**: borda de dentro, 6 px (`HTLEFT`; `HTRIGHT` se ancorada à esquerda; mín. 400 ou `size[0]`, máx. 1600) → `Resized` → vale para as cópias → 600 ms depois do último evento, `edit::apply` grava `size[0]`.
 - **Opções**: `edit::apply` (fora da UI) → watcher → `reconcile`, como edição à mão.
 - **Hot-reload**: watcher → parse/validação fora da UI → `reconcile`; inválida mantém a anterior e loga.
 - **Dev**: amostra 1 s → `Msg::Sample`; Docker por eventos; Android, Projetos e Limpeza sob demanda; ações destrutivas = segurar 0,9 s (apagar arquivos: só a aba Limpeza; regras em `nilo/SUMMARY.md`). Detalhes em `crates/modules/nilo/SUMMARY.md`.

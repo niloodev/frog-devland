@@ -3,7 +3,7 @@
 
 | Módulo | API | Nota |
 |---|---|---|
-| `style` | `make_surface`, `keep_backdrop_active(h, Layer)`, `show`, `hide`, `set_min_width(h, dips)`, `Layer::{Desktop, Raised, Front}` | sem Alt+Tab/foco; subclass mantém o DWM "ativo" e, em `Desktop`, a janela no fundo da ordem Z (`WM_WINDOWPOSCHANGING`); borda esquerda de 6 px redimensiona (`HTLEFT`; mín. pela propriedade da janela, máx. 1600 DIPs); `Front` = topmost (atalho) |
+| `style` | `make_surface`, `keep_backdrop_active(h, Layer)`, `show`, `hide`, `set_min_width(h, dips)`, `set_resize_right(h, bool)`, `Layer::{Desktop, Raised, Front}` | sem Alt+Tab/foco; subclass mantém o DWM "ativo" e, em `Desktop`, a janela no fundo da ordem Z (`WM_WINDOWPOSCHANGING`); borda de dentro (6 px) redimensiona (`HTLEFT`; `HTRIGHT` se ancorada à esquerda; mín. pela propriedade da janela, máx. 1600 DIPs); `Front` = topmost (atalho) |
 | `dwm` | `apply(h, Backdrop, Corners, dark) -> ApplyReport` | frame estendido, Mica/Acrylic, cantos, modo escuro; borda de 1 px do Win11 |
 | `monitors` | `Monitor{device, work, dpi, primary}`, `all()`, `target(device)`, `place(h, Placement, device)`, `compute` (puro) | DIPs → px pelo DPI do monitor; `device` inexistente = principal |
 | `display` | `spawn(sink) -> Display`, `Event::{Displays, Theme(SystemTheme), Screen(bool), Hotkey, HotkeyTaken}`, `system_theme()` | thread `devland-display` (janela oculta): atalho global Win+Shift+D (`RegisterHotKey`); monitores; `WM_SETTINGCHANGE` (rajadas agrupadas em 150 ms; `UISettings` em cache na thread) → cores + "Efeitos de transparência" (WinRT `UISettings`, só envia se mudou); tela apagada (`GUID_CONSOLE_DISPLAY_STATE`) e sessão bloqueada (WTS) |

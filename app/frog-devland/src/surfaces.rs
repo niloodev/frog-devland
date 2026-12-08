@@ -1,4 +1,4 @@
-﻿//! Janelas das ilhas: abrem ocultas, são estilizadas/posicionadas e só então aparecem.
+//! Janelas das ilhas: abrem ocultas, são estilizadas/posicionadas e só então aparecem.
 use frog_devland_config::{Backdrop, Island, Theme};
 use frog_devland_win::monitors::{self, Placement};
 use frog_devland_win::{SurfaceHwnd, dwm, style};
@@ -75,14 +75,16 @@ pub fn style_task(
 ) -> Task<Result<(isize, Option<String>), String>> {
     let p = placement(s, t, width, height);
     let min_w = MIN_WIDTH.min(s.size[0]);
+    let left_side = s.anchor.align().0 < 0;
     let (b, dark) = (backdrop(look.backdrop), look.dark);
     window::run(id, move |w| {
         let h = hwnd(w)?;
         style::make_surface(h).map_err(|e| format!("estilo: {e}"))?;
         style::keep_backdrop_active(h, l).map_err(|e| format!("camada: {e}"))?;
         monitors::place(h, p, device.as_deref()).map_err(|e| format!("posição: {e}"))?;
-        // Puxar a borda esquerda alarga a ilha; não deixa ficar mais estreita que isto.
+        // Puxar a borda de dentro alarga a ilha (direita se ancorada à esquerda); não fica mais estreita que isto.
         style::set_min_width(h, min_w);
+        style::set_resize_right(h, left_side);
         let r = dwm::apply(h, b, dwm::Corners::Round, dark);
         style::show(h);
         Ok((h.raw(), (!r.errors.is_empty()).then(|| format!("dwm: {:?}", r.errors))))
