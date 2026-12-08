@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="#about">About</a> •
+  <a href="#install">Install</a> •
   <a href="#setup">Setup</a> •
   <a href="#production">Production</a> •
   <a href="#architecture">Architecture</a> •
@@ -35,9 +36,21 @@
 - On first run, the config is created at `%APPDATA%\frog-devland\config.toml` (from [`config/config.example.toml`](./config/config.example.toml)); edit it there or through the Options tab.
 - Shortcut: **Win+Shift+D** brings the islands to the front.
 
+## Install
+
+1. Download `frog-devland-<version>-windows-x64.exe` from the [latest release](https://github.com/niloodev/frog-devland/releases/latest) (check it against `SHA256SUMS.txt` if you like).
+2. Move it to a folder of your own, e.g. `%LOCALAPPDATA%\Programs\frog-devland\frog-devland.exe`, and run it. It's a single unsigned file, so SmartScreen may ask for confirmation on the first run.
+3. Turn on **Start with Windows** in the Options tab. To update, close the app and replace the `.exe`; your config in `%APPDATA%\frog-devland` stays.
+
 ## Production
 
-Build the optimized executable:
+Releases are built by GitHub Actions ([`release.yml`](./.github/workflows/release.yml)) on every `v*` tag: lint, tests, release build, then the `.exe` and its checksum are attached to the release.
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Or build the optimized executable locally:
 
 ```bash
 cargo build --release -p frog-devland

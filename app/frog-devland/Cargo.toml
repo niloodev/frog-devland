@@ -11,6 +11,10 @@ frog-devland-config.workspace = true
 frog-devland-ui.workspace = true
 nilo.workspace = true
 
+[build-dependencies]
+# Ícone e versão no .exe (recurso do Windows, compilado pelo rc do MSVC).
+embed-resource = "3"
+
 [features]
 # Depuração visual: `DEVLAND_DEBUG_SHOT=<pasta>` (ver src/debug.rs). Fora do build normal.
 debug-shot = []

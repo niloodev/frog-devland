@@ -1,0 +1,28 @@
+// Recurso do Windows do frog-devland.exe: ícone (Explorer, Gerenciador de Tarefas, atalhos) e versão.
+1 ICON "frog-devland.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "niloodev"
+      VALUE "FileDescription", "Frog Devland"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "InternalName", "frog-devland"
+      VALUE "LegalCopyright", "MIT License, niloodev"
+      VALUE "OriginalFilename", "frog-devland.exe"
+      VALUE "ProductName", "Frog Devland"
+      VALUE "ProductVersion", "0.1.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
