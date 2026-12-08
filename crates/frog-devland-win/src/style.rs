@@ -1,0 +1,217 @@
+//! Estilos das ilhas: fora do Alt+Tab, sem roubar foco, no fundo da ordem Z (desktop).
+use crate::SurfaceHwnd;
+use windows::Win32::Foundation::{GetLastError, SetLastError, WIN32_ERROR};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOW_LONG_PTR_INDEX,
+    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_SYSMENU,
+};
+
+/// Ajusta um `GWL_*` (32 bits úteis): `(v & !clear) | set`. Erro real via `GetLastError`.
+///
+/// # Safety
+/// `h` deve ser um HWND validado do próprio processo.
+unsafe fn patch_long(
+    h: windows::Win32::Foundation::HWND,
+    idx: WINDOW_LONG_PTR_INDEX,
+    clear: u32,
+    set: u32,
+) -> windows::core::Result<()> {
+    // SAFETY: contrato da função (HWND nosso e vivo); só lê/escreve o estilo.
+    unsafe {
+        // Estilos ocupam 32 bits; truncar o isize é intencional.
+        let v = GetWindowLongPtrW(h, idx) as u32;
+        SetLastError(WIN32_ERROR(0));
+        if SetWindowLongPtrW(h, idx, ((v & !clear) | set) as isize) == 0 && GetLastError().0 != 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+    }
+    Ok(())
+}
+
+/// `+TOOLWINDOW +NOACTIVATE −APPWINDOW`; remove legenda/menu (o DWM desenharia o botão ✕
+/// no frame estendido). Topmost vem de `Level::AlwaysOnTop` na criação; `Layer::Desktop` tira em `keep_backdrop_active`.
+pub fn make_surface(h: SurfaceHwnd) -> windows::core::Result<()> {
+    let h = h.hwnd();
+    // SAFETY: HWND validado (vivo, nosso processo); as chamadas só leem/escrevem estilos.
+    unsafe {
+        patch_long(h, GWL_STYLE, (WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX).0, 0)?;
+        patch_long(h, GWL_EXSTYLE, WS_EX_APPWINDOW.0, (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0)?;
+        SetWindowPos(
+            h,
+            None,
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+    }
+}
+
+const SUBCLASS_ID: usize = 0xFE_0001;
+
+unsafe extern "system" fn always_active(
+    h: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+    _id: usize,
+    data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::WPARAM;
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows::Win32::Foundation::{LPARAM, LRESULT, RECT};
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, FillRect, GetStockObject, HBRUSH, HDC};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, HWND_BOTTOM, SWP_NOZORDER, WINDOWPOS, WM_ERASEBKGND, WM_NCACTIVATE, WM_NCDESTROY,
+        WM_NCPAINT, WM_WINDOWPOSCHANGING,
+    };
+    // SAFETY: repasse ao próximo proc da cadeia com argumentos recebidos do sistema; o HDC de
+    // WM_ERASEBKGND e o WINDOWPOS de WM_WINDOWPOSCHANGING são válidos durante a mensagem.
+    unsafe {
+        match msg {
+            // Camada desktop (`data` = PIN_BOTTOM): qualquer mudança de ordem Z volta para o fundo.
+            // lParam de WM_WINDOWPOSCHANGING aponta para um WINDOWPOS válido, alinhado e exclusivo
+            // durante a mensagem; checado contra nulo mesmo assim.
+            WM_WINDOWPOSCHANGING if data == PIN_BOTTOM => {
+                if let Some(pos) = (lp.0 as *mut WINDOWPOS).as_mut()
+                    && pos.flags.0 & SWP_NOZORDER.0 == 0
+                {
+                    pos.hwndInsertAfter = HWND_BOTTOM;
+                }
+                DefSubclassProc(h, msg, wp, lp)
+            }
+            // DWM só desenha backdrop em janela "ativa": sempre responde ativo. `lParam = -1` impede o
+            // DefWindowProc de pintar a moldura clássica na superfície (aparecia nos cantos).
+            WM_NCACTIVATE => DefSubclassProc(h, msg, WPARAM(1), LPARAM(-1)),
+            // Sem área não-cliente visível: nada a pintar.
+            WM_NCPAINT => LRESULT(0),
+            // Preto = transparente com o frame estendido; limpa restos de GDI sob o wgpu.
+            WM_ERASEBKGND => {
+                let mut r = RECT::default();
+                let _ = GetClientRect(h, &mut r);
+                FillRect(HDC(wp.0 as *mut _), &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+                LRESULT(1)
+            }
+            // Borda esquerda (6 px) redimensiona na horizontal: a ilha fica ancorada à direita.
+            windows::Win32::UI::WindowsAndMessaging::WM_NCHITTEST => {
+                use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, HTLEFT};
+                let x = i32::from(lp.0 as u16 as i16);
+                let mut r = RECT::default();
+                if GetWindowRect(h, &mut r).is_ok() && x >= r.left && x < r.left + RESIZE_EDGE {
+                    LRESULT(HTLEFT as isize)
+                } else {
+                    DefSubclassProc(h, msg, wp, lp)
+                }
+            }
+            // Largura mínima (px) guardada na propriedade da janela por `set_min_width`.
+            windows::Win32::UI::WindowsAndMessaging::WM_GETMINMAXINFO => {
+                use windows::Win32::UI::WindowsAndMessaging::{GetPropW, MINMAXINFO};
+                let r = DefSubclassProc(h, msg, wp, lp);
+                let min = GetPropW(h, MIN_WIDTH_PROP).0 as isize as i32;
+                if let Some(mm) = (lp.0 as *mut MINMAXINFO).as_mut()
+                    && min > 0
+                {
+                    mm.ptMinTrackSize.x = mm.ptMinTrackSize.x.max(min);
+                    // Teto: 1600 DIPs (o mesmo que a config aceita).
+                    let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(h).max(96) as i32;
+                    mm.ptMaxTrackSize.x = mm.ptMaxTrackSize.x.min(1600 * dpi / 96).max(min);
+                }
+                r
+            }
+            WM_NCDESTROY => {
+                use windows::Win32::UI::WindowsAndMessaging::RemovePropW;
+                let _ = RemovePropW(h, MIN_WIDTH_PROP);
+                let _ = RemoveWindowSubclass(h, Some(always_active), SUBCLASS_ID);
+                DefSubclassProc(h, msg, wp, lp)
+            }
+            _ => DefSubclassProc(h, msg, wp, lp),
+        }
+    }
+}
+
+/// `data` da subclass: manter a janela no fundo da ordem Z.
+const PIN_BOTTOM: usize = 1;
+/// Faixa da borda esquerda que redimensiona (px).
+const RESIZE_EDGE: i32 = 6;
+/// Propriedade da janela com a largura mínima (px).
+const MIN_WIDTH_PROP: windows::core::PCWSTR = windows::core::w!("devland.minw");
+
+/// Largura mínima da ilha ao redimensionar, em DIPs (convertida pelo DPI da janela).
+pub fn set_min_width(h: SurfaceHwnd, dips: u32) {
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::SetPropW;
+    // SAFETY: HWND validado (vivo, nosso); a propriedade guarda só um inteiro (sem ponteiro) e é
+    // removida em WM_NCDESTROY.
+    unsafe {
+        let dpi = GetDpiForWindow(h.hwnd()).max(96);
+        let px = (i64::from(dips) * i64::from(dpi) / 96).clamp(0, 16_384) as isize;
+        let _ = SetPropW(h.hwnd(), MIN_WIDTH_PROP, Some(windows::Win32::Foundation::HANDLE(px as *mut _)));
+    }
+}
+
+/// Camada de uma ilha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// Fundo da ordem Z, atrás de todas as janelas (ilhas "no desktop").
+    Desktop,
+    /// Ilha do desktop durante "mostrar área de trabalho" (Win+D): acima do desktop, sem topmost.
+    Raised,
+    /// Chamada pelo atalho global: por cima de tudo (topmost) até o foco mudar.
+    Front,
+}
+
+/// Mantém o backdrop (Acrylic/Mica) visível com a surface inativa e aplica a camada. Chamar na
+/// thread da janela (pode ser chamada de novo: atualiza a camada).
+pub fn keep_backdrop_active(h: SurfaceHwnd, layer: Layer) -> windows::core::Result<()> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::Shell::SetWindowSubclass;
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_NCACTIVATE};
+    let h = h.hwnd();
+    // SAFETY: HWND validado (vivo, nosso) e chamado na thread dona da janela (exigência do
+    // SetWindowSubclass); proc estático sem estado, removido em WM_NCDESTROY; SendMessage/Redraw
+    // só sobre a própria janela.
+    unsafe {
+        let data = if layer == Layer::Desktop { PIN_BOTTOM } else { 0 };
+        if !SetWindowSubclass(h, Some(always_active), SUBCLASS_ID, data).as_bool() {
+            return Err(windows::core::Error::from_thread());
+        }
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_BOTTOM, HWND_NOTOPMOST, SWP_NOMOVE, SWP_NOSIZE};
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        match layer {
+            Layer::Desktop => {
+                // Sai do topmost (o winit cria com AlwaysOnTop) e vai para o fundo.
+                let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+                let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, flags);
+            }
+            Layer::Raised => {
+                use windows::Win32::UI::WindowsAndMessaging::HWND_TOP;
+                let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+                let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, flags);
+            }
+            Layer::Front => {
+                use windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST;
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            }
+        }
+        SendMessageW(h, WM_NCACTIVATE, Some(WPARAM(1)), Some(LPARAM(-1)));
+        // Repinta já (apaga moldura antiga deixada pelo winit/GDI).
+        use windows::Win32::Graphics::Gdi::{RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow};
+        let _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
+    }
+    Ok(())
+}
+
+/// Oculta. Volta com [`show`].
+pub fn hide(h: SurfaceHwnd) {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+    // SAFETY: HWND validado (vivo, nosso); só muda a visibilidade.
+    let _ = unsafe { ShowWindow(h.hwnd(), SW_HIDE) };
+}
+
+/// Mostra sem ativar. Use em vez do `set_visible`/`set_mode` do winit, que regrava o estilo
+/// e traz de volta a barra de título.
+pub fn show(h: SurfaceHwnd) {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNOACTIVATE, ShowWindow};
+    // SAFETY: HWND validado (vivo, nosso); só muda a visibilidade.
+    let _ = unsafe { ShowWindow(h.hwnd(), SW_SHOWNOACTIVATE) };
+}

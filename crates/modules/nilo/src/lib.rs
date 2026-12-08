@@ -1,0 +1,957 @@
+//! Ilha Dev (`module = "nilo"`): trilho com Geral, Desenvolvimento, Docker, Projetos, Limpeza e Opções; altura pelo conteúdo.
+//! Coleta na thread `devland-nilo` a cada [`TICK`] (exceção de timer, ADR 0002); Docker por eventos;
+//! Android e pastas sob demanda; ações em threads curtas, sem shell. Animações só enquanto há algo animando.
+mod actions;
+mod android;
+mod cleanup;
+mod dev;
+mod docker;
+mod general;
+mod hold;
+mod options;
+mod projects;
+mod views;
+mod views_cleanup;
+mod views_dev;
+
+pub use options::Ctx;
+
+use frog_devland_config::Nilo as Cfg;
+use frog_devland_ui::kit::{self, Badge};
+use frog_devland_ui::{self as ui, Look};
+use frog_devland_win::sysinfo::{Apps, Sample, Sampler, Wsl};
+use hold::{Hold, Target};
+use iced::futures::{SinkExt, StreamExt};
+use frog_devland_ui::icons;
+use iced::widget::{Column, Row, sensor};
+use iced::{Element, Length, Subscription, Task};
+use std::time::{Duration, Instant};
+
+/// Intervalo de coleta.
+pub const TICK: Duration = Duration::from_secs(1);
+/// O snapshot de processos (WSL, Android Studio, emuladores) é lido a cada N coletas.
+const PROCS_EVERY: u32 = 2;
+/// Amostras guardadas por gráfico (1 por segundo).
+pub const HISTORY: usize = ui::SPARK_POINTS;
+/// Desligando há mais que isso sem o WSL parar: desiste (volta ao normal).
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
+/// Ligando há mais que isso sem o WSL subir: desiste.
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// VM no ar mas a distro não: reconsulta (`wsl --list --running`) no máximo a cada…
+const DISTRO_RECHECK: Duration = Duration::from_secs(30);
+/// Período da barra indeterminada.
+const SPIN: f32 = 1.2;
+/// Período do brilho do esqueleto.
+const SHINE: f32 = 1.4;
+/// Deslize do indicador do trilho.
+const TAB_ANIM: Duration = Duration::from_millis(220);
+
+/// Abas, na ordem do trilho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// Sistema + portas.
+    #[default]
+    General,
+    /// WSL + Windows (ferramentas, variáveis).
+    Dev,
+    /// Containers.
+    Docker,
+    /// Pastas de projetos.
+    Projects,
+    /// Caches, Docker, emuladores e o Claude Code.
+    Cleanup,
+    /// Opções.
+    Options,
+}
+
+const TABS: [Tab; 6] = [Tab::General, Tab::Dev, Tab::Docker, Tab::Projects, Tab::Cleanup, Tab::Options];
+/// Itens de rodapé do trilho (nenhum: Opções fica junto dos outros).
+const RAIL_FOOTER: usize = 0;
+/// Número de abas.
+pub const TAB_COUNT: usize = TABS.len();
+
+/// Mensagens do módulo.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// Nova amostra.
+    Sample(Sample),
+    /// Quadro de animação.
+    Frame(Instant),
+    /// Trocar de aba.
+    Tab(Tab),
+    /// Abrir o terminal do WSL.
+    Terminal,
+    /// Abrir o terminal do MSYS.
+    Msys,
+    /// Ligar o WSL (abre o terminal da distro).
+    StartWsl,
+    /// A distro configurada está rodando?
+    Distro(bool),
+    /// Altura natural do conteúdo da aba (DIPs): a ilha se ajusta (o app redimensiona a janela).
+    Measured(f32),
+    /// Começou a segurar "desligar/parar".
+    HoldStart(Target),
+    /// Soltou/saiu antes de completar: cancela.
+    HoldEnd,
+    /// Aba Docker.
+    Docker(docker::Msg),
+    /// Aba Android.
+    Android(android::Msg),
+    /// Aba Projetos.
+    Projects(projects::Msg),
+    /// Aba Desenvolvimento.
+    Dev(dev::Msg),
+    /// Aba Opções.
+    Options(options::Msg),
+    /// Aba Limpeza.
+    Cleanup(cleanup::Msg),
+    /// Portas TCP em escuta: (porta, pid, processo).
+    Ports(Vec<Port>),
+}
+
+/// Porta em escuta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Port {
+    /// Porta.
+    pub port: u16,
+    /// Processo dono.
+    pub pid: u32,
+    /// Nome do processo (`wslrelay.exe` = vem do WSL).
+    pub name: String,
+}
+
+/// Ação em curso no WSL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum WslOp {
+    /// Nada.
+    #[default]
+    Idle,
+    /// Terminal aberto para ligar, desde.
+    Starting(Instant),
+    /// `wsl --shutdown` enviado, desde.
+    Stopping(Instant),
+}
+
+/// Anel fixo de amostras (0..1), sem alocar por coleta.
+#[derive(Debug, Clone)]
+struct Ring {
+    v: [f32; HISTORY],
+    head: usize,
+    len: usize,
+}
+
+impl Default for Ring {
+    fn default() -> Self {
+        Self { v: [0.0; HISTORY], head: 0, len: 0 }
+    }
+}
+
+impl Ring {
+    fn push(&mut self, x: f32) {
+        self.v[self.head] = x;
+        self.head = (self.head + 1) % HISTORY;
+        self.len = (self.len + 1).min(HISTORY);
+    }
+
+    /// Da mais antiga para a mais nova.
+    fn ordered(&self) -> Vec<f32> {
+        let start = (self.head + HISTORY - self.len) % HISTORY;
+        (0..self.len).map(|i| self.v[(start + i) % HISTORY]).collect()
+    }
+}
+
+/// Estado da ilha.
+#[derive(Debug)]
+pub struct Nilo {
+    cfg: Cfg,
+    /// "WSL · <distro>" (montado na config, não por view).
+    title: String,
+    last: Option<Sample>,
+    cpu: Ring,
+    gpu: Ring,
+    /// Origem das fases de animação.
+    t0: Instant,
+    /// Relógio das animações (último quadro/amostra).
+    now: Instant,
+    tab: Tab,
+    /// Indicador de aba: posição de partida e início do deslize.
+    tab_from: f32,
+    tab_at: Option<Instant>,
+    hold: Option<Hold>,
+    wsl_op: WslOp,
+    docker: docker::Docker,
+    android: android::Android,
+    projects: projects::Projects,
+    dev: dev::Dev,
+    options: options::Options,
+    cleanup: cleanup::Cleanup,
+    /// Portas em escuta (última leitura; `None` = ainda não lida).
+    ports: Option<Vec<Port>>,
+    /// Alguém vê a ilha (não coberta, tela acesa): sem isso, nada anima e o vigia do Docker cai.
+    visible: bool,
+    /// A distro configurada está rodando (`wsl --list --running`), não só a VM.
+    distro_up: bool,
+    /// Última consulta da distro (e se há uma em curso).
+    distro_check: Option<Instant>,
+    checking: bool,
+    /// Última altura natural do conteúdo (sem o esticão).
+    content_h: Option<f32>,
+    /// DIPs a mais no último painel para ele terminar junto com o trilho (conteúdo mais baixo que o trilho).
+    stretch: f32,
+    /// Largura da janela (DIP; 0 = desconhecida): grades viram 1 coluna em janela estreita.
+    width: f32,
+}
+
+impl Default for Nilo {
+    fn default() -> Self {
+        let now = Instant::now();
+        Self {
+            cfg: Cfg::default(),
+            title: String::new(),
+            last: None,
+            cpu: Ring::default(),
+            gpu: Ring::default(),
+            t0: now,
+            now,
+            tab: Tab::General,
+            tab_from: 0.0,
+            tab_at: None,
+            hold: None,
+            wsl_op: WslOp::Idle,
+            docker: docker::Docker::default(),
+            android: android::Android::default(),
+            projects: projects::Projects::default(),
+            dev: dev::Dev::default(),
+            options: options::Options::default(),
+            cleanup: cleanup::Cleanup::default(),
+            ports: None,
+            visible: true,
+            distro_up: false,
+            distro_check: None,
+            checking: false,
+            content_h: None,
+            stretch: 0.0,
+            width: 0.0,
+        }
+    }
+}
+
+/// Altura do trilho com a margem do topo (DIPs).
+fn rail_total() -> f32 {
+    kit::rail_height(TABS.len(), RAIL_FOOTER) + ui::PANEL_INSET + (ui::HEADER_H - ui::RAIL_ITEM) / 2.0
+}
+
+fn tab_index(t: Tab) -> usize {
+    TABS.iter().position(|x| *x == t).unwrap_or(0)
+}
+
+impl Nilo {
+    /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou.
+    pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {
+        let dir = ctx.dir.clone();
+        self.options.ctx = ctx;
+        if self.cfg.projects != cfg.projects || self.cfg.projects_wsl != cfg.projects_wsl || self.cfg.distro != cfg.distro {
+            self.projects = projects::Projects::default();
+        }
+        if self.cfg.distro != cfg.distro {
+            // Outra distro: só usa depois de confirmar que ela está rodando (não liga nada).
+            self.distro_up = false;
+            self.distro_check = None;
+        }
+        let cleanup = self.cleanup.configure(&cfg.claude).map(Msg::Cleanup);
+        self.cfg = cfg.clone();
+        self.title = format!("WSL · {}", cfg.distro);
+        self.projects.fix_side(cfg);
+        if self.projects.dir != dir {
+            self.projects.dir = dir;
+        }
+        cleanup
+    }
+
+    fn wsl(&self) -> Wsl {
+        self.last.map(|s| s.wsl).unwrap_or_default()
+    }
+
+    /// VM e distro rodando e não desligando: pode chamar `wsl -d` e ler `\\wsl.localhost` sem religar nada.
+    fn wsl_gate(&self) -> dev::WslGate {
+        dev::WslGate { ready: self.wsl_ready(), running: self.wsl().running, idle: self.wsl_op == WslOp::Idle }
+    }
+
+    fn wsl_ready(&self) -> bool {
+        self.wsl().running && self.distro_up && !matches!(self.wsl_op, WslOp::Stopping(_))
+    }
+
+    /// Largura atual da janela (DIP).
+    pub fn set_width(&mut self, w: f32) {
+        self.width = w;
+    }
+
+    /// Ilha visível ou não (coberta, tela apagada): invisível, nada anima e o vigia do Docker cai.
+    pub fn set_visible(&mut self, v: bool) {
+        self.visible = v;
+        if !v {
+            self.hold = None;
+            self.tab_at = None;
+        }
+    }
+
+    fn check_distro(&mut self, now: Instant) -> Task<Msg> {
+        self.checking = true;
+        self.distro_check = Some(now);
+        let d = self.cfg.distro.clone();
+        actions::bg(move || Msg::Distro(actions::distro_running(&d)))
+    }
+
+    /// Efeitos de virar "pronto" (Docker do zero, pastas do WSL) ou deixar de ser.
+    fn ready_changed(&mut self, was: bool) -> Task<Msg> {
+        let ready = self.wsl_ready();
+        if ready && !was {
+            self.docker.reset();
+            if self.tab == Tab::Projects {
+                return self.projects.ensure(&self.cfg, true).map(Msg::Projects);
+            }
+        }
+        if ready && !was && self.tab == Tab::Dev {
+            return self.dev.ensure(&self.cfg.distro, true).map(Msg::Dev);
+        }
+        if ready && !was && self.tab == Tab::Cleanup {
+            return self.cleanup.ensure_docker(&self.cfg.distro).map(Msg::Cleanup);
+        }
+        if !ready && was {
+            self.projects.wsl_off();
+            self.cleanup.wsl_off();
+            if self.hold.as_ref().is_some_and(|h| h.target == Target::Prune) {
+                self.hold = None;
+            }
+            if self.hold.as_ref().is_some_and(|h| matches!(h.target, Target::Container(_))) {
+                self.hold = None;
+            }
+        }
+        Task::none()
+    }
+
+    /// Mede os emuladores na aba Limpeza (depois que o Android leu os AVDs).
+    fn cleanup_avds(&mut self) -> Task<Msg> {
+        if !self.cleanup.wants_avds() {
+            return Task::none();
+        }
+        let Some(Ok(v)) = self.android.env.as_ref().map(|e| e.avds.as_ref()) else { return Task::none() };
+        let list = v.iter().map(|a| (a.name.clone(), a.dir.clone())).collect();
+        self.cleanup.ensure_avds(list, android::avd_home()).map(Msg::Cleanup)
+    }
+
+    /// Pasta `.avd` do AVD `name`.
+    fn avd_dir(&self, name: &str) -> Option<std::path::PathBuf> {
+        self.android.env.as_ref()?.avds.as_ref().ok()?.iter().find(|a| a.name == name).map(|a| a.dir.clone())
+    }
+
+    /// Fase (0..1) de um ciclo de `period` segundos.
+    fn phase(&self, period: f32) -> f32 {
+        (self.now.saturating_duration_since(self.t0).as_secs_f32() / period).fract()
+    }
+
+    /// Posição (animada) do indicador de aba.
+    fn tab_pos(&self) -> f32 {
+        let to = tab_index(self.tab) as f32;
+        let Some(at) = self.tab_at else { return to };
+        let t = (self.now.saturating_duration_since(at).as_secs_f32() / TAB_ANIM.as_secs_f32()).clamp(0.0, 1.0);
+        let e = 1.0 - (1.0 - t).powi(3);
+        self.tab_from + (to - self.tab_from) * e
+    }
+
+    /// Algo visível está animando (só então há quadros).
+    fn animating(&self) -> bool {
+        let wsl_busy = self.wsl_op != WslOp::Idle;
+        self.hold.is_some()
+            || self.tab_at.is_some()
+            || match self.tab {
+                Tab::General => false,
+                Tab::Dev => wsl_busy || self.dev.busy() || (self.dev.sub == dev::Sub::Windows && self.android.busy()),
+                Tab::Options => self.options.saving,
+                Tab::Cleanup => self.cleanup.busy() || self.android.loading(),
+                Tab::Docker => wsl_busy || (self.wsl_ready() && self.docker.busy()),
+                Tab::Projects => self.projects.busy() || (self.projects.side == projects::Side::Wsl && wsl_busy),
+            }
+    }
+
+    /// Aplica uma mensagem.
+    pub fn update(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::Sample(s) => return self.on_sample(s),
+            Msg::Frame(at) => return self.on_frame(at),
+            Msg::Tab(t) if t != self.tab => {
+                let now = Instant::now();
+                self.now = now;
+                self.tab_from = self.tab_pos();
+                self.tab_at = Some(now);
+                self.tab = t;
+                self.hold = None;
+                let ready = self.wsl_ready();
+                return match t {
+                    Tab::Projects => self.projects.ensure(&self.cfg, ready).map(Msg::Projects),
+                    // Desenvolvimento lê o lado WSL e o Windows (inclui os AVDs do Android).
+                    Tab::Dev => Task::batch([self.dev.ensure(&self.cfg.distro, ready).map(Msg::Dev), self.android.ensure(&self.cfg).map(Msg::Android)]),
+                    Tab::Options => self.options.ensure().map(Msg::Options),
+                    Tab::Cleanup => {
+                        let docker = if ready { self.cleanup.ensure_docker(&self.cfg.distro).map(Msg::Cleanup) } else { Task::none() };
+                        Task::batch([self.cleanup.ensure().map(Msg::Cleanup), self.android.ensure(&self.cfg).map(Msg::Android), self.cleanup_avds(), docker])
+                    }
+                    Tab::General | Tab::Docker => Task::none(),
+                };
+            }
+            Msg::Tab(_) => {}
+            Msg::Measured(h) => {
+                // A medida inclui o esticão atual do último painel: tira-o para ter a altura natural (sem laço).
+                let natural = (h - self.stretch).max(0.0);
+                self.content_h = Some(natural);
+                self.stretch = (rail_total() - natural).max(0.0);
+            }
+            Msg::Terminal => actions::terminal(&self.cfg.terminal_profile, None),
+            Msg::Msys => {
+                if !self.cfg.msys_profile.is_empty() {
+                    actions::terminal(&self.cfg.msys_profile, None);
+                }
+            }
+            Msg::Distro(up) => {
+                let was = self.wsl_ready();
+                self.checking = false;
+                self.distro_up = up && self.wsl().running;
+                return self.ready_changed(was);
+            }
+            Msg::StartWsl => {
+                if !self.wsl_ready() && self.wsl_op == WslOp::Idle {
+                    self.wsl_op = WslOp::Starting(Instant::now());
+                    actions::terminal(&self.cfg.terminal_profile, None);
+                }
+            }
+            Msg::HoldStart(t) if self.hold.is_none() && self.can_hold(&t) => {
+                let now = Instant::now();
+                self.now = now;
+                self.hold = Some(Hold::new(t, now));
+            }
+            Msg::HoldStart(_) => {}
+            Msg::HoldEnd => self.hold = None,
+            Msg::Docker(m) => {
+                // Ações só com o WSL pronto (senão `wsl -d` religaria a distro).
+                match &m {
+                    docker::Msg::Act(a, id) if self.wsl_ready() => {
+                        let d = &self.cfg.distro;
+                        match a {
+                            docker::Action::Start => actions::docker_container(d, "start", id),
+                            docker::Action::Restart => actions::docker_container(d, "restart", id),
+                            docker::Action::Logs => {
+                                if let docker::State::Ready(v) = &self.docker.state
+                                    && let Some(c) = v.iter().find(|c| &c.id == id)
+                                {
+                                    actions::docker_logs(d, id, &c.name);
+                                }
+                            }
+                        }
+                        return Task::none();
+                    }
+                    docker::Msg::StartProject(p) if self.wsl_ready() => {
+                        actions::compose(&self.cfg.distro, p, "start");
+                        return Task::none();
+                    }
+                    docker::Msg::Act(..) | docker::Msg::StartProject(_) => return Task::none(),
+                    _ => {}
+                }
+                // O `docker events` morreu: pode ter sido a distro; confirma no próximo tick.
+                if matches!(m, docker::Msg::Ended) {
+                    let was = self.wsl_ready();
+                    self.distro_up = false;
+                    self.distro_check = None;
+                    self.docker.update(m);
+                    return self.ready_changed(was);
+                }
+                // Notificação: container que estava rodando e parou sem ser pela ilha (caiu).
+                let listing = matches!(m, docker::Msg::Listed(Ok(_)));
+                let before: Option<Vec<(String, String)>> = match &self.docker.state {
+                    docker::State::Ready(v) if listing => Some(v.iter().filter(|c| c.running()).map(|c| (c.id.clone(), c.name.clone())).collect()),
+                    _ => None,
+                };
+                let ours: Vec<String> = if listing { self.docker.stopping.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() };
+                self.docker.update(m);
+                if let (Some(before), docker::State::Ready(now)) = (before, &self.docker.state) {
+                    // Um aviso só por relistagem (um `compose down` não vira uma rajada de notificações).
+                    let fell: Vec<String> = before.into_iter().filter(|(id, _)| !ours.contains(id) && !now.iter().any(|c| &c.id == id && c.running())).map(|(_, n)| n).collect();
+                    match fell.len() {
+                        0 => {}
+                        1 => self.notify("Container parou", format!("{} não está mais rodando.", fell[0])),
+                        n => self.notify("Containers pararam", format!("{n} pararam: {}.", fell.join(", "))),
+                    }
+                }
+            }
+            Msg::Android(m) => {
+                // Notificação: emulador que terminou o boot.
+                // Só os que estavam iniciando (não avisa dos que já estavam ligados quando a ilha abriu).
+                let waiting: Vec<String> = self
+                    .android
+                    .running
+                    .iter()
+                    .filter(|r| !r.booted)
+                    .map(|r| r.name.clone())
+                    .chain(self.android.ops.iter().filter(|(_, op, _)| *op == android::Op::Starting).map(|(n, ..)| n.clone()))
+                    .collect();
+                let t = self.android.update(m, &self.cfg).map(Msg::Android);
+                let ready: Vec<String> = self.android.running.iter().filter(|r| r.booted && waiting.contains(&r.name)).map(|r| r.name.clone()).collect();
+                for n in ready {
+                    self.notify("Emulador pronto", format!("{} terminou de iniciar.", if n.is_empty() { "O emulador" } else { n.as_str() }));
+                }
+                if self.tab == Tab::Cleanup {
+                    return Task::batch([t, self.cleanup_avds()]);
+                }
+                return t;
+            }
+            Msg::Projects(m) => {
+                let ready = self.wsl_ready();
+                return self.projects.update(m, &self.cfg, ready).map(Msg::Projects);
+            }
+            Msg::Dev(m) => {
+                let g = self.wsl_gate();
+                return self.dev.update(m, &self.cfg, g).map(Msg::Dev);
+            }
+            Msg::Options(m) => {
+                let ready = self.wsl_ready();
+                return self.options.update(m, &self.cfg, ready).map(Msg::Options);
+            }
+            Msg::Cleanup(m) => {
+                let ready = self.wsl_ready();
+                let refresh = matches!(m, cleanup::Msg::Refresh | cleanup::Msg::Done(_));
+                let t = self.cleanup.update(m, &self.cfg.distro, ready).map(Msg::Cleanup);
+                // ↻ e fim de ação também releem os emuladores (o Android relê a lista; os tamanhos vêm depois).
+                return if refresh { Task::batch([t, self.cleanup_avds()]) } else { t };
+            }
+            Msg::Ports(p) => self.ports = Some(p),
+        }
+        Task::none()
+    }
+
+    /// Notificação do Windows, se ligada nas opções.
+    fn notify(&self, title: &str, body: String) {
+        if self.cfg.notify {
+            actions::toast(title.to_owned(), body);
+        }
+    }
+
+    fn can_hold(&self, t: &Target) -> bool {
+        match t {
+            // Não desliga no meio de um `fstrim`.
+            Target::Wsl => self.wsl().running && self.wsl_op == WslOp::Idle && self.dev.compacting.is_none(),
+            Target::Container(id) => self.wsl_ready() && !self.docker.stopping.iter().any(|(x, _)| x == id),
+            Target::Project(p) => self.wsl_ready() && actions::valid_project(p),
+            Target::Process(pid) => self.ports.as_ref().is_some_and(|v| v.iter().any(|p| p.pid == *pid && !is_wsl_port(p))),
+            Target::Emulator(serial) => self.android.running.iter().any(|r| r.serial.as_deref() == Some(serial.as_str()) && r.booted && self.android.op(&r.name).is_none()),
+            Target::Caches => self.cleanup.job.is_none(),
+            Target::Prune => self.cleanup.job.is_none() && self.wsl_ready() && matches!(self.cleanup.docker, Some(Ok(_))),
+            Target::Wipe(n) => self.cleanup.job.is_none() && self.avd_dir(n).is_some() && !self.android.running.iter().any(|r| &r.name == n) && self.android.op(n).is_none(),
+        }
+    }
+
+    fn on_sample(&mut self, s: Sample) -> Task<Msg> {
+        let was = self.wsl_ready();
+        let now = Instant::now();
+        self.now = now;
+        self.cpu.push(s.cpu);
+        if let Some(g) = s.gpu {
+            self.gpu.push(g);
+        }
+        let age = |t: Instant| now.saturating_duration_since(t);
+        // Notificação: o WSL desligou sem ser pela ilha (ociosidade, `wsl --shutdown` em outro lugar).
+        if self.last.is_some_and(|l| l.wsl.running) && !s.wsl.running && !matches!(self.wsl_op, WslOp::Stopping(_)) {
+            self.notify("WSL desligado", format!("A VM do WSL ({}) parou.", self.cfg.distro));
+        }
+        self.wsl_op = match self.wsl_op {
+            WslOp::Stopping(t) if !s.wsl.running || age(t) > SHUTDOWN_TIMEOUT => WslOp::Idle,
+            WslOp::Starting(t) if s.wsl.running || age(t) > START_TIMEOUT => WslOp::Idle,
+            op => op,
+        };
+        if !s.wsl.running && self.hold.as_ref().is_some_and(|h| h.target == Target::Wsl) {
+            self.hold = None;
+        }
+        self.last = Some(s);
+        let mut tasks = Vec::new();
+        if !s.wsl.running {
+            self.distro_up = false;
+            self.distro_check = None;
+        } else if !self.distro_up && !self.checking && self.distro_check.is_none_or(|t| age(t) >= DISTRO_RECHECK) {
+            // VM no ar: confirma a distro (a VM pode ser só de outra distro; `wsl -d` ligaria a nossa).
+            tasks.push(self.check_distro(now));
+        }
+        tasks.push(self.ready_changed(was));
+        self.docker.expire(now);
+        tasks.push(self.android.on_sample(&s.apps, now).map(Msg::Android));
+        Task::batch(tasks)
+    }
+
+    fn on_frame(&mut self, at: Instant) -> Task<Msg> {
+        self.now = at;
+        if self.tab_at.is_some_and(|t| at.saturating_duration_since(t) >= TAB_ANIM) {
+            self.tab_at = None;
+        }
+        let Some(h) = self.hold.as_mut() else { return Task::none() };
+        if !h.advance(at) {
+            return Task::none();
+        }
+        let target = h.target.clone();
+        self.hold = None;
+        match target {
+            Target::Wsl => {
+                // Sai do "pronto" já: o vigia do Docker cai antes do `wsl --shutdown` terminar.
+                self.wsl_op = WslOp::Stopping(at);
+                actions::shutdown_wsl();
+            }
+            Target::Container(id) if self.wsl_ready() => {
+                actions::docker_stop(&self.cfg.distro, &id);
+                self.docker.stop(id, at);
+            }
+            Target::Container(_) => {}
+            Target::Project(p) => {
+                if self.wsl_ready() {
+                    actions::compose(&self.cfg.distro, &p, "stop");
+                }
+            }
+            Target::Process(pid) => {
+                if let Some(p) = self.ports.as_ref().and_then(|v| v.iter().find(|p| p.pid == pid)) {
+                    actions::kill(pid, p.name.clone());
+                }
+                // Sai da lista já; a próxima leitura confirma.
+                if let Some(v) = self.ports.as_mut() {
+                    v.retain(|p| p.pid != pid);
+                }
+            }
+            Target::Emulator(serial) => {
+                if let Some(sdk) = android::sdk_dir(&self.cfg.android_sdk) {
+                    actions::emulator_kill(&sdk, &serial);
+                    self.android.stopping(&serial, at);
+                }
+            }
+            Target::Caches => return self.cleanup.run(cleanup::Job::Caches, &self.cfg.distro, None).map(Msg::Cleanup),
+            Target::Prune if self.wsl_ready() => return self.cleanup.run(cleanup::Job::Prune, &self.cfg.distro, None).map(Msg::Cleanup),
+            Target::Prune => {}
+            Target::Wipe(n) => {
+                // Confere de novo: o emulador pode ter ligado durante o segurar.
+                if !self.android.running.iter().any(|r| r.name == n) {
+                    let dir = self.avd_dir(&n).map(|d| (d, android::avd_home()));
+                    return self.cleanup.run(cleanup::Job::Wipe(n), &self.cfg.distro, dir).map(Msg::Cleanup);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Coleta (pausável, [`set_paused`]), quadros só enquanto anima e vigia do Docker com o WSL pronto.
+    pub fn subscription(&self) -> Subscription<Msg> {
+        // A coleta só lê portas com a aba Geral à vista (o cartão Portas).
+        PORTS_WANTED.store(self.visible && self.tab == Tab::General, std::sync::atomic::Ordering::Relaxed);
+        WSL_READY.store(self.wsl_ready(), std::sync::atomic::Ordering::SeqCst);
+        // 60 fps só no deslize e no segurar; barras/esqueletos (às vezes por minutos) a 15.
+        let fps: u32 = if self.hold.is_some() || self.tab_at.is_some() { 60 } else { 15 };
+        Subscription::batch([
+            Subscription::run(samples),
+            if self.visible && self.animating() { Subscription::run_with(fps, clock) } else { Subscription::none() },
+            // Coberta: o vigia cai (o WSL pode desligar por ociosidade); ao voltar, relista.
+            if self.visible && self.wsl_ready() { self.docker.subscription(&self.cfg.distro).map(Msg::Docker) } else { Subscription::none() },
+        ])
+    }
+
+    /// Vai direto (sem deslize) para a aba `i` (capturas de depuração).
+    pub fn jump_to_tab(&mut self, i: usize) -> Task<Msg> {
+        let t = self.update(Msg::Tab(TABS[i.min(TABS.len() - 1)]));
+        self.tab_at = None;
+        t
+    }
+
+    /// Conteúdo (a raiz é do app): trilho + painéis da aba atual; a coluna é medida (`Msg::Measured`).
+    pub fn view(&self, l: &Look) -> Element<'_, Msg> {
+        let docker = match (self.wsl_ready(), self.docker.count()) {
+            (false, _) => Badge::Dot(l.text_tertiary()),
+            (true, Some(n)) if n > 0 => Badge::Count(n as u32),
+            _ => Badge::None,
+        };
+        // Desenvolvimento: ponto verde com o WSL ou um emulador ligado.
+        let dev = if self.wsl().running || self.android.on() > 0 { Badge::Dot(l.success()) } else { Badge::None };
+        let items = [
+            (icons::HOME, "Geral", Badge::None),
+            (icons::CODE, "Desenvolvimento", dev),
+            (icons::PACKAGE, "Docker", docker),
+            (icons::LIBRARY, "Projetos", Badge::None),
+            (icons::DELETE, "Limpeza", Badge::None),
+            (icons::SETTINGS, "Opções", Badge::None),
+        ];
+        let rail = kit::rail(l, &items, RAIL_FOOTER, tab_index(self.tab), self.tab_pos(), |i| Msg::Tab(TABS[i]));
+        let panels = match self.tab {
+            Tab::General => self.general(l),
+            Tab::Dev => self.dev_view(l),
+            Tab::Options => self.options_view(l),
+            Tab::Docker => self.docker_view(l),
+            Tab::Projects => self.projects_view(l),
+            Tab::Cleanup => self.cleanup_view(l),
+        };
+        // A coluna mede a própria altura natural (dentro da rolagem, sem teto) e a ilha se ajusta a ela.
+        let col = Column::with_children(panels).spacing(ui::GAP).width(Length::Fill);
+        let body = kit::scroll(l, sensor(col).on_resize(|s: iced::Size| Msg::Measured(s.height)));
+        Row::new().push(rail).push(body).spacing(ui::GAP).height(Length::Fill).into()
+    }
+
+    /// Altura que a ilha quer (DIPs, sem a margem da janela): a do conteúdo, no mínimo a do trilho.
+    /// `None` até a 1ª medida.
+    pub fn wanted_height(&self) -> Option<f32> {
+        self.content_h.map(|h| h.max(rail_total()))
+    }
+}
+
+/// Espelho de `wsl_ready()` para threads de leitura (abortam se o WSL cair no meio).
+pub(crate) static WSL_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A aba Geral (cartão Portas) está à vista: a coleta também lê as portas.
+static PORTS_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Porta vinda do WSL (repasse do `wslrelay`) ou do Docker Desktop: não dá para encerrar pelo Windows.
+pub(crate) fn is_wsl_port(p: &Port) -> bool {
+    ["wslrelay.exe", "com.docker.backend.exe", "vmmemWSL"].iter().any(|n| p.name.eq_ignore_ascii_case(n))
+}
+
+/// Portas lidas a cada N coletas (5 s).
+const PORTS_EVERY: u32 = 5;
+/// Processos do sistema que não são "servidor de dev" (fora da lista).
+const SYSTEM_PROCS: [&str; 9] = ["System", "svchost.exe", "lsass.exe", "wininit.exe", "services.exe", "spoolsv.exe", "Idle", "smss.exe", "csrss.exe"];
+
+/// Portas em escuta de processos de usuário (sem as do sistema e a faixa dinâmica ≥ 49152), até 16.
+fn read_ports() -> Vec<Port> {
+    let raw: Vec<(u16, u32)> = frog_devland_win::tools::listening_ports().into_iter().filter(|(p, pid)| *p < 49_152 && *pid > 4).collect();
+    let pids: Vec<u32> = raw.iter().map(|(_, pid)| *pid).collect();
+    let names = frog_devland_win::sysinfo::process_names(&pids);
+    raw.into_iter()
+        .filter_map(|(port, pid)| {
+            let name = names.iter().find(|(p, _)| *p == pid).map(|(_, n)| n.clone())?;
+            (!SYSTEM_PROCS.iter().any(|s| s.eq_ignore_ascii_case(&name))).then_some(Port { port, pid, name })
+        })
+        .take(16)
+        .collect()
+}
+
+/// Pausa da coleta (ninguém vê a ilha) e o sinal para a thread acordar.
+static PAUSE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+
+/// Pausa/retoma a coleta: pausada, a thread fica parada num `Condvar` (0 CPU) com o `Sampler` (NVML)
+/// aberto; retomar não reinicializa nada.
+pub fn set_paused(p: bool) {
+    let (m, cv) = &PAUSE;
+    *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = p;
+    cv.notify_all();
+}
+
+/// Avisa a thread que a subscription caiu (ilha fechada): sai mesmo se estiver pausada.
+struct Stop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        // Sob o lock: o aviso não se perde entre o teste `gone()` e o `wait` da thread.
+        let _g = PAUSE.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        PAUSE.1.notify_all();
+    }
+}
+
+/// Thread de coleta: amostra a cada [`TICK`], parada enquanto pausada; termina quando a subscription cai.
+fn samples() -> impl iced::futures::Stream<Item = Msg> {
+    iced::stream::channel(2, async |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel::<Msg>(2);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let _stop = Stop(stop.clone());
+        let spawned = std::thread::Builder::new().name("devland-nilo".into()).stack_size(256 * 1024).spawn(move || {
+            let mut tx = tx;
+            let mut sampler = Sampler::new();
+            let mut procs: (Wsl, Apps) = Default::default();
+            let mut last_ports: Option<Vec<Port>> = None;
+            let mut n = 0u32;
+            let gone = || stop.load(std::sync::atomic::Ordering::SeqCst);
+            loop {
+                {
+                    // Pausada: dorme no Condvar até retomar ou a ilha fechar (sem timer).
+                    let (m, cv) = &PAUSE;
+                    let mut p = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    while *p && !gone() {
+                        p = cv.wait(p).unwrap_or_else(std::sync::PoisonError::into_inner);
+                    }
+                }
+                if gone() {
+                    break;
+                }
+                std::thread::sleep(TICK);
+                // Fechou ou pausou durante o sono: não amostra à toa.
+                if gone() || tx.is_closed() {
+                    break;
+                }
+                if *PAUSE.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+                    continue;
+                }
+                let s = sampler.sample(n.is_multiple_of(PROCS_EVERY), procs);
+                procs = (s.wsl, s.apps);
+                n = n.wrapping_add(1);
+                // Canal cheio (UI atrasada): descarta esta amostra; fechado: a ilha saiu, encerra.
+                if let Err(e) = tx.try_send(Msg::Sample(s))
+                    && e.is_disconnected()
+                {
+                    break;
+                }
+                // Portas: só com a aba Geral à vista, a cada `PORTS_EVERY` coletas.
+                if PORTS_WANTED.load(std::sync::atomic::Ordering::Relaxed) && n.is_multiple_of(PORTS_EVERY) {
+                    // Só avisa a UI quando a lista muda (sem redesenho à toa a cada 5 s).
+                    let p = read_ports();
+                    if last_ports.as_ref() != Some(&p) {
+                        last_ports = Some(p.clone());
+                        let _ = tx.try_send(Msg::Ports(p));
+                    }
+                }
+            }
+        });
+        if spawned.is_err() {
+            eprintln!("[frog-devland] nilo: falha ao criar a thread de coleta");
+            return;
+        }
+        while let Some(m) = rx.next().await {
+            if out.send(m).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Relógio de animação (`fps` quadros/s) numa thread que só existe enquanto algo anima.
+fn clock(fps: &u32) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let period = Duration::from_millis(1000 / u64::from((*fps).max(1)));
+    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+        let (mut tx, mut rx) = iced::futures::channel::mpsc::channel::<Instant>(1);
+        let spawned = std::thread::Builder::new().name("devland-anim".into()).stack_size(64 * 1024).spawn(move || {
+            loop {
+                std::thread::sleep(period);
+                // Cheio (UI atrasada): pula o quadro; fechado: a animação acabou.
+                if let Err(e) = tx.try_send(Instant::now())
+                    && e.is_disconnected()
+                {
+                    break;
+                }
+            }
+        });
+        if spawned.is_err() {
+            return;
+        }
+        while let Some(t) = rx.next().await {
+            if out.send(Msg::Frame(t)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Fração `used/total` (0 sem total).
+fn frac(used: u64, total: u64) -> f32 {
+    if total == 0 { 0.0 } else { (used as f64 / total as f64) as f32 }
+}
+
+/// Percentual inteiro ("23%").
+fn pct(x: f32) -> String {
+    format!("{}%", (x.clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+
+/// GiB com uma casa e vírgula ("14,5"); só o número.
+fn gib_n(b: u64) -> String {
+    let tenths = (b as f64 / (1u64 << 30) as f64 * 10.0).round() as u64;
+    format!("{},{}", tenths / 10, tenths % 10)
+}
+
+/// GiB com unidade ("31,7 GB").
+fn gib(b: u64) -> String {
+    format!("{} GB", gib_n(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ring_keeps_last_n_in_order() {
+        let mut r = Ring::default();
+        for i in 0..(HISTORY + 5) {
+            r.push(i as f32);
+        }
+        let o = r.ordered();
+        assert_eq!(o.len(), HISTORY);
+        assert_eq!(o[0], 5.0);
+        assert_eq!(*o.last().unwrap(), (HISTORY + 4) as f32);
+    }
+
+    #[test]
+    fn formats_pt_br() {
+        assert_eq!(gib(34_081_026_048), "31,7 GB");
+        assert_eq!(gib_n(14_492_631_040), "13,5");
+        assert_eq!(gib_n(0), "0,0");
+        assert_eq!(pct(0.234), "23%");
+        assert_eq!(pct(1.7), "100%");
+    }
+
+    fn running() -> Sample {
+        Sample { wsl: Wsl { running: true, mem: None }, ..Sample::default() }
+    }
+
+    #[test]
+    fn hold_to_shutdown() {
+        let mut n = Nilo::default();
+        let _ = n.update(Msg::HoldStart(Target::Wsl));
+        assert!(n.hold.is_none(), "sem WSL ligado não arma");
+        let _ = n.update(Msg::Sample(running()));
+        assert!(!n.wsl_ready(), "VM no ar, distro ainda não confirmada");
+        let _ = n.update(Msg::Distro(true));
+        assert!(n.wsl_ready());
+        let _ = n.update(Msg::HoldStart(Target::Wsl));
+        let since = n.now;
+        let _ = n.update(Msg::Frame(since + hold::HOLD / 2));
+        assert!(n.hold.as_ref().is_some_and(|h| (h.p - 0.5).abs() < 0.01));
+        let _ = n.update(Msg::HoldEnd);
+        assert!(n.hold.is_none(), "soltar antes cancela");
+        // (não chama o wsl de verdade: pula para "desligando")
+        n.wsl_op = WslOp::Stopping(since);
+        assert!(!n.wsl_ready(), "desligando: Docker e pastas do WSL param na hora");
+        let _ = n.update(Msg::Sample(Sample::default()));
+        assert_eq!(n.wsl_op, WslOp::Idle, "WSL parou: fim do desligando");
+    }
+
+    #[test]
+    fn tabs_animate_and_settle() {
+        let mut n = Nilo::default();
+        let _ = n.update(Msg::Tab(Tab::Dev));
+        assert!(n.animating());
+        let t = n.tab_at.unwrap();
+        let _ = n.update(Msg::Frame(t + TAB_ANIM / 2));
+        let mid = n.tab_pos();
+        assert!(mid > 0.0 && mid < 1.0);
+        let _ = n.update(Msg::Frame(t + TAB_ANIM));
+        assert_eq!(n.tab_pos(), tab_index(Tab::Dev) as f32);
+        assert!(n.tab_at.is_none());
+    }
+
+    #[test]
+    fn stretch_fills_to_rail_without_loop() {
+        let mut n = Nilo::default();
+        let r = rail_total();
+        let _ = n.update(Msg::Measured(r - 60.0));
+        assert_eq!(n.stretch, 60.0);
+        // Próxima medida já inclui o esticão: a altura natural não muda, o esticão fica estável.
+        let _ = n.update(Msg::Measured(r));
+        assert_eq!(n.stretch, 60.0);
+        assert_eq!(n.wanted_height(), Some(r));
+        // Conteúdo maior que o trilho: sem esticão.
+        let _ = n.update(Msg::Measured(r + 100.0));
+        assert_eq!(n.stretch, 0.0);
+    }
+
+    #[test]
+    fn starting_wsl_times_out() {
+        let mut n = Nilo::default();
+        let t = Instant::now() - START_TIMEOUT - Duration::from_secs(1);
+        n.wsl_op = WslOp::Starting(t);
+        let _ = n.update(Msg::Sample(Sample::default()));
+        assert_eq!(n.wsl_op, WslOp::Idle);
+    }
+}

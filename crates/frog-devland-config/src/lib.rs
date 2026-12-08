@@ -1,0 +1,169 @@
+﻿//! Config (`config.toml`) e tema (`theme.toml`) do Frog Devland: tipos, defaults, validação,
+//! carregamento e watcher (hot-reload). Sem `unsafe`, sem dependência de GUI.
+
+mod color;
+pub mod edit;
+mod island;
+mod nilo;
+mod theme;
+pub mod watch;
+
+pub use color::Rgba;
+pub use island::{Anchor, Island, MODULES, MonitorSel};
+pub use nilo::Nilo;
+pub use theme::{Accent, Backdrop, Mode, Space, Theme};
+
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+/// Limite de ilhas por config.
+pub const MAX_ISLANDS: usize = 16;
+/// Tamanho máximo aceito para cada arquivo de config.
+pub const MAX_FILE_BYTES: u64 = 64 * 1024;
+
+/// `config.toml` completo.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// Ilhas.
+    #[serde(default, rename = "island")]
+    pub islands: Vec<Island>,
+    /// Ilha Dev.
+    #[serde(default)]
+    pub nilo: Nilo,
+}
+
+/// Config + tema já validados (o que a UI consome).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loaded {
+    /// Config.
+    pub config: Config,
+    /// Tema.
+    pub theme: Theme,
+}
+
+/// Conteúdo padrão escrito no primeiro uso.
+pub const DEFAULT_CONFIG: &str = include_str!("../../../config/config.example.toml");
+/// Tema padrão escrito no primeiro uso.
+pub const DEFAULT_THEME: &str = include_str!("../../../config/theme.example.toml");
+
+/// Diretório padrão: `%APPDATA%\frog-devland`.
+pub fn default_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("frog-devland"))
+}
+
+/// Nome antigo do projeto ("ferros"): a config de `%APPDATA%\ferros` é copiada uma vez para a nova pasta.
+const LEGACY_DIR: &str = "ferros";
+
+/// Cria `config.toml`/`theme.toml` padrão se ausentes; antes, copia os da pasta antiga
+/// (`%APPDATA%\ferros`, irmã de `dir`) se existirem (migração do nome do projeto).
+pub fn ensure_defaults(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    if let Some(old) = dir.parent().map(|p| p.join(LEGACY_DIR)).filter(|o| o.is_dir()) {
+        for name in ["config.toml", "theme.toml"] {
+            let (from, to) = (old.join(name), dir.join(name));
+            if from.is_file() && !to.exists() {
+                std::fs::copy(&from, &to)?;
+            }
+        }
+    }
+    for (name, body) in [("config.toml", DEFAULT_CONFIG), ("theme.toml", DEFAULT_THEME)] {
+        let p = dir.join(name);
+        if !p.exists() {
+            std::fs::write(p, body)?;
+        }
+    }
+    Ok(())
+}
+
+fn read_capped(p: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut s = String::new();
+    f.take(MAX_FILE_BYTES + 1).read_to_string(&mut s).map_err(|e| format!("{}: {e}", p.display()))?;
+    if s.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("{}: maior que {MAX_FILE_BYTES} bytes", p.display()));
+    }
+    Ok(s)
+}
+
+/// Faz o parse e valida textos já lidos. Erros são agregados (todos de uma vez).
+pub fn parse(config: &str, theme: &str) -> Result<Loaded, Vec<String>> {
+    let mut errs = Vec::new();
+    let config: Option<Config> = toml::from_str(config).map_err(|e| errs.push(format!("config.toml: {e}"))).ok();
+    let theme: Option<Theme> = toml::from_str(theme).map_err(|e| errs.push(format!("theme.toml: {e}"))).ok();
+    if let Some(c) = &config {
+        validate_config(c, &mut errs);
+    }
+    if let Some(t) = &theme {
+        t.validate(&mut errs);
+    }
+    match (config, theme) {
+        (Some(config), Some(theme)) if errs.is_empty() => Ok(Loaded { config, theme }),
+        _ => Err(errs),
+    }
+}
+
+/// Lê e valida `dir/config.toml` + `dir/theme.toml`.
+pub fn load(dir: &Path) -> Result<Loaded, Vec<String>> {
+    let c = read_capped(&dir.join("config.toml"));
+    let t = read_capped(&dir.join("theme.toml"));
+    match (c, t) {
+        (Ok(c), Ok(t)) => parse(&c, &t),
+        (c, t) => Err([c.err(), t.err()].into_iter().flatten().collect()),
+    }
+}
+
+fn validate_config(c: &Config, errs: &mut Vec<String>) {
+    c.nilo.validate(errs);
+    if c.islands.len() > MAX_ISLANDS {
+        errs.push(format!("no máximo {MAX_ISLANDS} ilhas"));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for s in &c.islands {
+        s.validate(errs);
+        if !ids.insert(s.id.as_str()) {
+            errs.push(format!("island '{}': id duplicado", s.id));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        let l = parse(DEFAULT_CONFIG, DEFAULT_THEME).expect("exemplos devem validar");
+        assert!(!l.config.islands.is_empty());
+    }
+
+    #[test]
+    fn errors_are_aggregated() {
+        let cfg = r#"
+            [[island]]
+            id = "a"
+            module = "nilo"
+            size = [10, 10]
+            [[island]]
+            id = "a"
+            module = "nilo"
+            size = [300, 300]
+        "#;
+        let errs = parse(cfg, DEFAULT_THEME).unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("duplicado")), "{errs:?}");
+        assert!(errs.iter().any(|e| e.contains("size")), "{errs:?}");
+    }
+
+    #[test]
+    fn deep_nesting_is_error_not_overflow() {
+        let deep = format!("a = {}", "[".repeat(40_000));
+        assert!(parse(&deep, DEFAULT_THEME).is_err());
+    }
+
+    #[test]
+    fn unknown_fields_rejected() {
+        assert!(parse("[nilo]\nfoo = 1", DEFAULT_THEME).is_err());
+        assert!(parse("[[surface]]\nid = \"x\"", DEFAULT_THEME).is_err(), "esquema antigo é rejeitado");
+    }
+}

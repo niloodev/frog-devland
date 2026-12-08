@@ -1,0 +1,15 @@
+﻿[package]
+name = "nilo"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+iced.workspace = true
+frog-devland-win.workspace = true
+frog-devland-config.workspace = true
+frog-devland-ui.workspace = true
+serde_json = "1"
+
+[lints]
+workspace = true

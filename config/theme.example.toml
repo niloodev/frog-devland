@@ -1,0 +1,8 @@
+﻿# Frog Devland — theme.toml (%APPDATA%\frog-devland). Por padrão segue o Windows 11 ao vivo.
+mode = "system"       # system | dark | light
+backdrop = "system"   # system (igual à barra do Windows: acrílico com "Efeitos de transparência") | mica | acrylic | none
+accent = "system"     # system | "#RRGGBB"
+tint = 0.6            # camada escura (clara no modo claro) sobre o acrílico/mica: 0 = só o vidro, 1 = sólido
+
+[space]
+edge = 16             # ilha ↔ borda da área de trabalho (DIPs)

@@ -1,0 +1,10 @@
+# build
+/target
+
+# local Claude Code settings (per machine)
+.claude/settings.local.json
+
+# misc
+*.log
+Thumbs.db
+desktop.ini

@@ -1,0 +1,31 @@
+﻿[workspace]
+resolver = "3"
+members = ["app/frog-devland", "crates/frog-devland-win", "crates/frog-devland-config", "crates/frog-devland-ui", "crates/modules/nilo"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+rust-version = "1.88"
+
+[workspace.dependencies]
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "canvas", "web-colors"] }
+windows = "0.62"
+frog-devland-win = { path = "crates/frog-devland-win" }
+frog-devland-config = { path = "crates/frog-devland-config" }
+frog-devland-ui = { path = "crates/frog-devland-ui" }
+nilo = { path = "crates/modules/nilo" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"   # frog-devland-win não herda: é o único crate com FFI
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true
+panic = "unwind"
+
+# iced_wgpu com DX12 + DirectComposition (alpha real). Ver vendor/iced_wgpu/DEVLAND_PATCH.md
+[patch.crates-io]
+iced_wgpu = { path = "vendor/iced_wgpu" }

@@ -1,0 +1,14 @@
+﻿[package]
+name = "frog-devland-config"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+notify = { version = "9", default-features = false }
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,113 @@
+//! `[[island]]`: onde cada ilha aparece. Ilhas vivem no desktop (atrás das janelas).
+use serde::Deserialize;
+
+/// Âncora na área de trabalho do monitor (9 posições).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Anchor {
+    /// Canto superior esquerdo.
+    TopLeft,
+    /// Topo, centro.
+    Top,
+    /// Canto superior direito (padrão).
+    #[default]
+    TopRight,
+    /// Esquerda, centro.
+    Left,
+    /// Centro.
+    Center,
+    /// Direita, centro.
+    Right,
+    /// Canto inferior esquerdo.
+    BottomLeft,
+    /// Base, centro.
+    Bottom,
+    /// Canto inferior direito.
+    BottomRight,
+}
+
+impl Anchor {
+    /// Alinhamento `(x, y)` em -1/0/1.
+    pub fn align(self) -> (i8, i8) {
+        match self {
+            Self::TopLeft => (-1, -1),
+            Self::Top => (0, -1),
+            Self::TopRight => (1, -1),
+            Self::Left => (-1, 0),
+            Self::Center => (0, 0),
+            Self::Right => (1, 0),
+            Self::BottomLeft => (-1, 1),
+            Self::Bottom => (0, 1),
+            Self::BottomRight => (1, 1),
+        }
+    }
+}
+
+/// Em quais monitores a ilha aparece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MonitorSel {
+    /// Só no principal (padrão).
+    #[default]
+    Primary,
+    /// No primeiro monitor que não é o principal; com um monitor só, no principal.
+    Secondary,
+    /// Uma cópia por monitor conectado (acompanha conectar/desconectar).
+    All,
+}
+
+/// Módulos de ilha conhecidos.
+pub const MODULES: &[&str] = &["nilo"];
+
+/// Uma ilha declarada em `config.toml`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Island {
+    /// Identificador único (`[a-z0-9_-]`, 1–32).
+    pub id: String,
+    /// Âncora.
+    #[serde(default)]
+    pub anchor: Anchor,
+    /// Deslocamento em DIPs a partir da âncora (além da margem `space.edge`).
+    #[serde(default)]
+    pub offset: [i32; 2],
+    /// Largura × altura máxima (DIPs); a Dev encolhe até o conteúdo.
+    pub size: [u32; 2],
+    /// Monitores.
+    #[serde(default)]
+    pub monitor: MonitorSel,
+    /// Visível.
+    #[serde(default = "yes")]
+    pub visible: bool,
+    /// Módulo que a ilha mostra (ver [`MODULES`]).
+    pub module: String,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Id válido (`[a-z0-9_-]`, 1–32).
+pub(crate) fn valid_id(s: &str) -> bool {
+    (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+impl Island {
+    pub(crate) fn validate(&self, errs: &mut Vec<String>) {
+        let id = &self.id;
+        if !valid_id(id) {
+            errs.push(format!("island '{id}': id deve ser [a-z0-9_-], 1–32"));
+        }
+        let [w, h] = self.size;
+        if !(48..=1600).contains(&w) || !(48..=1600).contains(&h) {
+            errs.push(format!("island '{id}': size fora de 48..1600"));
+        }
+        // `unsigned_abs`: `i32::MIN.abs()` estoura (em release vira negativo e passaria).
+        if self.offset.iter().any(|v| v.unsigned_abs() > 4000) {
+            errs.push(format!("island '{id}': offset fora de ±4000"));
+        }
+        if !MODULES.contains(&self.module.as_str()) {
+            errs.push(format!("island '{id}': module '{}' desconhecido (conhecidos: {})", self.module, MODULES.join(", ")));
+        }
+    }
+}

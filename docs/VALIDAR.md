@@ -1,0 +1,243 @@
+# Validação visual (acumulada)
+
+## I4.4: aba Limpeza (2026-12-07)
+- [ ] Trilho: Geral, Desenvolvimento, Docker, Projetos, **Limpeza** (lixeira) e ⚙ Opções.
+- [ ] **Disco C:**: livre/total batem com o Explorer; a barra muda de cor com o disco cheio.
+- [ ] **Caches**: tamanhos ≈ Propriedades das pastas (só o que tem, sem previsão do que sai; Temp e despejos apagam só o que tem +1 dia); valores alinhados numa coluna em todos os painéis. Docker mostra só o tamanho de cada tipo.
+- [ ] Segurar **limpar os caches**: "Limpando os caches…", os tamanhos caem, o livre do C: sobe e aparece "Última limpeza: hoje · caches · +X". `~\.cache` não é tocado.
+- [ ] **Docker** com o WSL ligado: números batem com `docker system df`; erro tem "Tentar"; segurar limpa imagens soltas e cache de build (containers e volumes intactos). WSL desligado: aviso com "Ligar", nada liga sozinho.
+- [ ] **Emuladores**: tamanho de cada AVD bate com a pasta `.avd`. Wipe (destrutivo, só se quiser): emulador fechado → segurar apaga os dados ("Apagando…" na linha); ligado → lixeira desabilitada com a dica.
+- [ ] **Claude Code**: "Limpar com o Claude" abre a aba "Limpeza" no Windows Terminal em `%LOCALAPPDATA%\frog-devland\claude`, rodando `/limpeza-pc`; o Claude lê `%APPDATA%\frog-devland\limpeza\NOTAS.md` (histórico desta máquina) e o atualiza no fim.
+- [ ] Ao clicar: "Abrindo o Claude Code…" e o botão some até o Terminal abrir (2 cliques não abrem 2 abas). Erro aparece no próprio painel do Claude. Sem `claude.exe` (ou `nilo.claude` inválido): aviso "claude.exe não encontrado" no painel.
+- [ ] 1ª vez em outra máquina: `NOTAS.md` nasce com as seções vazias; edite-o e clique de novo: não é sobrescrito.
+- [ ] **Rolagem**: abrir Docker/Limpeza enquanto o WSL liga não faz o conteúdo pular para o lado (a barra de rolagem flutua sobre o conteúdo).
+- [ ] Janela estreita: rótulos dos botões de segurar não quebram linha.
+
+## I4.3: Desenvolvimento em sub-abas WSL | Windows (2026-12-07)
+- [ ] **Trilho**: Geral, Desenvolvimento, Docker, Projetos e ⚙ Opções, todos juntos (o Android saiu do trilho).
+- [ ] **Desenvolvimento › WSL**:
+  - [ ] Cartão da distro: estado; Limite, Rede, WSL e Kernel em grade de 2 colunas; botões (terminal/Ligar e ⏻) na largura toda.
+  - [ ] **Disco**: barra "Em uso" (df) sobre o ocupado no Windows, que bate com o "Tamanho em disco" do ext4.vhdx; WSL desligado mostra "No Windows"; meta "esparso" se sparseVhd; sem texto de "recuperável".
+  - [ ] **Compactar**, disco esparso: com o WSL ligado e sem UAC, "Liberando o espaço livre…" e depois o ocupado cai na barra (sem texto de resultado). Durante a liberação, o ⏻ do WSL fica bloqueado.
+  - [ ] **Largura**: abaixo de 560 px as grades (infos e Ferramentas) têm 1 coluna e nada fica cortado; a 1600 px os cartões ocupam a largura toda (nada preso à esquerda).
+  - [ ] **Compactar**, disco normal: com o WSL desligado, UAC do diskpart; ao final, o ocupado cai na barra. Só erro vira texto (vermelho) no cartão.
+  - [ ] **Ferramentas** em grade de 2 colunas.
+  - [ ] **Compactar** ocupa a largura toda do cartão Disco (como os botões da distro).
+- [ ] **Desenvolvimento › Windows**:
+  - [ ] Atalhos: MSYS, Terminal e VS Code (que respeita `nilo.vscode`).
+  - [ ] **Android**: Studio no cabeçalho (● Aberto/Fechado e Abrir) e os emuladores logo abaixo (▷ e segurar ⏻).
+  - [ ] Ferramentas em grade; Variáveis/PATH com copiar.
+- [ ] A sub-aba escolhida continua a mesma ao trocar de aba e voltar.
+- [ ] **Indicador do trilho**: a barrinha de destaque fica na borda esquerda do trilho, afastada do ícone (fora do fundo do item ativo), e ainda desliza ao trocar de aba.
+
+## I4.2: Dev v4 — Desenvolvimento, Opções, portas, atalho (2026-12-07)
+Deixei **Iniciar com o Windows** ligado (registro `HKCU\…\Run`, aponta para `target\release\frog-devland.exe`).
+- [ ] **Trilho**: Geral, Desenvolvimento, Docker, Android, Projetos e ⚙ Opções separada no rodapé; o 1º ícone na altura do ícone do 1º cartão.
+- [ ] **Geral › Portas**:
+  - [ ] A lista bate com `netstat -ano` (sem as do sistema e sem as ≥ 49152).
+  - [ ] 🌐 abre o `localhost`.
+  - [ ] Segurar ⏹ encerra o processo. As portas do WSL sem container não têm esse botão.
+  - [ ] Containers com porta publicada aparecem como ":3000  nome · Docker" (bolinha de destaque); segurar ⏹ para o container.
+- [ ] **Desenvolvimento**:
+  - [ ] As versões batem com `<x> --version` (WSL e Windows).
+  - [ ] PATH expande e o botão copia.
+  - [ ] **Compactar**: ver I4.3 (esparso × normal).
+  - [ ] MSYS e os apps (VS Code, Studio, Terminal) abrem.
+- [ ] **Docker**:
+  - [ ] Os parados aparecem (até 30) e ▷ inicia.
+  - [ ] Nos detalhes, **Logs** abre o Windows Terminal e **Reiniciar** funciona.
+  - [ ] No grupo do projeto: ▷ sobe todos e segurar ⏹ para todos, com os botões alinhados com os das linhas.
+- [ ] **Projetos**:
+  - [ ] Branch do git aparece em cada pasta.
+  - [ ] **Recentes** (até 5) sobrevivem a reiniciar a ilha.
+- [ ] **Opções**:
+  - [ ] Cada controle grava em `config.toml`/`theme.toml`, mantendo os comentários, e a ilha muda na hora.
+  - [ ] Pastas pelo seletor do Windows (a do WSL só com ele ligado).
+  - [ ] "Iniciar com o Windows" aparece em Configurações › Apps › Inicialização.
+- [ ] **Win+Shift+D** traz a ilha por cima de tudo; clicar em outra janela a devolve ao desktop. Com um jogo por cima depois disso, a coleta volta a pausar (o log mostra "coleta pausada").
+- [ ] **Largura**: puxar a borda esquerda alarga (não fica menor que 400 nem maior que 1600); a largura permanece depois de reiniciar.
+- [ ] **Notificações "Frog Devland"**:
+  - [ ] container que parou fora da ilha (vários viram um aviso só);
+  - [ ] emulador pronto;
+  - [ ] WSL desligou sozinho;
+  - [ ] desligando nas Opções, param.
+
+## I4.1: Dev v3, trilho lateral, compacta, altura pelo conteúdo (2026-12-07)
+A sua config agora tem `size = [400, 640]` (640 é o teto).
+- [ ] **Trilho** à esquerda:
+  - 4 ícones; a dica com o nome aparece à direita depois de 0,5 s.
+  - O indicador rosa desliza ao trocar de aba, e o item ativo muda de tom ao passar o mouse.
+  - O Docker mostra o número de containers ativos, ou um ponto cinza com o WSL desligado. O Android mostra um ponto verde com emulador ligado.
+- [ ] **Altura**: a ilha cresce e encolhe ao trocar de aba e quando chegam ou saem itens, sempre com o topo fixo. Acima de 640 o conteúdo rola. Não aparece barra de rolagem sem necessidade (inclusive em 125% e 150%).
+- [ ] **Padrão**: em todas as abas, o texto do título do cartão e o das linhas começam no mesmo x. Os ícones da direita (↻, ▷, ⏹, ›) ficam na mesma coluna, e o espaço embaixo do último item é igual em todos os cartões.
+- [ ] **Geral**:
+  - [ ] O ⏻ fica com contorno ao lado de Ubuntu e MSYS; segurá-lo enche de vermelho.
+  - [ ] Métricas em linhas: nome, valor e gráfico/barra lado a lado.
+- [ ] **Avisos** (WSL desligado, Docker parado…): ocupam uma linha dentro do cartão, com o botão à direita. Trocar entre carregando, aviso e lista não faz a ilha pular.
+- [ ] **Docker**: a seta de expandir fica na última coluna, depois do ⏹.
+- [ ] **Android Studio**: cartão de uma linha, com o estado e o botão **Abrir**.
+- [ ] **Tema claro**: o hover e o item ativo do trilho continuam visíveis.
+- [ ] **Estado padronizado**: no WSL e no Android Studio aparece "● Ligado/Aberto/Fechado" logo depois do título; a direita do cartão fica só para ações (Abrir, ↻).
+- [ ] **Sem espaço vazio**: quando o conteúdo é mais baixo que o trilho (Docker vazio, Projetos com poucas pastas), o último cartão estica até a base do trilho.
+- [ ] **Ícones distintos**:
+  - [ ] Trilho: casa (Geral), pacote (Docker), celular (Android), biblioteca (Projetos).
+  - [ ] Títulos: Emuladores com ícone de dispositivos.
+  - [ ] Itens: emuladores e containers com bolinha de estado; avisos com ⓘ (vazio) ou ⚠ (erro).
+
+## I4: Dev v2, abas Geral · Docker · Android · Projetos (2026-12-07)
+A sua config ganhou `size = [400, 560]`, `msys_profile`, `projects` e `projects_wsl`. Não liguei o WSL nem testei nada no seu Docker ou nos seus emuladores.
+- [ ] **Abas**: o indicador rosa desliza ao trocar; o hover da aba aparece; o selo "Docker ③" mostra quantos containers estão ativos (ponto cinza com o WSL desligado); "Android ●" fica verde com um emulador ligado.
+- [ ] **Geral**: com o WSL desligado aparecem **Ligar** e **MSYS** (MSYS abre o Oh My Zsh no Windows Terminal). Com ele ligado: **Ubuntu** e **MSYS**, e "Segure para desligar" embaixo. Ao desligar, o botão esmaece e a barra corre.
+- [ ] **WSL desligado** nas abas Docker e Projetos › WSL: cartão "WSL desligado" com **Ligar WSL**. Ao clicar, mostra "Ligando o WSL…" com barra; quando sobe, a lista carrega sozinha.
+- [ ] **Docker** (com o WSL ligado):
+  - [ ] Containers ativos agrupados pelo projeto do compose, com bolinha verde, nome, imagem e a 1ª porta (`:3000`).
+  - [ ] Clicar na porta abre `http://localhost:3000`.
+  - [ ] Clicar na linha mostra Status, ID, Imagem e todas as portas.
+  - [ ] **Segurar ⏹** enche de vermelho, depois mostra "Parando…" e o container some da lista.
+  - [ ] Subir ou derrubar um container fora da ilha atualiza a lista em menos de 1 s.
+  - [ ] Sem Docker instalado ou com o serviço parado, aparece um aviso com **Tentar de novo**.
+- [ ] **Android**:
+  - [ ] Cartão do Android Studio (Aberto/Fechado, **Abrir**).
+  - [ ] Lista dos AVDs: flutter_emulator API 36 e Pixel 10 API 37.
+  - [ ] **▷ Ligar** mostra "Iniciando…" até o boot terminar e então "● Ligado".
+  - [ ] **Segurar ⏻** mostra "Desligando…" e o emulador fecha.
+- [ ] **Projetos**:
+  - [ ] Seletor Windows | WSL.
+  - [ ] Clicar numa pasta entra nela; a trilha `projects › …` permite voltar.
+  - [ ] Passar o mouse mostra **VS Code**, **Terminal** (MSYS no Windows, Ubuntu no WSL) e **Explorer**, e nada na linha se mexe.
+  - [ ] Pastas com git ficam com o ícone rosa e o chip "git".
+  - [ ] O VS Code abre as pastas do WSL pelo Remote-WSL.
+- [ ] **Carregando**: as linhas-esqueleto com brilho têm o mesmo tamanho da lista pronta (nada pula).
+- [ ] **Coluna da direita**: os ícones ↻ dos cabeçalhos alinham com os ▷ e › das linhas.
+- [ ] **Tema claro**: o hover das linhas e dos botões de ícone fica visível; o chip rosa de porta e o ▷ ficam legíveis.
+- [ ] **Desempenho**: com um jogo em tela cheia por cima, nada anima e o vigia do Docker cai (o log mostra "coleta pausada"). Com a ilha visível e o WSL ligado, o WSL não desliga sozinho por ociosidade, por design (o `docker events` o mantém).
+- [ ] Opcional (cheque técnico): depois de atualizar o Docker algumas vezes, `wsl -d Ubuntu -- pgrep -af "docker events"` mostra no máximo 1 processo, sem órfãos.
+
+## I0–I3: ilhas no desktop, visual Windows 11, ilha Dev (2026-12-06)
+Escopo mudou (ADR 0002): o Frog Devland **não mexe mais na barra do Windows**. Sua config foi trocada (backup: `%APPDATA%\frog-devland\config.toml.bak-ilhas`).
+- [ ] Barra do Windows normal (as duas telas), sem nada do Frog Devland por cima.
+- [ ] Ilha **Dev** no canto superior direito do monitor principal, **atrás das janelas**. Win+D (mostrar área de trabalho): ela fica por cima do desktop.
+- [ ] Texto do botão rosa (Terminal/Ligar) preto no modo escuro, branco no claro (padrão do Windows 11).
+- [ ] Material igual ao da barra: com "Efeitos de transparência" ligados (Configurações → Personalização → Cores) a ilha fica **acrílica** como a barra; desligando, fica sólida — na hora.
+- [ ] Coleta pausa quando ninguém vê a ilha (app maximizado/jogo por cima, tela apagada, Win+L) e volta ao reaparecer: no log, "coleta pausada/retomada"; os gráficos ficam com um "degrau" no intervalo.
+- [ ] Fundo acrílico/sólido como a barra, cantos e borda do Windows 11, fonte Segoe UI Variable. Trocar claro/escuro e a cor de destaque em Configurações → Personalização → Cores: a ilha acompanha na hora.
+- [ ] **WSL · Ubuntu**: "Ligado"/"Desligado" e memória batem com o Gerenciador de Tarefas (processo `VmmemWSL`).
+- [ ] **Terminal** abre o Windows Terminal no perfil Ubuntu. **Segure para desligar**: o botão enche de vermelho enquanto segura (~1 s); soltar antes cancela; ao completar mostra **"Desligando…"** com a barra animada até o status virar "Desligado". Desligado: aparece **Ligar**.
+- [ ] **Sistema**: CPU %, Memória (usada/total), GPU % e temperatura, VRAM batem com o Gerenciador de Tarefas; gráficos de CPU/GPU andam a cada segundo (enchem da direita para a esquerda); barras ficam amarelas ≥ 80% e vermelhas ≥ 95%.
+- [ ] Sem título "Dev" e sem engrenagem. Editar `%APPDATA%\frog-devland\config.toml` muda a ilha na hora (ex.: `anchor`, `monitor = "all"`).
+- [ ] Com `monitor = "all"`: uma ilha por monitor; desligar/religar o 2º monitor tira/põe a cópia. (Bug conhecido: "segurar" anima na cópia errada → I7.)
+- [ ] Com `monitor = "secondary"` (sua config agora): uma ilha só, no monitor ao lado; "Segure para desligar" enche, mostra "Desligando…" e o WSL desliga.
+- [ ] Fundo acrílico mais escuro (`tint = 0.6` em `theme.toml`; 0 = acrílico puro, 1 = sólido) e cartões de info **mais escuros que o fundo** no modo escuro, com contorno claro sutil.
+- [ ] Com `web-colors` (mistura de cor igual à do Windows): área dos gráficos e trilho das barras discretos (não "faixa cinza clara"); botão "Segure para desligar" com peso de botão do Win11; no modo claro, textos secundários legíveis.
+- [ ] Alt-tab rápido sobre a ilha não pausa a coleta (só após 3 s coberta); ao descobrir, volta na hora.
+- Nota: a Dev não aparece por cima de apps em tela cheia (ex.: Parsec) — fica no desktop, por design.
+
+---
+Histórico (escopo antigo: substituir a barra — código removido; itens abaixo não valem mais).
+Acumulado enquanto trabalho de forma autônoma. Marque `[x]` ou anote o que viu. Mais recente embaixo.
+
+## M3 — `core.windows` (2026-12-05)
+- [ ] **Dock cresce/encolhe?** No meu teste sim (154 → 202 → 250 → 202 px). Se não com você: anote o app e como abriu/fechou.
+- Aviso: meu teste abriu uma aba vazia no seu Bloco de Notas (pode fechar; seu documento não salvo ficou intocado).
+- [x] Borda e cantos sem serrilhado (fundo preto) — validado.
+- [x] Contorno e pílula âmbar, clique foca/minimiza/restaura — validado.
+
+## M4 — `core.launcher` (2026-12-05)
+Pus o **Explorador de Arquivos** fixado no seu `config.toml` (seção `[launcher]`) para demonstrar.
+- [ ] Explorador aparece primeiro no dock, com um **separador fino** antes dos apps abertos. Fechado: sem pílula.
+- [ ] Clique no Explorador fechado → abre. Aberto → mesmo tile (não cria tile duplicado) com pílula.
+- [ ] Um tile por app: duas janelas do Chrome = **um** tile. Clique com o app em foco alterna entre as janelas.
+- [ ] Botão do meio num tile → abre outra instância.
+- [ ] Fixe algo seu (ex.: Chrome) editando `[launcher] pinned` com o Frog Devland aberto: aparece na hora (hot-reload).
+- [ ] App da Store via `aumid` (ex.: Terminal `Microsoft.WindowsTerminal_8wekyb3d8bbwe!App`) abre e agrupa.
+- [ ] Pílula cinza visível no escuro; tiles com e sem pílula alinhados.
+- [ ] App sem ícone: inicial do app, proporcional ao tile; minimizado só esmaece a cor.
+- [ ] Segurança: `exe` fixado só aceita `.exe` (`.bat`/`.lnk` dão erro no log, config anterior mantida).
+
+## M5a — relógio e Iniciar (2026-12-05)
+Adicionei `core.start` no início do dock no seu `config.toml`.
+- [ ] Tile do Iniciar (logo do Windows; ver pós-M5a) à esquerda; clique abre/fecha o menu Iniciar (também com `--replace`).
+- [ ] Relógio à direita: `HH:MM` sobre `sáb 05/12`, troca na virada do minuto, sem o dock "pular" de largura.
+- [ ] Depois de suspender o PC: a hora corrige em até 1 min (limitação conhecida, corrijo no M5b).
+- [ ] Centro da hora/data na altura do centro dos tiles (não abaixo).
+- [ ] Com `--replace`: abrir o Iniciar várias vezes não faz a taskbar nativa piscar/voltar.
+- [ ] (Opcional) `edge = "left"`: Iniciar alinhado aos tiles; relógio mostra só a hora sem transbordar.
+
+## Ajustes pós-M5a: pesquisa, animação, ícones (2026-12-06)
+- [ ] Abrir a **Pesquisa** (Win+S ou o ícone) **não** cria tile no dock. Idem Iniciar, central de ações e configurações rápidas.
+- [ ] Abrir/fechar um app: o painel **desliza** até o novo tamanho (~160 ms), sem "pulo". Muitos apps em sequência rápida também.
+- [ ] Ao encolher, nenhuma faixa transparente fica "presa" na ponta depois da animação.
+- [ ] Se achar a animação lenta/rápida: `[motion] resize_ms` no `theme.toml` (0 desliga; o "Efeitos de animação" do Windows também desliga).
+- ~~Botão Iniciar agora usa o **logo do Windows do Phosphor Icons** (conjunto gratuito, MIT): centrado no tile? Achou bonito? (Mesmo conjunto vai nos ícones de volume/wifi/bateria do M5b.)~~ (substituído na rodada 3: logo desenhado)
+- [ ] Abrindo um app (dock cresce): os tiles atuais deslizam um pouco e o novo entra pela direita. Fechando: os restantes "assentam" logo no 1º frame e só a borda desliza. Se incomodar, me diga (dá para ancorar os tiles, mas é mais trabalho no layout do iced).
+- [ ] Nenhum tile passa por cima do contorno/cantos durante a animação.
+- [ ] Logo do Iniciar parece **menor** que os ícones dos apps ou levemente à esquerda/acima? (O desenho do logo tem perspectiva; medi ~1 px.) Se sim, aumento/compenso só ele.
+- Nota: com `backdrop = "mica"`/`"acrylic"` a animação fica desligada (o vidro do DWM cobre a janela inteira).
+
+## Rodada 2: separadores, Iniciar, animação sem engasgo (2026-12-06)
+**Liguei `replace_taskbar = true` no seu `config.toml`**: a barra do Windows some enquanto o Frog Devland roda. Para voltar: Ctrl+Alt+F12 (com Fn), ou ponha `false` e reinicie o Frog Devland.
+- [ ] Animação **sem engasgo**: a janela do dock não se move mais (o engasgo era o Windows mostrando 1 frame do desenho antigo no lugar novo).
+- [ ] **Clique fora do painel** (na mesma faixa de altura, à esquerda/direita do dock) chega no que está atrás (desktop/janela).
+- [ ] **Linha fina** entre Iniciar | apps | relógio e entre fixados | abertos; respiro maior dos dois lados. Cor ok? (`separator` opcional no `theme.toml`.)
+- ~~**Iniciar** do topo do tile até o pé da pílula dos vizinhos, com o logo do mesmo tamanho dos ícones dos apps: ficou harmônico?~~ (substituído na rodada 3: Iniciar do tamanho dos apps)
+- ~~Janelas maximizadas param acima do dock~~ (substituído pelo M5b: só com `reserve = true`).
+- [ ] (Opcional) Com `backdrop = "mica"`/`acrylic`: o dock aparece com cantos arredondados? (A região é retangular; se ficar reto, troco por região arredondada.)
+- [ ] Tema claro: a linha separadora aparece (padrão 75%)? No escuro fica discreta?
+
+## M5b: dock por cima dos apps + ocultar automático (2026-12-06)
+O dock **não reserva mais espaço**: janelas maximizadas usam a tela toda e o dock fica por cima.
+- [ ] Maximize um app: o dock **desliza para baixo** e some. Encoste o mouse na **borda de baixo, na altura do dock**: ele volta; tire o mouse: some de novo.
+- [ ] Com a área de trabalho livre (nada encostando), o dock fica visível.
+- [ ] Arrastar uma janela por cima do dock: ele some na hora; tirar a janela de cima: volta.
+- [ ] Minimizar o app que cobria: dock volta.
+- [ ] Ritmo do deslizar (mesmo `motion.resize_ms`).
+- Opções do dock (`autohide`, `reserve`): ver comentários no `config/config.example.toml`.
+- [ ] **Volta sem engasgo** (corrigido 2026-12-06: um "mouse saiu" falso no começo da volta congelava o painel por até 300 ms). Encoste o mouse na borda várias vezes, rápido e devagar.
+- [ ] Saída acelera (some "limpo"); volta desacelera (chega suave). Tirar o mouse de raspão não faz o dock piscar.
+
+### Tela cheia e ilhas no desktop (2026-12-06)
+- [ ] **Jogo em tela cheia** (exclusivo e "sem borda"/borderless): nada do Frog Devland aparece, nem encostando o mouse na borda de baixo. Ao sair (Alt+Tab), tudo volta.
+- [ ] **Vídeo em tela cheia** (YouTube F11 / botão de tela cheia): idem.
+- [ ] App **maximizado** normal (não tela cheia): o dock só se oculta (intellihide) e volta com o mouse — não some de vez.
+- [ ] A ilha "dev" (canto superior direito) fica **atrás** das janelas: abrir um app por cima a cobre; clicar nela não a traz para frente.
+- [ ] Win+D (mostrar área de trabalho): a ilha **aparece por cima do desktop**; ao abrir/focar um app, volta para trás.
+- [ ] App com moldura própria maximizado (Discord, Spotify, VS Code): **não** conta como tela cheia (o dock só faz o intellihide).
+- [ ] Vídeo em tela cheia no 2º monitor (se tiver): a barra do monitor principal continua.
+- [ ] Sair da tela cheia com o mouse sobre onde fica o dock: ele volta normal, sem ficar "preso" visível nem aparecer 1 frame fora do lugar.
+
+## M5c: painel lateral (2026-12-06)
+Adicionei a ilha `painel` (esquerda-centro) no seu `config.toml`, com `autohide = "overlap"`. Backup: `config.toml.bak-m5c`.
+- ~~Painel com **rede** e **volume** (ícones Phosphor). Clique no volume = mudo (ícone muda); **roda do mouse** sobre ele = volume ±2%. Clique na rede = configurações de rede.~~ (substituído na rodada 3)
+- [ ] Trocar volume pelo teclado/Windows: o ícone acompanha (alto / baixo / zero / mudo). Trocar fone/caixa (dispositivo padrão): continua funcionando.
+- ~~Wi-Fi (se usar): ícone com o nível do sinal; sem internet = wifi com X. Cabo: ícone de rede; cabo sem internet = globo com X.~~ (substituído na rodada 3)
+- [ ] **Arrastar** o painel pelo fundo (fora dos botões): ao soltar, encaixa na posição mais próxima (cantos e meios das bordas). Topo/base = horizontal; laterais = vertical.
+- [ ] Reiniciar o Frog Devland: o painel volta onde você deixou. (Apagar `%LOCALAPPDATA%\frog-devland\state.toml` volta à config.)
+- [ ] Janela encostando no painel: ele **recolhe para o lado** (como o dock); mouse na borda daquele lado traz de volta.
+- [ ] Sem `autohide`, a ilha fica no desktop (atrás das janelas).
+- ~~Ícones do painel em **Bold** (traço grosso): nítidos a 100%/125%/150%? Volume com **barrinha âmbar** de nível; mudo/sem rede ficam **apagados** (cinza).~~ (substituído na rodada 3)
+- [ ] Passar o mouse no **fundo** do painel mostra o cursor de "agarrar". Ao soltar, ele **entra deslizando** da borda nova (sem salto).
+- [ ] Tiles do painel do mesmo tamanho dos do dock (40).
+
+## M5c rodada 2: ícones Lucide + flyout estilo Windows (2026-12-06)
+Diagnóstico ligado (`DEVLAND_TRACE=1`): cada esconder/mostrar do dock/painel vai para `%LOCALAPPDATA%\frog-devland\frog-devland.log` com "anima=…" e "fim do deslize em N frames". No que registrei, **todos animaram** (37–53 frames, monitor ~240 Hz).
+- [ ] Ainda vê o painel sumir/aparecer **seco**? Se sim, me diga a hora aproximada (olho o log daquele momento).
+- ~~Ícones **Lucide** (traço arredondado) no painel e no flyout: melhorou?~~ (substituído na rodada 3)
+- ~~Clique em rede ou volume no painel: abre o **flyout** ao lado do painel (como as Configurações Rápidas). Clicar fora, Esc ou clicar de novo no tile fecha.~~ (substituído na rodada 3)
+- ~~**Atalhos**: Bluetooth liga/desliga de verdade (ícone em âmbar = ligado). Wi-Fi idem (se tiver adaptador). Avião e Luz noturna abrem a página das Configurações.~~ (substituído na rodada 3)
+- ~~**Volume**: slider muda o volume na hora; ícone à esquerda = mudo; **saídas** listadas (headset, JBL, monitores): clicar troca a saída padrão (✓ na atual).~~ (substituído na rodada 3)
+- ~~**Rede**: "Cabo conectado · Internet"; seta abre as configurações de rede. Com Wi-Fi: redes próximas, cadeado = protegida, clicar numa rede salva conecta; rede nova abre a lista do Windows.~~ (substituído na rodada 3)
+- ~~Engrenagem no rodapé abre as Configurações.~~ (substituído na rodada 3)
+
+## M5c rodada 3: ícones do Windows + painel por tile (2026-12-06)
+Conferido por capturas do renderer (tela bloqueada): alinhamento em grade de 24/16 DIP, ícones 20/16.
+- [ ] Painel com 3 tiles na vertical: **rede, som, ⋯**. Cada um abre o próprio painel ao lado; mesmo tile, clicar fora ou Esc fecha; outro tile troca.
+- [ ] Ícone de rede igual ao da barra do Windows: cabo / cabo com alerta (sem internet) / barras de Wi-Fi (com alerta sem internet) / globo bloqueado (sem conexão).
+- [ ] **Rede**: Modo avião (e Wi-Fi, com adaptador); "Cabo conectado / Acesso à internet"; redes próximas com "Protegida"/"Aberta" e ✓ na atual.
+- [ ] **Som**: mudo, slider com %, saídas com nome legível ("JBL Go 3 / Alto-falantes"), ✓ na padrão; roda sobre o tile = ±2%.
+- [ ] **⋯**: Bluetooth liga/desliga; Luz noturna abre as Configurações. Engrenagem do rodapé abre a página do painel.
+- [ ] Iniciar do tamanho dos apps, logo de 4 quadrados reto e nítido a 100/125/150%.
+- [ ] Painel lateral agora tem `size = [58, 154]` (já ajustei seu `config.toml`).
+- [ ] Painel desliza **e esmaece** do lado do painel lateral ao abrir e volta deslizando/esmaecendo ao fechar (clique fora, Esc, mesmo tile); trocar de tile fecha o anterior na hora.
+- Ainda não: tooltip no hover, estado real do Modo avião.
+- [ ] **Painel lateral recolhe/volta deslizando** com janela maximizada (mouse na borda, tirar o mouse, maximizar/restaurar). Antes ficava seco: o redesenho dele só chegava no fim da animação.
+- [ ] Idem com o painel na **borda esquerda** (a do 2º monitor) e o menu abrindo a partir dele: antes sumia seco (deslocamento para a esquerda não era desenhado).

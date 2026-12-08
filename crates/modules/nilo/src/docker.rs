@@ -1,0 +1,430 @@
+﻿//! Aba Docker: todos os containers da distro (`docker ps -a`, até 30 parados). Um `docker events` persistente (0 CPU parado) e
+//! `docker ps` só depois de um evento (agrupado em [`DEBOUNCE`]). Só roda com o WSL ligado; o processo
+//! vivo mantém o WSL acordado (não desliga por ociosidade; "segure para desligar" funciona).
+use crate::actions;
+use iced::futures::{SinkExt, StreamExt};
+use std::io::{BufRead, Read};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Eventos em rajada viram uma listagem só.
+const DEBOUNCE: Duration = Duration::from_millis(250);
+/// Espera máxima de uma rajada antes de listar.
+const DEBOUNCE_MAX: Duration = Duration::from_secs(2);
+/// Limite da saída do `docker ps`, de uma linha de evento e de cada campo mostrado.
+const OUT_MAX: usize = 1 << 20;
+const LINE_MAX: u64 = 4096;
+const FIELD_MAX: usize = 128;
+/// Containers parados mostrados no máximo.
+const MAX_STOPPED: usize = 30;
+/// Parando há mais que isso sem sumir da lista: desiste.
+pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Formato do `docker ps` (campos separados por `|`, que não aparece em nomes/imagens/portas).
+const FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label `com.docker.compose.project`}}";
+
+/// Porta de um container.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Port {
+    /// Porta publicada no host (`None` = só exposta).
+    pub host: Option<u16>,
+    /// Porta no container.
+    pub inner: u16,
+    /// `tcp`/`udp`.
+    pub proto: String,
+}
+
+/// Ação num container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// `docker start`.
+    Start,
+    /// `docker restart`.
+    Restart,
+    /// `docker logs -f` no Windows Terminal.
+    Logs,
+}
+
+/// Container ativo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Container {
+    /// ID completo.
+    pub id: String,
+    /// Nome.
+    pub name: String,
+    /// Imagem.
+    pub image: String,
+    /// `running`, `paused`, `restarting`…
+    pub state: String,
+    /// "Up 3 hours (healthy)".
+    pub status: String,
+    /// Portas (publicadas primeiro).
+    pub ports: Vec<Port>,
+    /// Projeto do compose ("" = avulso).
+    pub project: String,
+}
+
+impl Container {
+    /// Rodando (ou pausado/reiniciando): conta como ativo.
+    pub fn running(&self) -> bool {
+        matches!(self.state.as_str(), "running" | "paused" | "restarting")
+    }
+}
+
+/// Por que não deu para listar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// `docker` não existe na distro.
+    Missing,
+    /// Daemon parado.
+    Down,
+    /// Outro erro (primeira linha da mensagem).
+    Other(String),
+}
+
+/// Estado da lista.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum State {
+    /// Primeira listagem em curso.
+    #[default]
+    Loading,
+    /// Erro (sem retry por timer).
+    Failed(Error),
+    /// Lista (só ativos).
+    Ready(Vec<Container>),
+}
+
+/// Mensagens da aba.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// Resultado de um `docker ps`.
+    Listed(Result<Vec<Container>, Error>),
+    /// O `docker events` terminou (daemon parou).
+    Ended,
+    /// Tentar de novo / atualizar.
+    Retry,
+    /// Expandir/recolher detalhes.
+    Toggle(String),
+    /// Abrir `http://localhost:<porta>`.
+    Port(u16),
+    /// Ação num container (ID).
+    Act(Action, String),
+    /// Subir todos os containers parados de um projeto do compose.
+    StartProject(String),
+}
+
+/// Estado da aba.
+#[derive(Debug, Default)]
+pub struct Docker {
+    /// Lista.
+    pub state: State,
+    /// Geração do vigia (muda = reinicia).
+    generation: u32,
+    /// Containers parando (ID, desde).
+    pub stopping: Vec<(String, Instant)>,
+    /// Container expandido.
+    pub open: Option<String>,
+}
+
+impl Docker {
+    /// Containers ativos (para o selo da aba).
+    pub fn count(&self) -> Option<usize> {
+        match &self.state {
+            State::Ready(v) => Some(v.iter().filter(|c| c.running()).count()),
+            _ => None,
+        }
+    }
+
+    /// Algo animando (esqueleto ou parando).
+    pub fn busy(&self) -> bool {
+        self.state == State::Loading || !self.stopping.is_empty()
+    }
+
+    /// O WSL (re)ligou: começa carregando.
+    pub fn reset(&mut self) {
+        self.state = State::Loading;
+        self.stopping.clear();
+    }
+
+    /// Prazo dos "Parando…".
+    pub fn expire(&mut self, now: Instant) {
+        self.stopping.retain(|(_, t)| now.saturating_duration_since(*t) < STOP_TIMEOUT);
+    }
+
+    /// Começou a parar `id`.
+    pub fn stop(&mut self, id: String, now: Instant) {
+        if !self.stopping.iter().any(|(x, _)| *x == id) {
+            self.stopping.push((id, now));
+        }
+    }
+
+    /// Aplica uma mensagem.
+    pub fn update(&mut self, m: Msg) {
+        match m {
+            Msg::Listed(Ok(list)) => {
+                // Parou (ou sumiu): sai do "Parando…" (a lista agora inclui os parados).
+                self.stopping.retain(|(id, _)| list.iter().any(|c| &c.id == id && c.running()));
+                if self.open.as_ref().is_some_and(|o| !list.iter().any(|c| &c.id == o)) {
+                    self.open = None;
+                }
+                self.state = State::Ready(list);
+            }
+            Msg::Listed(Err(e)) => self.state = State::Failed(e),
+            Msg::Ended => self.state = State::Failed(Error::Down),
+            Msg::Retry => {
+                self.state = State::Loading;
+                self.generation = self.generation.wrapping_add(1);
+            }
+            Msg::Toggle(id) => self.open = if self.open.as_ref() == Some(&id) { None } else { Some(id) },
+            Msg::Port(p) => actions::localhost(p),
+            // (as ações chegam aqui só pelo `Nilo`, que confere o WSL pronto e passa a distro)
+            Msg::Act(..) | Msg::StartProject(_) => {}
+        }
+    }
+
+    /// Vigia (só assine com o WSL ligado).
+    pub fn subscription(&self, distro: &str) -> iced::Subscription<Msg> {
+        iced::Subscription::run_with((distro.to_owned(), self.generation), watch)
+    }
+}
+
+/// Texto da saída: o `wsl.exe` escreve os próprios erros em UTF-16LE; o Linux, em UTF-8.
+pub(crate) fn decode(b: &[u8]) -> String {
+    let utf16 = b.len() >= 4 && b.len().is_multiple_of(2) && b.iter().skip(1).step_by(2).filter(|&&x| x == 0).count() * 2 > b.len() / 2;
+    if utf16 {
+        let w: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&w)
+    } else {
+        String::from_utf8_lossy(b).into_owned()
+    }
+}
+
+/// Classifica a mensagem de erro. Puro.
+fn classify(msg: &str) -> Error {
+    let m = msg.to_ascii_lowercase();
+    if m.contains("cannot connect to the docker daemon") || m.contains("is the docker daemon running") {
+        Error::Down
+    } else if m.contains("permission denied") {
+        Error::Other("Sem permissão no socket do Docker (adicione seu usuário ao grupo docker).".into())
+    } else if m.contains("execvpe") || m.contains("no such file") || m.contains("not found") {
+        Error::Missing
+    } else {
+        let first = msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("erro desconhecido");
+        Error::Other(first.chars().take(120).collect())
+    }
+}
+
+/// `0.0.0.0:3000->3000/tcp, :::3000->3000/tcp, 5432/tcp` → portas únicas, publicadas primeiro. Puro.
+pub fn parse_ports(s: &str) -> Vec<Port> {
+    let mut out: Vec<Port> = Vec::new();
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (left, right) = match part.split_once("->") {
+            Some((l, r)) => (Some(l), r),
+            None => (None, part),
+        };
+        let (inner, proto) = right.split_once('/').unwrap_or((right, "tcp"));
+        // Faixas ("8000-8001"): fica a primeira.
+        let first = |x: &str| x.split('-').next().and_then(|v| v.parse::<u16>().ok());
+        let Some(inner) = first(inner) else { continue };
+        let host = left.and_then(|l| l.rsplit_once(':').map_or(Some(l), |(_, p)| Some(p))).and_then(first);
+        let p = Port { host, inner, proto: proto.to_owned() };
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out.sort_by_key(|p| (p.host.is_none(), p.host.unwrap_or(p.inner)));
+    out
+}
+
+/// Uma linha do `docker ps --format FORMAT`. Puro.
+pub fn parse_line(line: &str) -> Option<Container> {
+    let mut f = line.splitn(7, '|');
+    let id = f.next()?.trim().to_owned();
+    if !actions::valid_container_id(&id) {
+        return None;
+    }
+    let cut = |s: &str| s.trim().chars().take(FIELD_MAX).collect::<String>();
+    let name = cut(f.next()?);
+    let image = cut(f.next()?);
+    let state = cut(f.next()?);
+    let status = cut(f.next()?);
+    let ports = parse_ports(f.next().unwrap_or(""));
+    let project = cut(f.next().unwrap_or(""));
+    let project = if project == "<no value>" { String::new() } else { project };
+    Some(Container { id, name, image, state, status, ports, project })
+}
+
+/// `docker ps` na distro.
+fn list(wsl: &std::path::Path, distro: &str) -> Result<Vec<Container>, Error> {
+    let (ok, out, err) =
+        frog_devland_win::launch::output(wsl, &["-d", distro, "--exec", "docker", "ps", "-a", "--no-trunc", "--format", FORMAT], OUT_MAX).map_err(|e| Error::Other(e.to_string()))?;
+    if !ok {
+        let msg = decode(&err);
+        let msg = if msg.trim().is_empty() { decode(&out) } else { msg };
+        return Err(classify(&msg));
+    }
+    let mut v: Vec<Container> = decode(&out).lines().filter_map(parse_line).collect();
+    // Todos os rodando + no máximo `MAX_STOPPED` parados (sobras de CI/compose não incham a lista).
+    let mut stopped = 0;
+    v.retain(|c| c.running() || { stopped += 1; stopped <= MAX_STOPPED });
+    v.sort_by(|a, b| (a.project.is_empty(), &a.project, &a.name).cmp(&(b.project.is_empty(), &b.project, &b.name)));
+    Ok(v)
+}
+
+/// Mata o `docker events` quando a assinatura cai (WSL desligou, ilha fechou, nova geração).
+struct Guard {
+    child: Arc<Mutex<Option<std::process::Child>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(mut c) = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Thread `devland-docker`: lista; segue o `docker events` e relista a cada rajada.
+fn watch(key: &(String, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let distro = key.0.clone();
+    iced::stream::channel(4, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel::<Msg>(4);
+        let guard = Guard { child: Arc::new(Mutex::new(None)), stop: Arc::new(std::sync::atomic::AtomicBool::new(false)) };
+        let (slot, stop) = (guard.child.clone(), guard.stop.clone());
+        let spawned = std::thread::Builder::new().name("devland-docker".into()).stack_size(256 * 1024).spawn(move || {
+            let send = |m: Msg| iced::futures::executor::block_on(tx.clone().send(m)).is_ok();
+            let gone = || stop.load(std::sync::atomic::Ordering::SeqCst);
+            let Some(wsl) = actions::wsl_exe() else {
+                send(Msg::Listed(Err(Error::Other("wsl.exe não encontrado".into()))));
+                return;
+            };
+            let first = list(&wsl, &distro);
+            let ok = first.is_ok();
+            if !send(Msg::Listed(first)) || !ok || gone() {
+                return;
+            }
+            let args = [
+                "-d", &distro, "--exec", "docker", "events", "--filter", "type=container", "--filter", "event=create", "--filter", "event=start", "--filter", "event=die",
+                "--filter", "event=pause", "--filter", "event=unpause", "--filter", "event=rename", "--filter", "event=destroy", "--format", "{{.Action}}",
+            ];
+            let mut child = match frog_devland_win::launch::spawn_piped(&wsl, &args) {
+                Ok(c) => c,
+                Err(e) => {
+                    send(Msg::Listed(Err(Error::Other(e.to_string()))));
+                    return;
+                }
+            };
+            let Some(stdout) = child.stdout.take() else { return };
+            {
+                let mut s = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if gone() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+                *s = Some(child);
+            }
+            // Leitor bloqueante → "sujo" (canal de 1); esta thread agrupa a rajada e relista.
+            let (ltx, lrx) = std::sync::mpsc::sync_channel::<()>(1);
+            let reader = std::thread::Builder::new().name("devland-docker-ev".into()).stack_size(128 * 1024).spawn(move || {
+                let mut r = std::io::BufReader::new(stdout);
+                let mut buf = Vec::with_capacity(64);
+                loop {
+                    buf.clear();
+                    // Linha limitada: o excesso de uma linha enorme vira "linhas" seguintes, sem crescer.
+                    match (&mut r).take(LINE_MAX).read_until(b'\n', &mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) = ltx.try_send(()) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+            if reader.is_err() {
+                return;
+            }
+            let alive = || slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+            while lrx.recv().is_ok() {
+                // Agrupa a rajada, mas não adia a lista mais que `DEBOUNCE_MAX` (crash-loop contínuo).
+                let first = Instant::now();
+                while first.elapsed() < DEBOUNCE_MAX && lrx.recv_timeout(DEBOUNCE).is_ok() {}
+                // Distro caiu por fora (o `docker events` morreu): não chama `wsl -d`, que a religaria.
+                if gone() || !alive() {
+                    break;
+                }
+                if !send(Msg::Listed(list(&wsl, &distro))) {
+                    return;
+                }
+            }
+            if !gone() {
+                send(Msg::Ended);
+            }
+        });
+        if spawned.is_err() {
+            return;
+        }
+        let _guard = guard;
+        while let Some(m) = rx.next().await {
+            if out.send(m).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ports() {
+        let p = parse_ports("0.0.0.0:3000->3000/tcp, :::3000->3000/tcp, 5432/tcp, 127.0.0.1:8000-8001->8000-8001/udp");
+        assert_eq!(p.len(), 3);
+        assert_eq!(p[0], Port { host: Some(3000), inner: 3000, proto: "tcp".into() });
+        assert_eq!(p[1], Port { host: Some(8000), inner: 8000, proto: "udp".into() });
+        assert_eq!(p[2], Port { host: None, inner: 5432, proto: "tcp".into() });
+        assert!(parse_ports("").is_empty());
+    }
+
+    #[test]
+    fn lines() {
+        let id = "a".repeat(64);
+        let c = parse_line(&format!("{id}|api|node:20|running|Up 3 hours (healthy)|0.0.0.0:3000->3000/tcp|shop")).unwrap();
+        assert_eq!((c.name.as_str(), c.project.as_str(), c.ports.len()), ("api", "shop", 1));
+        let c = parse_line(&format!("{id}|db|postgres|running|Up 1 minute||<no value>")).unwrap();
+        assert!(c.project.is_empty() && c.ports.is_empty());
+        assert!(parse_line("lixo").is_none());
+    }
+
+    #[test]
+    fn errors() {
+        assert_eq!(classify("Cannot connect to the Docker daemon at unix:///var/run/docker.sock."), Error::Down);
+        assert_eq!(classify("<3>WSL (1) ERROR: execvpe(docker) failed: No such file or directory"), Error::Missing);
+        assert!(matches!(classify("permission denied while trying to connect"), Error::Other(_)));
+        let w: Vec<u8> = "erro".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(decode(&w), "erro");
+        assert_eq!(decode(b"ok\n"), "ok\n");
+    }
+
+    #[test]
+    fn retry_and_stop() {
+        let mut d = Docker::default();
+        let id = "b".repeat(64);
+        let c = parse_line(&format!("{id}|x|img|running|Up|| ")).unwrap();
+        d.update(Msg::Listed(Ok(vec![c])));
+        assert_eq!(d.count(), Some(1));
+        let t = Instant::now();
+        d.stop(id.clone(), t);
+        d.update(Msg::Listed(Ok(vec![])));
+        assert!(d.stopping.is_empty(), "sumiu da lista: parou");
+        d.update(Msg::Retry);
+        assert_eq!(d.state, State::Loading);
+        d.stop(id, t);
+        d.expire(t + STOP_TIMEOUT);
+        assert!(d.stopping.is_empty(), "prazo");
+    }
+}

@@ -1,0 +1,265 @@
+//! Ações e leituras fora da UI: threads curtas, sempre argv com `.exe` absoluto (nunca shell).
+use frog_devland_win::launch::{self, Target};
+use iced::Task;
+use std::path::{Path, PathBuf};
+
+/// Roda `f` numa thread curta (criar processo e ShellExecute podem bloquear).
+fn spawn(f: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new().name("devland-launch".into()).stack_size(256 * 1024).spawn(f);
+}
+
+/// Resultado de `f` (I/O) calculado numa thread curta, como `Task` (a thread só nasce quando o iced
+/// executa a tarefa).
+pub fn bg<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+    Task::future(async move {
+        let (tx, rx) = iced::futures::channel::oneshot::channel();
+        let ok = std::thread::Builder::new().name("devland-io".into()).stack_size(256 * 1024).spawn(move || {
+            let _ = tx.send(f());
+        });
+        if ok.is_err() {
+            return None;
+        }
+        rx.await.ok()
+    })
+    .then(|r| r.map_or_else(Task::none, Task::done))
+}
+
+/// Abre o alvo via ShellExecute (com COM STA na thread).
+fn open(t: Target, what: &'static str) {
+    spawn(move || {
+        let _com = launch::com_sta();
+        if let Err(e) = launch::launch(&t) {
+            eprintln!("[frog-devland] {what}: {e}");
+        }
+    });
+}
+
+/// `System32\wsl.exe`.
+pub fn wsl_exe() -> Option<PathBuf> {
+    frog_devland_win::system::windows_dir().map(|d| d.join(r"System32\wsl.exe"))
+}
+
+/// A distro está rodando (`wsl --list --running --quiet`, que não liga nada). Bloqueia: fora da UI.
+pub fn distro_running(distro: &str) -> bool {
+    let Some(wsl) = wsl_exe() else { return false };
+    let Ok((_, out, _)) = launch::output(&wsl, &["--list", "--running", "--quiet"], 64 * 1024) else { return false };
+    running_in(&crate::docker::decode(&out), distro)
+}
+
+/// Como [`distro_running`], mas `None` quando o `wsl` não respondeu (quem precisa de certeza trata como rodando).
+pub fn distro_running_checked(distro: &str) -> Option<bool> {
+    let wsl = wsl_exe()?;
+    let (_, out, _) = launch::output(&wsl, &["--list", "--running", "--quiet"], 64 * 1024).ok()?;
+    Some(running_in(&crate::docker::decode(&out), distro))
+}
+
+/// `distro` aparece na saída do `wsl --list --quiet`. Puro.
+fn running_in(list: &str, distro: &str) -> bool {
+    list.lines().any(|l| l.trim().trim_matches('\u{feff}').eq_ignore_ascii_case(distro))
+}
+
+/// `wt.exe`: alias oficial em `%LOCALAPPDATA%\Microsoft\WindowsApps` (pasta pela API).
+fn wt_exe() -> Option<PathBuf> {
+    frog_devland_win::system::local_app_data().map(|d| d.join("Microsoft").join("WindowsApps").join("wt.exe"))
+}
+
+/// Windows Terminal (`wt.exe`, alias oficial em `%LOCALAPPDATA%\Microsoft\WindowsApps`) no `profile`
+/// (vazio = padrão do WT), opcionalmente na pasta `dir`.
+pub fn terminal(profile: &str, dir: Option<PathBuf>) {
+    let Some(wt) = frog_devland_win::system::local_app_data().map(|d| d.join(r"Microsoft\WindowsApps\wt.exe")) else { return };
+    let mut args = Vec::new();
+    if !profile.is_empty() {
+        args.extend(["-p".to_owned(), profile.to_owned()]);
+    }
+    if let Some(d) = dir {
+        // `;` separa subcomandos no `wt`: pasta com `;` não é aceita.
+        let d = d.to_string_lossy().into_owned();
+        if d.contains(';') {
+            return;
+        }
+        args.extend(["-d".to_owned(), d]);
+    }
+    open(Target::Exe(wt, args), "terminal");
+}
+
+/// `claude.exe`: `nilo.claude` (se preenchido), PATH, `~\.local\bin` ou o `~/.local/bin` do MSYS
+/// (`C:\msys64\home\<usuário>`). Bloqueia (disco): fora da UI.
+pub fn claude_exe(cfg: &str) -> Option<PathBuf> {
+    if !cfg.is_empty() {
+        let is_exe = |p: &PathBuf| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"));
+        return Some(PathBuf::from(cfg)).filter(|p| crate::android::local_path(p) && is_exe(p) && p.is_file());
+    }
+    // PATH à mão (o `SearchPathW` olharia antes a pasta atual do processo): só entradas locais absolutas.
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(p) = std::env::split_paths(&path).filter(|d| crate::android::local_path(d)).map(|d| d.join("claude.exe")).find(|p| p.is_file()) {
+        return Some(p);
+    }
+    let home = frog_devland_win::system::user_profile()?;
+    let user = home.file_name()?;
+    let drive = home.components().next()?;
+    // `C:` + `\` + `msys64\home\<usuário>` (raiz da unidade do perfil).
+    let mut msys = PathBuf::from(drive.as_os_str());
+    msys.push(std::path::Component::RootDir);
+    msys.push(r"msys64\home");
+    msys.push(user);
+    [home.join(r".local\bin\claude.exe"), msys.join(r".local\bin\claude.exe")].into_iter().find(|p| p.is_file())
+}
+
+/// Claude Code numa aba nova do Windows Terminal na pasta `dir`, já rodando a skill `/limpeza-pc`.
+pub fn claude_cleanup(claude: PathBuf, dir: PathBuf) -> Result<(), String> {
+    let wt = wt_exe().ok_or("Windows Terminal não encontrado")?;
+    let d = dir.to_string_lossy().into_owned();
+    // Sem `;` (separa subcomandos no `wt`) e sem UNC (o Claude leria `.claude/` remoto); pasta existente.
+    let local = crate::android::local_path;
+    if d.contains(';') || claude.to_string_lossy().contains(';') || !local(&dir) || !local(&claude) || !dir.is_dir() {
+        return Err("caminho inválido".into());
+    }
+    let args = ["new-tab", "--title", "Limpeza", "-d", &d, &claude.to_string_lossy(), "/limpeza-pc"].map(|s| s.to_string()).to_vec();
+    open(Target::Exe(wt, args), "claude");
+    Ok(())
+}
+
+/// `wsl.exe --shutdown` (sem janela).
+pub fn shutdown_wsl() {
+    run_hidden(wsl_exe(), vec!["--shutdown".into()], "wsl --shutdown");
+}
+
+fn run_hidden(exe: Option<PathBuf>, args: Vec<String>, what: &'static str) {
+    let Some(exe) = exe else { return };
+    spawn(move || {
+        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Err(e) = launch::run_hidden(&exe, &a) {
+            eprintln!("[frog-devland] {what}: {e}");
+        }
+    });
+}
+
+/// ID de container: 12–64 hex.
+pub fn valid_container_id(id: &str) -> bool {
+    (12..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Nome de projeto do compose: minúsculas, dígitos, `-_` (1–64).
+pub fn valid_project(p: &str) -> bool {
+    (1..=64).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b)) && !p.starts_with('-')
+}
+
+/// `docker start|restart <id>` na distro (sem janela).
+pub fn docker_container(distro: &str, verb: &'static str, id: &str) {
+    if valid_container_id(id) && matches!(verb, "start" | "restart") {
+        run_hidden(wsl_exe(), ["-d", distro, "--exec", "docker", verb, id].map(str::to_owned).to_vec(), "docker");
+    }
+}
+
+/// `docker compose -p <projeto> start|stop` na distro (não precisa do arquivo do compose).
+pub fn compose(distro: &str, project: &str, verb: &'static str) {
+    if valid_project(project) && matches!(verb, "start" | "stop") {
+        run_hidden(wsl_exe(), ["-d", distro, "--exec", "docker", "compose", "-p", project, verb].map(str::to_owned).to_vec(), "docker compose");
+    }
+}
+
+/// `docker logs -f` do container numa aba nova do Windows Terminal (título = nome).
+pub fn docker_logs(distro: &str, id: &str, name: &str) {
+    let (Some(wsl), Some(wt)) = (wsl_exe(), wt_exe()) else { return };
+    if !valid_container_id(id) {
+        return;
+    }
+    // Título só com nome no padrão do Docker; senão o ID curto.
+    let ok = !name.is_empty() && name.len() <= 128 && name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+    let name = if ok { name } else { &id[..12] };
+    let args = ["new-tab", "--title", &format!("logs: {name}"), &wsl.to_string_lossy(), "-d", distro, "--exec", "docker", "logs", "-f", "--tail", "200", id]
+        .map(|s| s.to_string())
+        .to_vec();
+    open(Target::Exe(wt, args), "docker logs");
+}
+
+/// `docker stop <id>` na distro (sem janela).
+pub fn docker_stop(distro: &str, id: &str) {
+    if !valid_container_id(id) {
+        return;
+    }
+    run_hidden(wsl_exe(), ["-d", distro, "--exec", "docker", "stop", id].map(str::to_owned).to_vec(), "docker stop");
+}
+
+/// Nome de AVD: letras, dígitos, `._-` (1–128), começa com letra/dígito.
+pub fn valid_avd(name: &str) -> bool {
+    (1..=128).contains(&name.len()) && name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// Serial de emulador (`emulator-<porta>`).
+pub fn valid_serial(s: &str) -> bool {
+    s.strip_prefix("emulator-").is_some_and(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `emulator.exe -avd <nome>` (a janela do emulador aparece; o console não).
+pub fn emulator_start(sdk: &Path, name: &str) {
+    if valid_avd(name) {
+        run_hidden(Some(sdk.join(r"emulator\emulator.exe")), vec!["-avd".into(), name.into()], "emulator");
+    }
+}
+
+/// `adb -s <serial> emu kill`.
+pub fn emulator_kill(sdk: &Path, serial: &str) {
+    if valid_serial(serial) {
+        run_hidden(Some(sdk.join(r"platform-tools\adb.exe")), ["-s", serial, "emu", "kill"].map(str::to_owned).to_vec(), "adb emu kill");
+    }
+}
+
+/// Abre um `.exe` com argumentos (Android Studio, VS Code).
+pub fn exe(path: PathBuf, args: Vec<String>, what: &'static str) {
+    open(Target::Exe(path, args), what);
+}
+
+/// Pasta no Explorer (verbo "explore": arquivo no lugar da pasta falha em vez de abrir).
+pub fn folder(dir: PathBuf) {
+    open(Target::Folder(dir), "Explorer");
+}
+
+/// Encerra o processo `pid` (dono de uma porta) se ainda for `name`, numa thread curta.
+pub fn kill(pid: u32, name: String) {
+    spawn(move || {
+        if let Err(e) = frog_devland_win::tools::kill(pid, &name) {
+            eprintln!("[frog-devland] encerrar {pid}: {e}");
+        }
+    });
+}
+
+/// Notificação do Windows (toast), numa thread curta.
+pub fn toast(title: String, body: String) {
+    spawn(move || {
+        let _com = frog_devland_win::launch::com_sta();
+        if let Err(e) = frog_devland_win::notify::show(&title, &body) {
+            eprintln!("[frog-devland] notificação: {e}");
+        }
+    });
+}
+
+/// `http://localhost:<porta>/` no navegador.
+pub fn localhost(port: u16) {
+    open(Target::Localhost(port), "navegador");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_list() {
+        assert!(running_in("\u{feff}Ubuntu\r\ndocker-desktop\r\n", "ubuntu"));
+        assert!(!running_in("docker-desktop\r\n", "Ubuntu"));
+    }
+
+    #[test]
+    fn validators() {
+        assert!(valid_container_id("a1b2c3d4e5f6"));
+        assert!(!valid_container_id("a1b2c3"));
+        assert!(!valid_container_id("--help-xxxxx"));
+        assert!(valid_avd("Pixel_10"));
+        assert!(valid_avd("flutter_emulator"));
+        assert!(!valid_avd("-x"));
+        assert!(!valid_avd("a b"));
+        assert!(valid_serial("emulator-5554"));
+        assert!(!valid_serial("emulator-"));
+        assert!(!valid_serial("192.168.0.2:5555"));
+    }
+}
