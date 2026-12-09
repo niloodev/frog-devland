@@ -71,11 +71,34 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// Só `.exe` absoluto e local: `.bat/.cmd` passariam por `cmd.exe` (args viram comando) e
 /// `.lnk/.vbs/.ps1…` por outros handlers.
-fn path_ok(p: &Path) -> bool {
+pub(crate) fn path_ok(p: &Path) -> bool {
     let s = p.as_os_str().to_string_lossy();
     p.is_absolute()
         && !(s.starts_with("\\\\") || s.starts_with("//")) // caminho de rede
         && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+}
+
+/// "Abrir local do arquivo": a pasta no Explorer com o `.exe` selecionado (`SHOpenFolderAndSelectItems`).
+/// Só `.exe` absoluto e local. Chamar com [`com_sta`].
+pub fn select_in_explorer(p: &Path) -> windows::core::Result<()> {
+    use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+    let invalid = || windows::core::Error::from_hresult(windows::Win32::Foundation::E_INVALIDARG);
+    let s = p.as_os_str().to_string_lossy();
+    if !path_ok(p) || s.contains('\0') {
+        return Err(invalid());
+    }
+    let wpath = wide(&s);
+    // SAFETY: string UTF-16 terminada em 0 viva durante a chamada; o PIDL criado é liberado com `ILFree`
+    // em todos os caminhos.
+    unsafe {
+        let pidl = ILCreateFromPathW(PCWSTR(wpath.as_ptr()));
+        if pidl.is_null() {
+            return Err(invalid());
+        }
+        let r = SHOpenFolderAndSelectItems(pidl, None, 0);
+        ILFree(Some(pidl));
+        r
+    }
 }
 
 /// Abre o alvo. Erro = não abriu (caminho inválido, app ausente).

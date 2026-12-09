@@ -93,9 +93,9 @@ impl Nilo {
     /// Painéis da aba Desenvolvimento: seletor WSL | Windows e os cartões da sub-aba.
     pub(crate) fn dev_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let sel = usize::from(self.dev.sub == Sub::Windows);
-        let switch = kit::segmented(l, &["WSL", "Windows"], sel, |i| Msg::Dev(dev::Msg::Sub(if i == 0 { Sub::Wsl } else { Sub::Windows })));
+        let switch = kit::selector_bar(l, &["WSL", "Windows"], sel, |i| Msg::Dev(dev::Msg::Sub(if i == 0 { Sub::Wsl } else { Sub::Windows })));
         // Encostado à borda dos cartões e centrado na altura do 1º cabeçalho (bate com o 1º ícone do trilho).
-        let mut out = vec![container(switch).center_y(ui::HEADER_H + 2.0 * ui::PANEL_INSET).into()];
+        let mut out = vec![switch];
         out.extend(match self.dev.sub {
             Sub::Wsl => self.dev_wsl(l),
             Sub::Windows => self.dev_windows(l),

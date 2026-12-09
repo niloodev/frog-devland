@@ -18,7 +18,7 @@ pub fn windows_dir() -> Option<&'static Path> {
 }
 
 /// Pasta conhecida (`SHGetKnownFolderPath`), não por variável de ambiente.
-fn known(id: &windows::core::GUID) -> Option<PathBuf> {
+pub(crate) fn known(id: &windows::core::GUID) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     // SAFETY: a API devolve uma string alocada por ela, liberada aqui com CoTaskMemFree.

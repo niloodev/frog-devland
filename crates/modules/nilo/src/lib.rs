@@ -1,4 +1,4 @@
-//! Ilha Dev (`module = "nilo"`): trilho com Geral, Desenvolvimento, Docker, Projetos, Limpeza e Opções; altura pelo conteúdo.
+//! Ilha Dev (`module = "nilo"`): trilho com Geral, Desenvolvimento, Projetos, Docker, Processos, Limpeza e Opções; altura pelo conteúdo.
 //! Coleta na thread `devland-nilo` a cada [`TICK`] (exceção de timer, ADR 0002); Docker por eventos;
 //! Android e pastas sob demanda; ações em threads curtas, sem shell. Animações só enquanto há algo animando.
 mod actions;
@@ -9,10 +9,12 @@ mod docker;
 mod general;
 mod hold;
 mod options;
+mod procs;
 mod projects;
 mod views;
 mod views_cleanup;
 mod views_dev;
+mod views_procs;
 
 pub use options::Ctx;
 
@@ -60,11 +62,13 @@ pub enum Tab {
     Projects,
     /// Caches, Docker, emuladores e o Claude Code.
     Cleanup,
+    /// Apps da barra e bandeja, processos e serviços (como o Gerenciador de Tarefas).
+    Processes,
     /// Opções.
     Options,
 }
 
-const TABS: [Tab; 6] = [Tab::General, Tab::Dev, Tab::Docker, Tab::Projects, Tab::Cleanup, Tab::Options];
+const TABS: [Tab; 7] = [Tab::General, Tab::Dev, Tab::Projects, Tab::Docker, Tab::Processes, Tab::Cleanup, Tab::Options];
 /// Itens de rodapé do trilho (nenhum: Opções fica junto dos outros).
 const RAIL_FOOTER: usize = 0;
 /// Número de abas.
@@ -105,6 +109,8 @@ pub enum Msg {
     Options(options::Msg),
     /// Aba Limpeza.
     Cleanup(cleanup::Msg),
+    /// Aba Processos.
+    Procs(procs::Msg),
     /// Portas TCP em escuta: (porta, pid, processo).
     Ports(Vec<Port>),
 }
@@ -185,6 +191,7 @@ pub struct Nilo {
     dev: dev::Dev,
     options: options::Options,
     cleanup: cleanup::Cleanup,
+    procs: procs::Procs,
     /// Portas em escuta (última leitura; `None` = ainda não lida).
     ports: Option<Vec<Port>>,
     /// Alguém vê a ilha (não coberta, tela acesa): sem isso, nada anima e o vigia do Docker cai.
@@ -224,6 +231,7 @@ impl Default for Nilo {
             dev: dev::Dev::default(),
             options: options::Options::default(),
             cleanup: cleanup::Cleanup::default(),
+            procs: procs::Procs::default(),
             ports: None,
             visible: true,
             distro_up: false,
@@ -287,6 +295,7 @@ impl Nilo {
         self.visible = v;
         if !v {
             self.hold = None;
+            self.procs.typing = false;
             self.tab_at = None;
         }
     }
@@ -367,6 +376,7 @@ impl Nilo {
                 Tab::Cleanup => self.cleanup.busy() || self.android.loading(),
                 Tab::Docker => wsl_busy || (self.wsl_ready() && self.docker.busy()),
                 Tab::Projects => self.projects.busy() || (self.projects.side == projects::Side::Wsl && wsl_busy),
+                Tab::Processes => self.procs.busy(),
             }
     }
 
@@ -381,6 +391,7 @@ impl Nilo {
                 self.tab_from = self.tab_pos();
                 self.tab_at = Some(now);
                 self.tab = t;
+                self.procs.typing = false;
                 self.hold = None;
                 let ready = self.wsl_ready();
                 return match t {
@@ -392,6 +403,7 @@ impl Nilo {
                         let docker = if ready { self.cleanup.ensure_docker(&self.cfg.distro).map(Msg::Cleanup) } else { Task::none() };
                         Task::batch([self.cleanup.ensure().map(Msg::Cleanup), self.android.ensure(&self.cfg).map(Msg::Android), self.cleanup_avds(), docker])
                     }
+                    Tab::Processes => self.procs.ensure().map(Msg::Procs),
                     Tab::General | Tab::Docker => Task::none(),
                 };
             }
@@ -518,9 +530,15 @@ impl Nilo {
                 // ↻ e fim de ação também releem os emuladores (o Android relê a lista; os tamanhos vêm depois).
                 return if refresh { Task::batch([t, self.cleanup_avds()]) } else { t };
             }
+            Msg::Procs(m) => return self.procs.update(m, self.options.ctx.mode).map(Msg::Procs),
             Msg::Ports(p) => self.ports = Some(p),
         }
         Task::none()
+    }
+
+    /// Janelas de topo mudaram (`winevents::Event::Windows`): relista os apps da barra.
+    pub fn windows_changed(&mut self) -> Task<Msg> {
+        self.procs.update(procs::Msg::WindowsChanged, self.options.ctx.mode).map(Msg::Procs)
     }
 
     /// Notificação do Windows, se ligada nas opções.
@@ -541,6 +559,8 @@ impl Nilo {
             Target::Caches => self.cleanup.job.is_none(),
             Target::Prune => self.cleanup.job.is_none() && self.wsl_ready() && matches!(self.cleanup.docker, Some(Ok(_))),
             Target::Wipe(n) => self.cleanup.job.is_none() && self.avd_dir(n).is_some() && !self.android.running.iter().any(|r| &r.name == n) && self.android.op(n).is_none(),
+            Target::Group(n) => self.procs.find(n).is_some() && !procs::is_critical(n),
+            Target::Service(n) => self.procs.can_stop_service(n),
         }
     }
 
@@ -622,6 +642,20 @@ impl Nilo {
                     self.android.stopping(&serial, at);
                 }
             }
+            Target::Group(n) => {
+                // Confere de novo (crítico nunca); sai da lista já, a próxima amostra confirma.
+                if !procs::is_critical(&n)
+                    && let Some(pids) = self.procs.find(&n).map(|g| g.pids.clone())
+                {
+                    self.procs.drop_group(&n);
+                    return actions::kill_all(pids, n).map(|d| Msg::Procs(procs::Msg::Killed(d)));
+                }
+            }
+            Target::Service(n) => {
+                if self.procs.can_stop_service(&n) {
+                    return self.procs.service_action(n, false).map(Msg::Procs);
+                }
+            }
             Target::Caches => return self.cleanup.run(cleanup::Job::Caches, &self.cfg.distro, None).map(Msg::Cleanup),
             Target::Prune if self.wsl_ready() => return self.cleanup.run(cleanup::Job::Prune, &self.cfg.distro, None).map(Msg::Cleanup),
             Target::Prune => {}
@@ -640,6 +674,11 @@ impl Nilo {
     pub fn subscription(&self) -> Subscription<Msg> {
         // A coleta só lê portas com a aba Geral à vista (o cartão Portas).
         PORTS_WANTED.store(self.visible && self.tab == Tab::General, std::sync::atomic::Ordering::Relaxed);
+        // Processos só com a sub-aba à vista; janelas (por evento) só com Apps à vista.
+        let procs_tab = self.visible && self.tab == Tab::Processes;
+        PROCS_WANTED.store(procs_tab && self.procs.sub == procs::Sub::Procs, std::sync::atomic::Ordering::Relaxed);
+        SERVICES_WANTED.store(procs_tab && self.procs.sub == procs::Sub::Services, std::sync::atomic::Ordering::Relaxed);
+        frog_devland_win::winevents::watch_windows(procs_tab && self.procs.sub == procs::Sub::Apps);
         WSL_READY.store(self.wsl_ready(), std::sync::atomic::Ordering::SeqCst);
         // 60 fps só no deslize e no segurar; barras/esqueletos (às vezes por minutos) a 15.
         let fps: u32 = if self.hold.is_some() || self.tab_at.is_some() { 60 } else { 15 };
@@ -648,7 +687,19 @@ impl Nilo {
             if self.visible && self.animating() { Subscription::run_with(fps, clock) } else { Subscription::none() },
             // Coberta: o vigia cai (o WSL pode desligar por ociosidade); ao voltar, relista.
             if self.visible && self.wsl_ready() { self.docker.subscription(&self.cfg.distro).map(Msg::Docker) } else { Subscription::none() },
+            // Digitando: Esc devolve o teclado (o campo captura o Esc, então ouve mesmo capturado).
+            if self.keyboard_wanted() { iced::event::listen_with(escape) } else { Subscription::none() },
         ])
+    }
+
+    /// A ilha quer o teclado agora (caixa de pesquisa ativa): o app tira o `NOACTIVATE` enquanto isso.
+    pub fn keyboard_wanted(&self) -> bool {
+        self.visible && self.tab == Tab::Processes && self.procs.typing
+    }
+
+    /// O app perdeu o foco (clique fora): encerra a pesquisa.
+    pub fn keyboard_lost(&mut self) {
+        self.procs.typing = false;
     }
 
     /// Vai direto (sem deslize) para a aba `i` (capturas de depuração).
@@ -670,8 +721,9 @@ impl Nilo {
         let items = [
             (icons::HOME, "Geral", Badge::None),
             (icons::CODE, "Desenvolvimento", dev),
-            (icons::PACKAGE, "Docker", docker),
             (icons::LIBRARY, "Projetos", Badge::None),
+            (icons::PACKAGE, "Docker", docker),
+            (icons::CHIP, "Processos", Badge::None),
             (icons::DELETE, "Limpeza", Badge::None),
             (icons::SETTINGS, "Opções", Badge::None),
         ];
@@ -683,6 +735,7 @@ impl Nilo {
             Tab::Docker => self.docker_view(l),
             Tab::Projects => self.projects_view(l),
             Tab::Cleanup => self.cleanup_view(l),
+            Tab::Processes => self.procs_view(l),
         };
         // A coluna mede a própria altura natural (dentro da rolagem, sem teto) e a ilha se ajusta a ela.
         let col = Column::with_children(panels).spacing(ui::GAP).width(Length::Fill);
@@ -702,6 +755,16 @@ pub(crate) static WSL_READY: std::sync::atomic::AtomicBool = std::sync::atomic::
 
 /// A aba Geral (cartão Portas) está à vista: a coleta também lê as portas.
 static PORTS_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A aba Processos › Processos está à vista: a coleta também lê os processos (a cada [`PROCS_EVERY`]).
+static PROCS_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A aba Processos › Serviços está à vista: a coleta também lê os serviços (a cada [`PROCS_EVERY`]).
+static SERVICES_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Esc (mesmo capturado pelo campo de texto) → fim da pesquisa.
+fn escape(e: iced::Event, _: iced::event::Status, _: iced::window::Id) -> Option<Msg> {
+    use iced::keyboard::{Event as K, Key, key::Named};
+    matches!(e, iced::Event::Keyboard(K::KeyPressed { key: Key::Named(Named::Escape), .. })).then_some(Msg::Procs(procs::Msg::SearchEnd))
+}
 /// Porta vinda do WSL (repasse do `wslrelay`) ou do Docker Desktop: não dá para encerrar pelo Windows.
 pub(crate) fn is_wsl_port(p: &Port) -> bool {
     ["wslrelay.exe", "com.docker.backend.exe", "vmmemWSL"].iter().any(|n| p.name.eq_ignore_ascii_case(n))
@@ -760,6 +823,13 @@ fn samples() -> impl iced::futures::Stream<Item = Msg> {
             let mut sampler = Sampler::new();
             let mut procs: (Wsl, Apps) = Default::default();
             let mut last_ports: Option<Vec<Port>> = None;
+            // Criado ao entrar na sub-aba (sem deltas velhos de CPU); solto ao sair.
+            let mut proc_sampler: Option<frog_devland_win::procs::ProcSampler> = None;
+            // Leitura pendente (ao entrar na sub-aba, ou a última não coube no canal).
+            let (mut procs_due, mut services_due) = (true, true);
+            // Mensagem que não coube no canal; última lista de serviços enviada.
+            let mut stash: Option<Msg> = None;
+            let mut last_services: Option<Vec<frog_devland_win::services::Service>> = None;
             let mut n = 0u32;
             let gone = || stop.load(std::sync::atomic::Ordering::SeqCst);
             loop {
@@ -790,6 +860,42 @@ fn samples() -> impl iced::futures::Stream<Item = Msg> {
                     && e.is_disconnected()
                 {
                     break;
+                }
+                // Processos: só com a sub-aba à vista; a 1ª leitura sai logo (memória já certa, CPU na seguinte).
+                // Canal cheio (UI atrasada): a mensagem recusada fica guardada e é reenviada no tick
+                // seguinte, sem coletar de novo (não aperta a coleta justo com a UI atrasada).
+                if let Some(m) = stash.take()
+                    && let Err(e) = tx.try_send(m)
+                {
+                    stash = (!e.is_disconnected()).then(|| e.into_inner());
+                }
+                if PROCS_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+                    let ps = proc_sampler.get_or_insert_with(frog_devland_win::procs::ProcSampler::new);
+                    if stash.is_none() && (procs_due || n.is_multiple_of(PROCS_EVERY)) {
+                        procs_due = false;
+                        if let Err(e) = tx.try_send(Msg::Procs(procs::Msg::Sample(ps.sample()))) {
+                            stash = (!e.is_disconnected()).then(|| e.into_inner());
+                        }
+                    }
+                } else {
+                    proc_sampler = None;
+                    procs_due = true;
+                }
+                // Serviços: idem (1ª leitura ao entrar); só avisa a UI quando a lista muda.
+                if SERVICES_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+                    if stash.is_none() && (services_due || n.is_multiple_of(PROCS_EVERY)) {
+                        services_due = false;
+                        let v = frog_devland_win::services::list();
+                        if last_services.as_ref() != Some(&v) {
+                            last_services = Some(v.clone());
+                            if let Err(e) = tx.try_send(Msg::Procs(procs::Msg::Services(v))) {
+                                stash = (!e.is_disconnected()).then(|| e.into_inner());
+                            }
+                        }
+                    }
+                } else {
+                    services_due = true;
+                    last_services = None;
                 }
                 // Portas: só com a aba Geral à vista, a cada `PORTS_EVERY` coletas.
                 if PORTS_WANTED.load(std::sync::atomic::Ordering::Relaxed) && n.is_multiple_of(PORTS_EVERY) {
@@ -940,6 +1046,19 @@ mod tests {
         // Conteúdo maior que o trilho: sem esticão.
         let _ = n.update(Msg::Measured(r + 100.0));
         assert_eq!(n.stretch, 0.0);
+    }
+
+    #[test]
+    fn group_hold_refuses_critical() {
+        use frog_devland_win::procs::Proc;
+        let p = |pid, name: &str| Proc { pid, name: name.into(), exe: None, cpu: 0.0, mem: 1 };
+        let mut n = Nilo::default();
+        let _ = n.update(Msg::Procs(procs::Msg::Sample(vec![p(10, "csrss.exe"), p(11, "notepad.exe"), p(12, "notepad.exe")])));
+        assert!(!n.can_hold(&Target::Group("csrss.exe".into())), "crítico não se encerra");
+        assert!(n.can_hold(&Target::Group("notepad.exe".into())));
+        assert!(!n.can_hold(&Target::Group("sumiu.exe".into())));
+        n.procs.drop_group("notepad.exe");
+        assert!(!n.can_hold(&Target::Group("notepad.exe".into())), "saiu da lista ao encerrar");
     }
 
     #[test]

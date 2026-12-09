@@ -252,6 +252,77 @@ pub fn kill(pid: u32, name: String) {
     });
 }
 
+/// Encerra os `pids` (todos de `name`, conferido um a um), numa thread curta: quantos foram negados
+/// (acesso: processo de administrador). Os que já saíram não contam.
+pub fn kill_all(pids: Vec<u32>, name: String) -> Task<usize> {
+    bg(move || {
+        pids
+            .iter()
+            .filter(|&&pid| match frog_devland_win::tools::kill(pid, &name) {
+                Ok(()) => false,
+                Err(e) => {
+                    eprintln!("[frog-devland] encerrar {pid}: {e}");
+                    frog_devland_win::tools::is_access_denied(&e)
+                }
+            })
+            .count()
+    })
+}
+
+/// Inicia/para o serviço `name` fora da UI: com o usuário atual; negado, pelo `sc.exe` elevado (o
+/// Windows pede o UAC). `None` = ok; `Some(texto)` = erro para mostrar.
+pub fn service(name: String, start: bool) -> Task<Option<String>> {
+    use frog_devland_win::services;
+    bg(move || match services::control(&name, start) {
+        Ok(()) => None,
+        Err(e) if frog_devland_win::tools::is_access_denied(&e) => {
+            let _com = launch::com_sta();
+            let Some(sc) = services::sc_exe() else { return Some("sc.exe não encontrado".to_owned()) };
+            match frog_devland_win::tools::run_elevated_wait(&sc, &[if start { "start" } else { "stop" }, &name]) {
+                Ok(0) => None,
+                // 1223 = o usuário recusou o UAC.
+                Err(e) if e.code().0 as u32 == 0x8007_04C7 => Some("Cancelado no pedido de administrador".to_owned()),
+                Ok(code) => Some(format!("O serviço não aceitou (código {code})")),
+                Err(e) => Some(format!("Falhou: {}", e.message())),
+            }
+        }
+        Err(e) => Some(format!("Falhou: {}", e.message())),
+    })
+}
+
+/// Ação de janela (frente, minimizar…), numa thread curta (o Win32 revalida a janela).
+pub fn window(h: frog_devland_win::RawHwnd, wpid: u32, op: frog_devland_win::apps::WindowOp) {
+    spawn(move || {
+        frog_devland_win::apps::apply(h, wpid, op);
+    });
+}
+
+/// Menu nativo: `f` monta, mostra (bloqueia até escolher) e devolve a mensagem, numa thread
+/// `devland-menu` (laço modal do menu fora da UI).
+pub fn menu<T: Send + 'static>(fallback: T, f: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+    Task::future(async move {
+        let (tx, rx) = iced::futures::channel::oneshot::channel();
+        let ok = std::thread::Builder::new().name("devland-menu".into()).stack_size(256 * 1024).spawn(move || {
+            let _ = tx.send(f());
+        });
+        // Sem thread (ou ela caiu): devolve `fallback` (quem chama não fica esperando um menu que não veio).
+        if ok.is_err() {
+            return fallback;
+        }
+        rx.await.unwrap_or(fallback)
+    })
+}
+
+/// "Abrir local do arquivo": a pasta do `.exe` com ele selecionado.
+pub fn select(exe: PathBuf) {
+    spawn(move || {
+        let _com = launch::com_sta();
+        if let Err(e) = launch::select_in_explorer(&exe) {
+            eprintln!("[frog-devland] abrir local: {e}");
+        }
+    });
+}
+
 /// Notificação do Windows (toast), numa thread curta.
 pub fn toast(title: String, body: String) {
     spawn(move || {

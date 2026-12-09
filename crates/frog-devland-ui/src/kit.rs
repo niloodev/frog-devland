@@ -189,6 +189,134 @@ fn segmented_with<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Largura/altura do indicador do item ativo do [`selector_bar`] (Fluent SelectorBar).
+const SELECTOR_IND: (f32, f32) = (16.0, 3.0);
+
+/// Seletor de seções no topo (Fluent SelectorBar): textos sem moldura; o ativo em semibold com uma pílula
+/// de destaque embaixo; os outros em secundário, hover sutil. Já vem na faixa do topo da aba (altura
+/// `HEADER_H + 2·PANEL_INSET`): é o 1º item da coluna de painéis.
+pub fn selector_bar<'a, M: Clone + 'a>(l: &Look, items: &[&'a str], selected: usize, on: impl Fn(usize) -> M) -> Element<'a, M> {
+    let (txt, sec, accent) = (l.text(), l.text_secondary(), l.accent);
+    let [hover, press] = l.subtle_fill();
+    let h = HEADER_H;
+    let mut row = Row::new().spacing(SPACE_XS);
+    for (i, label) in items.iter().enumerate() {
+        let sel = i == selected;
+        let ind_color = if sel { accent } else { Color::TRANSPARENT };
+        let ind = container(Space::new().width(SELECTOR_IND.0).height(SELECTOR_IND.1))
+            .style(move |_| container::Style { background: Some(Background::Color(ind_color)), border: Border { radius: (SELECTOR_IND.1 / 2.0).into(), ..Border::default() }, ..Default::default() });
+        let face = Column::new()
+            .push(Space::new().height(SELECTOR_IND.1))
+            .push(container(plain(*label, crate::BODY, if sel { FONT_STRONG } else { FONT }).color(if sel { txt } else { sec })).center_x(Length::Shrink).height(Length::Fill).center_y(Length::Fill))
+            .push(ind)
+            .align_x(Alignment::Center)
+            .height(h);
+        let b = button(face).height(h).padding([0.0, PAD]).on_press_maybe((!sel).then(|| on(i))).style(move |_, st| ButtonStyle {
+            background: match st {
+                Status::Hovered if !sel => Some(Background::Color(hover)),
+                Status::Pressed if !sel => Some(Background::Color(press)),
+                _ => None,
+            },
+            text_color: txt,
+            border: Border { radius: RADIUS_CONTROL.into(), ..Border::default() },
+            ..ButtonStyle::default()
+        });
+        row = row.push(b);
+    }
+    // Faixa do topo: centrada na altura do 1º cabeçalho de cartão (bate com o 1º ícone do trilho).
+    container(row).center_y(HEADER_H + 2.0 * PANEL_INSET).into()
+}
+
+/// Caixa de pesquisa (Fluent AutoSuggestBox compacta, altura `CONTROL_H`). A ilha não tem teclado: fora de
+/// `typing` é um botão com a mesma cara (clique = `start`, que liga o teclado e foca `id`); digitando, é um
+/// `text_input` com sublinhado de destaque. × limpa (`clear`) quando há texto.
+#[allow(clippy::too_many_arguments)]
+pub fn search_box<'a, M: Clone + 'a>(
+    l: &Look,
+    value: &'a str,
+    placeholder: &'a str,
+    typing: bool,
+    id: &'static str,
+    start: M,
+    on_input: impl Fn(String) -> M + 'a,
+    submit: M,
+    clear: M,
+    width: f32,
+) -> Element<'a, M> {
+    use iced::widget::text_input;
+    let (fill, stroke, accent, txt, sec) = (l.control_fill()[0], l.stroke(), l.accent, l.text(), l.text_secondary());
+    let h = crate::CONTROL_H;
+    let field: Element<'a, M> = if typing {
+        text_input(placeholder, value)
+            .id(iced::widget::Id::new(id))
+            .on_input(on_input)
+            .on_submit(submit)
+            .font(FONT)
+            .size(crate::BODY.0)
+            .padding(0)
+            .style(move |_, _| text_input::Style {
+                background: Background::Color(Color::TRANSPARENT),
+                border: Border::default(),
+                icon: sec,
+                placeholder: sec,
+                value: txt,
+                selection: Color { a: 0.4, ..accent },
+            })
+            .into()
+    } else if value.is_empty() {
+        plain(placeholder, crate::BODY, FONT).color(sec).wrapping(text::Wrapping::None).into()
+    } else {
+        plain(value, crate::BODY, FONT).color(txt).wrapping(text::Wrapping::None).into()
+    };
+    let mut row = Row::new()
+        .push(icons::icon(icons::SEARCH, crate::ICON_SM, sec))
+        .push(container(field).width(Length::Fill).clip(true))
+        .spacing(crate::GAP)
+        .align_y(Alignment::Center);
+    if !value.is_empty() {
+        row = row.push(button(container(icons::icon(icons::CLOSE, crate::ICON_SM, sec)).center(20)).width(20).height(20).padding(0).on_press(clear).style(row_style(l)));
+    }
+    // Fluent TextBox: contorno neutro sempre; digitando, sublinhado de destaque de 2 na base.
+    let under = if typing { accent } else { Color::TRANSPARENT };
+    let line = container(Space::new().width(Length::Fill).height(SPACE_XXS)).style(move |_| container::Style { background: Some(Background::Color(under)), ..Default::default() });
+    let inner = Column::new().push(container(row).height(Length::Fill).padding([0.0, crate::GAP]).center_y(Length::Fill)).push(line);
+    let face = |bg: Color| {
+        container(inner).height(h).width(width).clip(true).style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border { radius: RADIUS_CONTROL.into(), width: 1.0, color: stroke },
+            ..Default::default()
+        })
+    };
+    if typing {
+        face(fill).into()
+    } else {
+        // Botão com a cara da caixa (hover = preenchimento secundário); o × é mais interno e só limpa.
+        let hover = l.control_fill()[1];
+        button(face(fill)).padding(0).on_press(start).style(move |_, st| ButtonStyle {
+            background: matches!(st, Status::Hovered).then_some(Background::Color(hover)),
+            border: Border { radius: RADIUS_CONTROL.into(), ..Border::default() },
+            ..ButtonStyle::default()
+        }).into()
+    }
+}
+
+/// Barrinha de uso fina (2 DIP) sem canvas: trilho + preenchimento `frac` na cor `c` (listas longas).
+pub fn bar<'a, M: 'a>(l: &Look, frac: f32, c: Color) -> Element<'a, M> {
+    const H: f32 = 2.0;
+    let track = l.track();
+    // Em milésimos: `FillPortion` não aceita fração; 0 = só o trilho.
+    let fill = (frac.clamp(0.0, 1.0) * 1000.0).round() as u16;
+    let pill = move |col: Color| move |_: &iced::Theme| container::Style { background: Some(Background::Color(col)), border: Border { radius: (H / 2.0).into(), ..Border::default() }, ..Default::default() };
+    let mut r = Row::new().height(H).width(Length::Fill);
+    if fill > 0 {
+        r = r.push(container(Space::new()).width(Length::FillPortion(fill)).height(H).style(pill(c)));
+    }
+    if fill < 1000 {
+        r = r.push(Space::new().width(Length::FillPortion(1000 - fill)).height(H));
+    }
+    container(r).width(Length::Fill).height(H).style(pill(track)).into()
+}
+
 /// Estilo de linha de lista: transparente; hover/pressionado com o preenchimento sutil (Fluent SubtleFill).
 pub fn row_style(l: &Look) -> impl Fn(&iced::Theme, Status) -> ButtonStyle + use<> {
     let [fill, press] = l.subtle_fill();

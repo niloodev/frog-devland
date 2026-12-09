@@ -1,5 +1,23 @@
 # Validação visual (acumulada)
 
+## I4.6: aba Processos (2026-12-08)
+- [ ] Trilho na ordem **Geral, Desenvolvimento, Projetos, Docker, Processos, Limpeza, ⚙ Opções**. No topo da aba, seletor de sub-abas em texto com a pílula de destaque embaixo do ativo (estilo SelectorBar do Win11).
+- [ ] **Apps › Janelas**: linhas mais altas (48) com ícone 24; as mesmas janelas da barra do Windows, com o ícone de cada uma, título e `.exe` (· minimizada). Abrir/fechar um app atualiza a lista; a ordem não muda ao trocar de janela.
+- [ ] Clique numa linha traz a janela para frente (restaura se minimizada).
+- [ ] **Apps › Bandeja**: Discord, Steam, Slack etc. que estão só perto do relógio (sem janela) aparecem com ícone e nome; quem tem janela fica só em Janelas. Clique abre o app (ex.: Discord volta a janela); botão direito: Abrir, Abrir local do arquivo, Encerrar processo (apps da Store, ex.: Teams/1Password: só Encerrar).
+- [ ] **Botão direito**: menu do Windows (claro/escuro conforme o tema) com Trazer para frente, Minimizar, Maximizar/Restaurar, Nova janela, Abrir local do arquivo, Fechar janela, Encerrar processo. Clicar fora fecha o menu. Cada item funciona.
+- [ ] **Processos**: cabeçalho Nome · CPU · Memória; clicar em CPU ou Memória ordena. Linhas com ícone 20, nome "(N)" e barrinha de uso da coluna ordenada embaixo; CPU e Memória batem com o Gerenciador de Tarefas (todos os processos: ver rodada 2).
+- [ ] Segurar ⏹ encerra o grupo inteiro (teste com 2 Blocos de Notas). Processo de administrador (também pelo "Encerrar processo" do menu de Apps): aviso "Não foi possível encerrar" por uns segundos, no topo do painel. Processos do sistema (csrss, lsass, svchost…) sem botão.
+- [ ] O ícone de Processos no trilho (chip) se distingue dos outros; ícones dos apps nítidos a 100/125/150%.
+- [ ] Colunas CPU e Memória alinhadas à direita em todas as linhas (também nas sem ⏹); "(N)" não empurra as colunas.
+
+## I4.6 rodada 2: pesquisa, todos os processos, Serviços, seletor padronizado (2026-12-09)
+- [ ] **Seletor de sub-abas igual em todo o app**: Desenvolvimento (WSL | Windows), Projetos (WSL | Windows, agora no topo, fora do cartão) e Processos (Apps | Processos | Serviços). Padrões em `docs/DESIGN.md`.
+- [ ] Ordenar por CPU/Memória **sem setinha**: só a coluna ativa fica em texto normal.
+- [ ] **Processos**: todos aparecem (inclusive os parados em 0%), rolando.
+- [ ] **Pesquisa** (Processos e Serviços): clicar na caixa e digitar filtra na hora; o × limpa; Esc, Enter ou clicar em outra janela devolvem o foco (nada fica "preso" na ilha). Cada sub-aba guarda a sua pesquisa.
+- [ ] **Serviços**: em execução primeiro, depois A–Z; bolinha verde/cinza; "nome · PID". ▷ inicia um parado; segurar ⏹ para um em execução. Sem admin, o Windows pede a confirmação (UAC); recusar mostra "Cancelado no pedido de administrador".
+
 ## Renderizador CPU (tiny-skia) como padrão (2026-12-08)
 - [x] Aparência no tiny-skia aprovada pelo usuário em execução (25,6 MB privados).
 - [x] **Opções › Aparência**: linha "Renderizador" (CPU | GPU); trocar para GPU mostra "Reinicie para aplicar" no cabeçalho; reiniciar volta o Mica/Acrylic e a linha "Material".

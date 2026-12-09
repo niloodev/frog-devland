@@ -240,3 +240,39 @@ pub fn show(h: SurfaceHwnd) {
     // SAFETY: HWND validado (vivo, nosso); só muda a visibilidade.
     let _ = unsafe { ShowWindow(h.hwnd(), SW_SHOWNOACTIVATE) };
 }
+
+/// Liga/desliga o teclado nas ilhas (caixa de pesquisa). Ligado: tira `NOACTIVATE` e ativa a ilha sob o
+/// cursor (a que recebeu o clique; senão a 1ª). Desligado: volta `NOACTIVATE` (o foco fica onde estiver
+/// até o próximo clique fora). `false` = o Windows negou o foco: o estilo já voltou ao normal.
+pub fn set_keyboard(islands: &[SurfaceHwnd], on: bool) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetCursorPos, SetForegroundWindow, WindowFromPoint};
+    for h in islands {
+        set_noactivate(*h, !on);
+    }
+    if !on || islands.is_empty() {
+        return !on;
+    }
+    // SAFETY: consultas puras; `pt` local; `SetForegroundWindow` só numa ilha nossa validada (pode ser
+    // negado pelo bloqueio de primeiro plano: tratado abaixo).
+    let ok = unsafe {
+        let mut pt = POINT::default();
+        let under = if GetCursorPos(&mut pt).is_ok() { GetAncestor(WindowFromPoint(pt), GA_ROOT) } else { Default::default() };
+        let target = islands.iter().find(|h| h.hwnd() == under).unwrap_or(&islands[0]);
+        SetForegroundWindow(target.hwnd()).as_bool()
+    };
+    if !ok {
+        // Sem foco não chegam teclas nem "perdeu o foco": não deixa o modo teclado preso.
+        for h in islands {
+            set_noactivate(*h, true);
+        }
+    }
+    ok
+}
+
+/// Põe/tira `WS_EX_NOACTIVATE` (sem mexer no foco). O restyle (`make_surface`) sempre põe.
+pub fn set_noactivate(h: SurfaceHwnd, on: bool) {
+    let (clear, set) = if on { (0, WS_EX_NOACTIVATE.0) } else { (WS_EX_NOACTIVATE.0, 0) };
+    // SAFETY: HWND validado (vivo, nosso); só o estilo estendido.
+    let _ = unsafe { patch_long(h.hwnd(), GWL_EXSTYLE, clear, set) };
+}

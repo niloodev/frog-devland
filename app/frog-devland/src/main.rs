@@ -62,6 +62,8 @@ enum Msg {
     /// Win+D ou cobertura das ilhas mudou.
     Win(frog_devland_win::winevents::Event),
     Nilo(nilo::Msg),
+    /// Uma janela nossa perdeu o foco (só ouvido com o teclado ligado).
+    Unfocused,
     /// Depuração (feature `debug-shot`): capturar as ilhas na aba `n` da Dev e seguir para a próxima.
     DebugShot(usize),
     /// Depuração: ir para a aba `n` da Dev (a captura vem depois).
@@ -110,6 +112,8 @@ struct App {
     screen: bool,
     /// Trazida para a frente pelo atalho (desde): sai quando o foco muda.
     front: Option<std::time::Instant>,
+    /// Ilhas Dev aceitando teclado agora (pesquisa da aba Processos).
+    kbd: bool,
     /// Largura: espera pendente, último evento e a ilha que mudou (grava só depois de parar de arrastar).
     width_pending: bool,
     width_at: std::time::Instant,
@@ -171,6 +175,22 @@ impl App {
         let Some(l) = self.live.get(&wid) else { return Task::none() };
         let layer = self.layer();
         surfaces::style_task(wid, &l.island, (l.width, l.height), l.device.clone(), &self.loaded.theme, &self.look, layer).map(move |r| Msg::Styled(wid, r))
+    }
+
+    /// Liga/desliga o teclado nas ilhas Dev conforme a pesquisa (`Nilo::keyboard_wanted`).
+    fn sync_keyboard(&mut self) {
+        let want = self.nilo.keyboard_wanted();
+        if want == self.kbd {
+            return;
+        }
+        let hs: Vec<frog_devland_win::SurfaceHwnd> = self.live.values().filter(|l| l.island.module == "nilo" && l.hwnd != 0).filter_map(|l| frog_devland_win::SurfaceHwnd::new(l.hwnd)).collect();
+        if frog_devland_win::style::set_keyboard(&hs, want) {
+            self.kbd = want;
+        } else {
+            // O Windows negou o foco: a pesquisa volta ao botão (sem modo teclado preso).
+            self.nilo.keyboard_lost();
+            self.kbd = false;
+        }
     }
 
     /// Ajusta a altura das janelas da Dev ao conteúdo (só se mudou; antes do estilo, o `Styled` aplica).
@@ -325,6 +345,13 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if let Some(l) = app.live.get_mut(&wid) {
                 l.styled = true;
                 l.hwnd = h;
+                // O restyle repõe `NOACTIVATE`: digitando na pesquisa, tira de novo (sem mexer no foco).
+                if app.kbd
+                    && l.island.module == "nilo"
+                    && let Some(s) = frog_devland_win::SurfaceHwnd::new(h)
+                {
+                    frog_devland_win::style::set_noactivate(s, false);
+                }
                 // A medida pode ter chegado enquanto o estilo rodava: reaplica a altura atual.
                 if let Some(height) = l.height {
                     fix = surfaces::resize_task(wid, &l.island, l.width, height, l.device.clone(), &app.loaded.theme).map(Msg::Layered);
@@ -386,6 +413,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             log_pause(was, app.paused(), if on { "tela visível" } else { "tela apagada/bloqueada" });
             nilo::set_paused(app.paused());
             app.nilo.set_visible(!app.paused());
+            app.sync_keyboard();
             Task::none()
         }
         Msg::Win(frog_devland_win::winevents::Event::Covered(c)) => {
@@ -394,6 +422,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             log_pause(was, app.paused(), if c { "ilhas cobertas" } else { "ilhas visíveis" });
             nilo::set_paused(app.paused());
             app.nilo.set_visible(!app.paused());
+            app.sync_keyboard();
             Task::none()
         }
         Msg::Win(frog_devland_win::winevents::Event::Desktop(d)) => {
@@ -410,6 +439,9 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             _ => Task::none(),
         },
+        // Aba Processos › Apps à vista e as janelas mudaram: relista.
+        Msg::Win(frog_devland_win::winevents::Event::Windows) if app.live.values().any(|l| l.island.module == "nilo") => app.nilo.windows_changed().map(Msg::Nilo),
+        Msg::Win(frog_devland_win::winevents::Event::Windows) => Task::none(),
         Msg::Display(frog_devland_win::display::Event::Hotkey) => {
             app.front = if app.front.is_some() { None } else { Some(std::time::Instant::now()) };
             // À frente: avisa troca de foco; ao voltar, o vigia reavalia a cobertura (jogo por cima → pausa).
@@ -419,6 +451,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.covered = false;
                 nilo::set_paused(app.paused());
                 app.nilo.set_visible(!app.paused());
+                app.sync_keyboard();
             }
             app.relayer()
         }
@@ -434,8 +467,14 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             Task::none()
         }
+        Msg::Unfocused => {
+            app.nilo.keyboard_lost();
+            app.sync_keyboard();
+            Task::none()
+        }
         Msg::Nilo(m) => {
             let t = app.nilo.update(m).map(Msg::Nilo);
+            app.sync_keyboard();
             match app.fit_dev() {
                 Some(f) => Task::batch([t, f]),
                 None => t,
@@ -474,7 +513,10 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if any { window::resize_events().map(|(id, s)| Msg::Resized(id, s)) } else { Subscription::none() },
         if any { Subscription::run(display_events) } else { Subscription::none() },
         if any { Subscription::run(desktop_events) } else { Subscription::none() },
-        if nilo { app.nilo.subscription().map(Msg::Nilo) } else { Subscription::none() },
+        // Sem a ilha Dev ninguém vê a aba Processos: as janelas deixam de ser vigiadas.
+        if nilo { app.nilo.subscription().map(Msg::Nilo) } else { frog_devland_win::winevents::watch_windows(false); Subscription::none() },
+        // Teclado ligado (pesquisa): clicar fora da ilha devolve tudo.
+        if app.kbd { iced::event::listen_with(unfocused) } else { Subscription::none() },
     ])
 }
 
@@ -614,6 +656,7 @@ fn main() -> iced::Result {
                 covered: false,
                 screen: true,
                 front: None,
+                kbd: false,
                 width_pending: false,
                 width_at: std::time::Instant::now(),
                 width_island: None,
@@ -631,6 +674,12 @@ fn main() -> iced::Result {
     .theme(|app: &App, _| app.iced_theme.clone())
     .style(|app: &App, _| theme::Style { background_color: Color::TRANSPARENT, text_color: app.look.text() })
     .run()
+}
+
+
+/// Janela perdeu o foco → `Msg::Unfocused`.
+fn unfocused(e: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Msg> {
+    matches!(e, iced::Event::Window(window::Event::Unfocused)).then_some(Msg::Unfocused)
 }
 
 #[cfg(test)]

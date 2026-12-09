@@ -38,7 +38,7 @@ fn two_lines<'a>(l: &Look, title: &'a str, second: Element<'a, Msg>) -> Element<
 }
 
 /// Linha clicável (hover sutil, sangria até a margem do painel).
-fn row_button<'a>(l: &Look, content: impl Into<Element<'a, Msg>>, h: f32, m: Msg) -> iced::widget::Button<'a, Msg> {
+pub(crate) fn row_button<'a>(l: &Look, content: impl Into<Element<'a, Msg>>, h: f32, m: Msg) -> iced::widget::Button<'a, Msg> {
     button(container(content).center_y(h)).on_press(m).style(kit::row_style(l)).padding([0.0, ui::ROW_PAD]).width(Length::Fill)
 }
 
@@ -252,20 +252,19 @@ impl Nilo {
         }
         let usable = p.side == Side::Windows || self.wsl_ready();
         let pm = |m: projects::Msg| Msg::Projects(m);
-        // Cabeçalho: lado (segmentado) e atualizar.
-        let side: Element<'_, Msg> = if win && wsl {
-            let sel = usize::from(p.side == Side::Wsl);
-            kit::segmented(l, &["Windows", "WSL"], sel, move |i| pm(projects::Msg::Side(if i == 0 { Side::Windows } else { Side::Wsl })))
-        } else {
-            ui::strong(l, if win { "Windows" } else { "WSL" }).into()
+        // Lado (Windows | WSL) no seletor de sub-abas do topo, como nas outras abas (docs/DESIGN.md).
+        let mut out: Vec<Element<'_, Msg>> = Vec::new();
+        if win && wsl {
+            let sel = usize::from(p.side == Side::Windows);
+            let switch = kit::selector_bar(l, &["WSL", "Windows"], sel, move |i| pm(projects::Msg::Side(if i == 0 { Side::Wsl } else { Side::Windows })));
+            out.push(switch);
+        }
+        let title = match (win && wsl, p.side) {
+            (true, _) => "Pastas",
+            (false, Side::Windows) => "Projetos · Windows",
+            (false, Side::Wsl) => "Projetos · WSL",
         };
-        let head_row = Row::new()
-            .push(container(icons::icon(icons::LIBRARY, ui::ICON, l.text_secondary())).center(ui::LIST_LEAD))
-            .push(side)
-            .push(Space::new().width(Length::Fill))
-            .push(refresh(l, usable.then_some(pm(projects::Msg::Refresh))))
-            .spacing(ui::PAD)
-            .align_y(Alignment::Center);
+        let head = kit::header(l, icons::LIBRARY, title, None, Some(refresh(l, usable.then_some(pm(projects::Msg::Refresh)))));
         let mut body: Vec<Element<'_, Msg>> = Vec::new();
         if !usable {
             body.push(self.wsl_notice(l, "Ligue para ver as pastas da distro."));
@@ -282,7 +281,8 @@ impl Nilo {
                 Listing::Ready(v) => body.extend(v.iter().enumerate().map(|(i, e)| self.folder_row(l, i, e))),
             }
         }
-        vec![kit::panel_ext(l, kit::line(head_row, ui::HEADER_H), body, self.stretch)]
+        out.push(kit::panel_ext(l, head, body, self.stretch));
+        out
     }
 
     /// Trilha (32): voltar, raiz › … › atual, e ações da pasta atual na coluna da direita.

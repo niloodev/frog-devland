@@ -28,6 +28,10 @@ pub enum Target {
     Prune,
     /// Wipe de um emulador (nome do AVD).
     Wipe(String),
+    /// Encerrar todos os processos de um executável (aba Processos; nome do `.exe`).
+    Group(String),
+    /// Parar um serviço do Windows (nome interno).
+    Service(String),
 }
 
 /// Segurando `target` desde `since`; `p` = progresso 0..1.

@@ -5,6 +5,8 @@
 //! depois de [`COVER_DELAY_MS`] (trocar de janela não pausa/retoma a cada clique); "visível", na hora.
 //! Movimento de janela (`LOCATIONCHANGE`) só é ouvido no processo em primeiro plano e só com ilhas
 //! vigiadas — o cursor não acorda a thread.
+//! Com [`watch_windows`] ligado (aba Processos › Apps à vista), as mesmas rajadas viram
+//! [`Event::Windows`] e o título das janelas (`NAMECHANGE`) também é ouvido.
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,7 +18,7 @@ use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId}
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GA_ROOT, GW_HWNDPREV, GWL_EXSTYLE, GetAncestor,
     GetClassNameW, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
@@ -39,6 +41,8 @@ pub enum Event {
     Covered(bool),
     /// A janela em primeiro plano mudou (tira as ilhas da frente depois do atalho).
     Foreground,
+    /// Janelas de topo apareceram, sumiram, minimizaram ou trocaram de título (só com [`watch_windows`]).
+    Windows,
 }
 
 type Sink = Arc<dyn Fn(Event) + Send + Sync>;
@@ -58,6 +62,45 @@ thread_local! {
     static COVER: Cell<usize> = const { Cell::new(0) };
     /// Hook de `LOCATIONCHANGE` e o processo dele (0 = nenhum).
     static LOCATION: Cell<(isize, u32)> = const { Cell::new((0, 0)) };
+    /// Hook de `NAMECHANGE` (0 = nenhum; só com [`watch_windows`]).
+    static NAMES: Cell<isize> = const { Cell::new(0) };
+    /// Alguma janela mudou desde a última avaliação (para `Event::Windows`).
+    static DIRTY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Quem usa quer saber das janelas de topo (`Event::Windows`).
+static WINDOWS_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Liga/desliga [`Event::Windows`] (e o hook de títulos). Ligar manda um `Windows` logo em seguida.
+/// Só posta se mudou (chamar a cada `subscription` é barato).
+pub fn watch_windows(on: bool) {
+    if WINDOWS_WANTED.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let tid = WATCH_TID.load(Ordering::SeqCst);
+    if tid != 0 {
+        // SAFETY: só posta mensagem; thread morta = erro ignorado.
+        let _ = unsafe { PostThreadMessageW(tid, wm_recheck(), WPARAM(2), LPARAM(0)) };
+    }
+}
+
+/// Liga/desliga o hook de `NAMECHANGE` conforme [`watch_windows`] (nesta thread).
+fn sync_names_hook() {
+    let want = WINDOWS_WANTED.load(Ordering::SeqCst);
+    let cur = NAMES.get();
+    if want == (cur != 0) {
+        return;
+    }
+    // SAFETY: (un)hook com proc estático, nesta thread (OUTOFCONTEXT: o laço de `run` despacha).
+    unsafe {
+        if cur != 0 {
+            let _ = UnhookWinEvent(HWINEVENTHOOK(cur as *mut _));
+            NAMES.set(0);
+        } else {
+            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            NAMES.set(SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, Some(on_event), 0, 0, flags).0 as isize);
+        }
+    }
 }
 
 /// Mensagem "reavaliar" (a lista vigiada mudou).
@@ -184,6 +227,9 @@ fn evaluate(from_cover_timer: bool) {
         send(Event::Desktop(d));
     }
     sync_location_hook(fg);
+    if DIRTY.replace(false) && WINDOWS_WANTED.load(Ordering::SeqCst) {
+        send(Event::Windows);
+    }
     let islands = WATCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let cov = !islands.is_empty() && islands.iter().all(|&h| covered(h));
     if !cov {
@@ -242,6 +288,14 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32,
     if ev != EVENT_SYSTEM_FOREGROUND && unsafe { GetAncestor(h, GA_ROOT) } != h {
         return;
     }
+    // Títulos: só com a lista à vista e só de janelas visíveis (as ocultas não estão na barra).
+    // SAFETY: consulta pura.
+    if ev == EVENT_OBJECT_NAMECHANGE && (!WINDOWS_WANTED.load(Ordering::SeqCst) || !unsafe { IsWindowVisible(h) }.as_bool()) {
+        return;
+    }
+    if ev != EVENT_OBJECT_LOCATIONCHANGE {
+        DIRTY.set(true);
+    }
     arm();
 }
 
@@ -294,6 +348,7 @@ fn run(sink: Sink, tid: &AtomicU32, ready: &std::sync::mpsc::SyncSender<()>) {
         let _ = ready.send(());
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let hooks: Vec<HWINEVENTHOOK> = HOOKS.iter().map(|&(a, b)| SetWinEventHook(a, b, None, Some(on_event), 0, 0, flags)).collect();
+        sync_names_hook();
         evaluate(false);
         let recheck = wm_recheck();
         let mut msg = MSG::default();
@@ -316,6 +371,11 @@ fn run(sink: Sink, tid: &AtomicU32, ready: &std::sync::mpsc::SyncSender<()>) {
                 if msg.wParam.0 == 1 {
                     COVERED.set(false);
                 }
+                // wParam 2 = `watch_windows` mudou: (des)liga o hook de títulos e manda a lista atual.
+                if msg.wParam.0 == 2 {
+                    sync_names_hook();
+                    DIRTY.set(true);
+                }
                 arm(); // pelo agrupamento: uma rajada de rechecks vira uma avaliação
                 continue;
             }
@@ -326,6 +386,10 @@ fn run(sink: Sink, tid: &AtomicU32, ready: &std::sync::mpsc::SyncSender<()>) {
             if !h.is_invalid() {
                 let _ = UnhookWinEvent(h);
             }
+        }
+        let names = NAMES.replace(0);
+        if names != 0 {
+            let _ = UnhookWinEvent(HWINEVENTHOOK(names as *mut _));
         }
         let (loc, _) = LOCATION.replace((0, 0));
         if loc != 0 {

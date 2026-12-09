@@ -151,3 +151,27 @@ pub fn environment() -> Vec<(String, String)> {
     }
     map.into_values().collect()
 }
+
+/// `ExecutablePath` dos apps que já puseram ícone na bandeja (`HKCU\Control Panel\NotifyIconSettings`,
+/// Windows 11), como está (pode começar com `{GUID}` de pasta conhecida), até 256.
+pub fn tray_executables() -> Vec<String> {
+    const ROOT: &str = r"Control Panel\NotifyIconSettings";
+    let Some(root) = open(HKEY_CURRENT_USER, ROOT, KEY_READ) else { return Vec::new() };
+    let mut out = Vec::new();
+    for i in 0..256u32 {
+        // Nome de chave: até 255 chars. Erro que não seja "fim" pula a chave (não corta a lista).
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        // SAFETY: `buf`/`len` locais; o índice só avança até a API devolver "fim".
+        match unsafe { RegEnumKeyExW(root.0, i, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) } {
+            ERROR_SUCCESS => {}
+            windows::Win32::Foundation::ERROR_NO_MORE_ITEMS => break,
+            _ => continue,
+        }
+        let sub = format!(r"{ROOT}\{}", wide_to_string(&buf[..(len as usize).min(buf.len())]));
+        if let Some(p) = open(HKEY_CURRENT_USER, &sub, KEY_READ).and_then(|k| read_string(&k, Some("ExecutablePath"))) {
+            out.push(p);
+        }
+    }
+    out
+}

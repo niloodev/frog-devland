@@ -258,6 +258,10 @@ pub fn subtitle<'a>(l: &Look, s: impl text::IntoFragment<'a>) -> Text<'a> {
 pub const ICON: f32 = 16.0;
 /// Ícone pequeno (chevrons, rótulos de grupo).
 pub const ICON_SM: f32 = 12.0;
+/// Ícone de app em lista de processos (DIPs).
+pub const ICON_MD: f32 = 20.0;
+/// Ícone de app em lista de janelas (DIPs).
+pub const ICON_LG: f32 = 24.0;
 /// Caixa fixa do elemento à esquerda de uma linha (bolinha ou ícone centrado): o texto começa sempre no mesmo x.
 pub const LIST_LEAD: f32 = 16.0;
 /// Margem do painel (as linhas "sangram" até aqui no hover).
@@ -272,6 +276,8 @@ pub const HEADER_H: f32 = 32.0;
 pub const ROW_H_1: f32 = 32.0;
 /// Ver [`ROW_H_1`].
 pub const ROW_H_2: f32 = 40.0;
+/// Linha com ícone de app grande ([`ICON_LG`]) e duas linhas de texto.
+pub const ROW_H_3: f32 = 48.0;
 /// Linha de métrica (rótulo, valor, gráfico).
 pub const METRIC_H: f32 = 28.0;
 /// Margem da janela.

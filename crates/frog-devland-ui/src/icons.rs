@@ -47,6 +47,12 @@ pub const BACK: Icon = Icon("\u{E72B}");
 pub const CHEVRON_RIGHT: Icon = Icon("\u{E76C}");
 /// Seta para baixo (expandido).
 pub const CHEVRON_DOWN: Icon = Icon("\u{E70D}");
+/// Seta para cima (bandeja do Windows, ordem crescente).
+pub const CHEVRON_UP: Icon = Icon("\u{E70E}");
+/// Pesquisar (lupa).
+pub const SEARCH: Icon = Icon("\u{E721}");
+/// Fechar/limpar (×).
+pub const CLOSE: Icon = Icon("\u{E711}");
 /// Atualizar.
 pub const REFRESH: Icon = Icon("\u{E72C}");
 /// Parar.

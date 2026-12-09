@@ -3,16 +3,22 @@
 #![cfg(windows)]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
 
+pub mod appicon;
+pub mod apps;
 pub mod display;
 pub mod dwm;
 pub mod instance;
 pub mod launch;
+pub mod menu;
 pub mod monitors;
 pub mod notify;
+pub mod procs;
 pub mod registry;
+pub mod services;
 pub mod style;
 pub mod sysinfo;
 pub mod system;
+pub mod tray;
 pub mod tools;
 pub mod winevents;
 

@@ -9,7 +9,7 @@ license = "MIT"
 rust-version = "1.88"
 
 [workspace.dependencies]
-iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "canvas", "web-colors"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "canvas", "web-colors", "image-without-codecs"] }
 windows = "0.62"
 frog-devland-win = { path = "crates/frog-devland-win" }
 frog-devland-config = { path = "crates/frog-devland-config" }

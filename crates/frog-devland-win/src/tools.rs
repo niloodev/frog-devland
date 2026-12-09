@@ -96,6 +96,51 @@ pub fn file_version(p: &Path) -> Option<String> {
     }
 }
 
+/// Descrição do arquivo (`FileDescription` do recurso de versão, ex.: "Google Chrome"), na 1ª tradução
+/// declarada; `None` sem recurso ou vazia. Até 128 caracteres.
+pub fn file_description(p: &Path) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    // Só `.exe` local: caminho de rede faria o Windows ir ao servidor SMB (hash NTLM, travar a thread).
+    if !crate::launch::path_ok(p) {
+        return None;
+    }
+    let path = HSTRING::from(p.as_os_str());
+    // SAFETY: como em `file_version`: `buf` vive até o fim; cada ponteiro devolvido por `VerQueryValueW`
+    // aponta para dentro dele e é lido só até o tamanho informado (conferido contra o fim do buffer).
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 || size > 1 << 20 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        GetFileVersionInfoW(&path, None, size, buf.as_mut_ptr().cast()).ok()?;
+        let (start, end) = (buf.as_ptr() as usize, buf.as_ptr() as usize + buf.len());
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0u32;
+        if !VerQueryValueW(buf.as_ptr().cast(), windows::core::w!("\\VarFileInfo\\Translation"), &mut ptr, &mut len).as_bool() || len < 4 || ptr.is_null() {
+            return None;
+        }
+        if (ptr as usize) < start || ptr as usize + 4 > end {
+            return None;
+        }
+        let lang = ptr.cast::<u16>().read_unaligned();
+        let cp = ptr.cast::<u16>().add(1).read_unaligned();
+        let key = HSTRING::from(format!("\\StringFileInfo\\{lang:04x}{cp:04x}\\FileDescription"));
+        if !VerQueryValueW(buf.as_ptr().cast(), &key, &mut ptr, &mut len).as_bool() || len == 0 || ptr.is_null() {
+            return None;
+        }
+        let n = (len as usize).min(128);
+        if (ptr as usize) < start || ptr as usize + n * 2 > end {
+            return None;
+        }
+        // Lido unidade a unidade (o buffer de bytes não garante alinhamento de u16).
+        let chars: Vec<u16> = (0..n).map(|i| ptr.cast::<u16>().add(i).read_unaligned()).collect();
+        let z = chars.iter().position(|&c| c == 0).unwrap_or(n);
+        let s = String::from_utf16_lossy(&chars[..z]).trim().to_owned();
+        (!s.is_empty()).then_some(s)
+    }
+}
+
 /// Portas TCP (IPv4 e IPv6) em escuta: `(porta, pid)`, sem repetir, até 256.
 pub fn listening_ports() -> Vec<(u16, u32)> {
     use windows::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP_STATE_LISTEN, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER};
@@ -145,8 +190,13 @@ pub fn listening_ports() -> Vec<(u16, u32)> {
     out
 }
 
+/// Erro de acesso negado (ex.: encerrar processo de administrador sem elevação).
+pub fn is_access_denied(e: &windows::core::Error) -> bool {
+    e.code() == windows::Win32::Foundation::E_ACCESSDENIED
+}
+
 /// Encerra o processo `pid` só se o executável ainda for `expected` (ex.: `node.exe`): um PID
-/// reaproveitado por outro programa não é morto. Nunca o próprio, nem PID 0/4.
+/// reaproveitado por outro programa não é morto. Nunca o próprio, PID 0/4 nem processo crítico (`IsProcessCritical`).
 pub fn kill(pid: u32, expected: &str) -> windows::core::Result<()> {
     use windows::Win32::System::Threading::{
         GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
@@ -166,7 +216,10 @@ pub fn kill(pid: u32, expected: &str) -> windows::core::Result<()> {
             let full = String::from_utf16_lossy(&buf[..len as usize]);
             full.rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case(expected))
         };
-        let r = if same { TerminateProcess(h, 1) } else { Err(invalid()) };
+        // Processo crítico (encerrar = tela azul / sessão derrubada): nunca, mesmo elevado.
+        let mut critical = windows::core::BOOL(0);
+        let crit = windows::Win32::System::Threading::IsProcessCritical(h, &mut critical).is_err() || critical.as_bool();
+        let r = if same && !crit { TerminateProcess(h, 1) } else { Err(invalid()) };
         let _ = CloseHandle(h);
         r
     }
