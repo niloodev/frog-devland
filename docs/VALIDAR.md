@@ -2,14 +2,14 @@
 
 ## Renderizador CPU (tiny-skia) como padrão (2026-12-08)
 - [x] Aparência no tiny-skia aprovada pelo usuário em execução (25,6 MB privados).
-- [ ] **Opções › Aparência**: linha "Renderizador" (CPU | GPU); trocar para GPU mostra "Reinicie para aplicar" no cabeçalho; reiniciar volta o Mica/Acrylic e a linha "Material".
-- [ ] Na CPU: tema claro também fica com fundo sólido claro (nada escurecido), cantos arredondados do Windows.
+- [x] **Opções › Aparência**: linha "Renderizador" (CPU | GPU); trocar para GPU mostra "Reinicie para aplicar" no cabeçalho; reiniciar volta o Mica/Acrylic e a linha "Material".
+- [x] Na CPU: tema claro também fica com fundo sólido claro (nada escurecido), cantos arredondados do Windows.
 
 ## Terminal WSL, Recentes e Android (2026-12-08)
-- [ ] **Projetos › WSL › Terminal** (na linha ou na trilha): abre uma aba do Windows Terminal já na pasta (`pwd` confere), com a aparência do perfil "Terminal do WSL".
-- [ ] Lado Windows › Terminal continua abrindo o MSYS na pasta.
-- [ ] **Projetos** sem o painel Recentes: só o cartão da lista.
-- [ ] **Desenvolvimento › Windows**: Atalhos, **Android Studio** (uma linha: estado Aberto/Fechado/Não encontrado + Abrir), **Emuladores** ("N ligados" ao lado do título, atualizar à direita, linhas dos AVDs), Ferramentas, Variáveis.
+- [x] **Projetos › WSL › Terminal** (na linha ou na trilha): abre uma aba do Windows Terminal já na pasta (`pwd` confere), com a aparência do perfil "Terminal do WSL".
+- [x] Lado Windows › Terminal continua abrindo o MSYS na pasta.
+- [x] **Projetos** sem o painel Recentes: só o cartão da lista.
+- [x] **Desenvolvimento › Windows**: Atalhos, **Android Studio** (uma linha: estado Aberto/Fechado/Não encontrado + Abrir), **Emuladores** ("N ligados" ao lado do título, atualizar à direita, linhas dos AVDs), Ferramentas, Variáveis.
 
 ## Opções › Canto da tela (2026-12-07)
 - [ ] Os 4 cantos (telinha com o quadradinho; o atual em destaque) movem a ilha na hora; a escolha fica em `anchor` na config.

@@ -4,7 +4,7 @@ members = ["app/frog-devland", "crates/frog-devland-win", "crates/frog-devland-c
 
 [workspace.package]
 edition = "2024"
-version = "0.1.1"
+version = "0.2.0"
 license = "MIT"
 rust-version = "1.88"
 
