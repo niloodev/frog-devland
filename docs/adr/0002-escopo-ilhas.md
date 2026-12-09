@@ -1,10 +1,10 @@
-﻿# ADR 0002 — Escopo: ilhas flutuantes no desktop (2026-12-06)
+# ADR 0002 — Escopo: ilhas flutuantes no desktop (2026-12-06)
 
 ## Decisão
 | Antes (M0–M5c) | Agora |
 |---|---|
 | Substituir a taskbar (dock, AppBar, fail-safe, guardian) | **Não** mexe na barra do Windows |
-| Visual rudo (grafite, âmbar) | **Windows 11 / Fluent**: claro/escuro e destaque do sistema ao vivo, Mica |
+| Visual rudo (grafite, âmbar) | **Windows 11 / Fluent**: claro/escuro e destaque do sistema ao vivo; Mica/Acrylic só com `renderer = "gpu"` (ADR 0001) |
 | Dock + painel lateral + flyouts (rede/som/⋯) | Só **ilhas no desktop**; hoje uma: **Dev** (`module = "nilo"`; abas Geral/Desenvolvimento/Docker/Android/Projetos + Opções) |
 | Ilhas arrastáveis, recolhendo para a borda | Fixas pela config (âncora + offset), **atrás das janelas**; Win+D traz para cima |
 | Só monitor principal | `monitor = "primary" \| "all"` por ilha |

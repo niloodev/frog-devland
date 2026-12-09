@@ -1,8 +1,8 @@
-﻿# Mede RAM/CPU em idle do frog-devland (e CPU do dwm.exe no mesmo intervalo).
-# Uso: .\scripts\measure-idle.ps1 [-Renderer wgpu|tiny-skia] [-Seconds 60] [-Config <dir>]
+# Mede RAM/CPU em idle do frog-devland (e CPU do dwm.exe no mesmo intervalo).
+# Uso: .\scripts\measure-idle.ps1 [-Renderer cpu|gpu] (padrão: cpu = tiny-skia, o do app) [-Seconds 60] [-Config <dir>]
 # Sem -Config: copia config/*.example.toml para %TEMP%\devland-measure. Pare o Frog Devland antes (instância única).
 param(
-    [string]$Renderer = "wgpu",
+    [string]$Renderer = "cpu",
     [string]$Config = "",
     [int]$Seconds = 60,
     [string]$Exe = "$PSScriptRoot\..\target\release\frog-devland.exe"
@@ -16,9 +16,9 @@ if (-not $Config) {
 }
 $surfaces = (Select-String -Path "$Config\config.toml" -Pattern '^\[\[island\]\]').Count `
     - (Select-String -Path "$Config\config.toml" -Pattern '^visible = false').Count
-$env:ICED_BACKEND = $Renderer
+$env:DEVLAND_RENDERER = $Renderer
 $p = Start-Process -FilePath $Exe -ArgumentList "--config", "`"$Config`"" -PassThru
-Remove-Item Env:\ICED_BACKEND
+Remove-Item Env:\DEVLAND_RENDERER
 try {
     Start-Sleep -Seconds 5                      # aquecimento
     $dwm = Get-Process dwm | Select-Object -First 1

@@ -1,10 +1,10 @@
-﻿# ADR 0001 — Stack de GUI
-Status: **aceito** · 2026-12-04. Stack (iced + wgpu DX12/DComp) e orçamento seguem valendo; visual e escopo revistos pelo ADR 0002 (ilhas, Fluent, Mica). Medições abaixo são do escopo antigo (barra).
+# ADR 0001 — Stack de GUI
+Status: **aceito** · 2026-12-04; **renderizador padrão revisto em 2026-12-08** (ver "Passada de RAM"). iced e orçamento seguem valendo; o wgpu DX12/DComp virou opcional (`gpu`). Visual e escopo revistos pelo ADR 0002 (ilhas, Fluent). Medições abaixo são do escopo antigo (barra).
 
 ## Decisão
-- `iced` 0.14 `daemon` (multi-window) com **wgpu DX12 + DirectComposition** (alpha real).
+- `iced` 0.14 `daemon` (multi-window). Renderizadores: tiny-skia (CPU, padrão desde 2026-12-08) ou **wgpu DX12 + DirectComposition** (alpha real, opção `gpu`).
 - **Orçamento de RAM revisto pelo usuário:** ≤ 200 MB sob estresse. O motivo são shaders e animações nos módulos futuros.
-- O tiny-skia continua compilado como fallback (`ICED_BACKEND=tiny-skia`).
+- Escolha: `theme.renderer = "cpu" | "gpu"`, lida ao iniciar e gravada em `ICED_BACKEND` (o valor herdado é sempre sobrescrito; para medir, `DEVLAND_RENDERER=cpu|gpu`). O wgpu fica como opção para Mica/Acrylic.
 - O `iced_wgpu` recebe um patch (`vendor/iced_wgpu/DEVLAND_PATCH.md`): DX12 forçado, `DxgiFromVisual`, alpha `PreMultiplied` e atlas de imagem 512 (era 2048 = 16 MB por janela).
 
 ## Medição (spike M0, release, idle, `scripts/measure-idle.ps1`)
@@ -25,7 +25,18 @@ Máquina: RTX 5080, Win11 26200.
 
 Cada surface extra custa ~3 MB (M2: 3 → 16 = +41 MB), então 16 surfaces ficam dentro do teto de 200 MB. O `dwm.exe` fica em ~0,3% de CPU com Mica ou Acrylic.
 
-## Por quê
+## Passada de RAM (2026-12-08, ilha Dev, 1 surface, release, idle 20 s)
+Máquina: RTX 5080 (driver 32.0.16.2147), Ryzen 7700X (iGPU não exposto), Win11 26200.
+
+| Renderer | Private MB | WS MB | CPU % | Threads | Visual |
+|---|---|---|---|---|---|
+| wgpu DX12 (NVIDIA) | 183 | 128 | 0,034 | 27 | Mica/Acrylic |
+| wgpu DX12 WARP (software) | 80 | 89 | **2,8** | 30 | igual; descartado pela CPU |
+| **tiny-skia (CPU)** | **25,5** | **43** | 0,044 | 16 | janela sólida, cantos do DWM; conteúdo idêntico nas capturas |
+
+Decisão (validada pelo usuário em execução): **tiny-skia como padrão**. O wgpu foi de 124 para 183 MB desde o M5a (base do driver); sem shaders próprios, nada depende dele. Na CPU o `Look` força o material sólido (sem alpha, a tinta translúcida escureceria) e as Opções escondem "Material".
+
+## Por quê (escolha original do wgpu, 2026-12-04)
 - Shaders, animações e alpha por pixel real só existem no wgpu.
 - O iced é retido/reativo (redraw só por `Message`), ao contrário do egui (imediato).
 - O DX12 custa metade do Vulkan.
@@ -41,7 +52,7 @@ Cada surface extra custa ~3 MB (M2: 3 → 16 = +41 MB), então 16 surfaces ficam
 ## Backdrop (validação visual, M0)
 | Achado | Decisão |
 |---|---|
-| Mica = cor sólida tingida pelo wallpaper (quase preta no dark) | M0: padrão Acrylic. **M3: padrão `none`** (referência rudo: painel próprio com raio 20; o DWM limita o raio a 8). Acrylic/Mica opcionais |
+| Mica = cor sólida tingida pelo wallpaper (quase preta no dark) | M0: padrão Acrylic. **M3: padrão `none`** (referência rudo: painel próprio com raio 20; o DWM limita o raio a 8). Acrylic/Mica opcionais. Hoje: padrão `system`, e na CPU sempre sólido (ver "Passada de RAM") |
 | O DWM só desenha backdrop em janela ativa, e surface é `NOACTIVATE` | subclass `WM_NCACTIVATE`→TRUE (`style::keep_backdrop_active`) |
 | Frame estendido + "ativa" faz o DWM desenhar o botão ✕ | remover `WS_CAPTION/SYSMENU/MIN/MAXBOX` |
 | Alpha real confirmado (pixel com `backdrop = "none"` = desktop) | ✅ tinta própria por cima do Acrylic (`color.<modo>.tint`, M2); sem backdrop a tinta fica opaca |

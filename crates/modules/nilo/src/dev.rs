@@ -90,8 +90,8 @@ pub enum Msg {
     Refresh,
     /// Mostrar/esconder as entradas do PATH.
     TogglePath,
-    /// Copiar um valor.
-    Copy(String),
+    /// Copiar a variável `i` de `env` (`Some(j)` = só a entrada `j` do PATH): sem clonar o valor no `view`.
+    Copy(usize, Option<usize>),
     /// Liberar espaço do disco: `fstrim` (esparso, WSL ligado) ou diskpart elevado (WSL parado).
     Compact,
     /// Compactação/`fstrim` terminou (disco relido).
@@ -406,7 +406,15 @@ impl Dev {
                 return self.ensure(distro, wsl_ready);
             }
             Msg::TogglePath => self.path_open = !self.path_open,
-            Msg::Copy(v) => {
+            Msg::Copy(i, part) => {
+                let Some((_, v)) = self.env.as_ref().and_then(|e| e.get(i)) else { return Task::none() };
+                let v = match part {
+                    Some(j) => match v.split(';').filter(|p| !p.is_empty()).nth(j) {
+                        Some(p) => p.to_owned(),
+                        None => return Task::none(),
+                    },
+                    None => v.clone(),
+                };
                 self.copied = Some((v.clone(), Instant::now()));
                 return iced::clipboard::write(v);
             }

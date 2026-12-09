@@ -11,7 +11,7 @@ pub mod watch;
 pub use color::Rgba;
 pub use island::{Anchor, Island, MODULES, MonitorSel};
 pub use nilo::Nilo;
-pub use theme::{Accent, Backdrop, Mode, Space, Theme};
+pub use theme::{Accent, Backdrop, Mode, Renderer, Space, Theme};
 
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -136,6 +136,10 @@ mod tests {
     fn defaults_are_valid() {
         let l = parse(DEFAULT_CONFIG, DEFAULT_THEME).expect("exemplos devem validar");
         assert!(!l.config.islands.is_empty());
+        assert_eq!(l.theme.renderer, Renderer::Cpu, "CPU é o padrão");
+        let g = parse(DEFAULT_CONFIG, "renderer = \"gpu\"").unwrap();
+        assert_eq!(g.theme.renderer.iced_backend(), "wgpu");
+        assert!(parse(DEFAULT_CONFIG, "renderer = \"vulkan\"").is_err());
     }
 
     #[test]

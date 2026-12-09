@@ -248,7 +248,6 @@ fn tab_index(t: Tab) -> usize {
 impl Nilo {
     /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou.
     pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {
-        let dir = ctx.dir.clone();
         self.options.ctx = ctx;
         if self.cfg.projects != cfg.projects || self.cfg.projects_wsl != cfg.projects_wsl || self.cfg.distro != cfg.distro {
             self.projects = projects::Projects::default();
@@ -262,9 +261,6 @@ impl Nilo {
         self.cfg = cfg.clone();
         self.title = format!("WSL · {}", cfg.distro);
         self.projects.fix_side(cfg);
-        if self.projects.dir != dir {
-            self.projects.dir = dir;
-        }
         cleanup
     }
 

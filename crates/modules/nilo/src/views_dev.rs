@@ -75,9 +75,9 @@ fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Elemen
     kit::line(r, ui::ROW_H_1 + ui::SPACE_XS)
 }
 
-fn copy_button<'a>(l: &Look, copied: bool, value: String) -> Element<'a, Msg> {
+fn copy_button<'a>(l: &Look, copied: bool, var: usize, part: Option<usize>) -> Element<'a, Msg> {
     let (i, tip) = if copied { (icons::CHECK, "Copiado") } else { (icons::COPY, "Copiar") };
-    kit::tip(l, kit::icon_button(l, i, if copied { l.success() } else { l.text_secondary() }, Some(Msg::Dev(dev::Msg::Copy(value)))), tip)
+    kit::tip(l, kit::icon_button(l, i, if copied { l.success() } else { l.text_secondary() }, Some(Msg::Dev(dev::Msg::Copy(var, part)))), tip)
 }
 
 fn refresh_dev<'a>(l: &Look) -> Element<'a, Msg> {
@@ -196,7 +196,7 @@ impl Nilo {
             terms = terms.push(action(l, app_icon(i), label, Some(dm(dev::Msg::App(i))), false).width(Length::Fill));
         }
         let shortcuts = kit::panel(l, kit::header(l, icons::APPS, "Atalhos", None, None), vec![kit::line(terms, ui::CONTROL_H + ui::GAP)]);
-        let android = self.android_panel(l);
+        let [studio, emulators] = self.android_panels(l);
         let tools: Vec<Element<'_, Msg>> = match &d.win_tools {
             None => kit::skeleton_rows(l, self.phase(SHINE), 2, ui::METRIC_H),
             Some(t) => tool_grid(l, t, self.grid_cols()),
@@ -207,7 +207,7 @@ impl Nilo {
             None => vars.extend(kit::skeleton_rows(l, self.phase(SHINE), 2, ui::METRIC_H)),
             Some(env) => {
                 let copied = |v: &str| d.copied.as_ref().is_some_and(|(c, t)| c == v && t.elapsed() < dev::COPIED_FOR);
-                for (k, v) in env {
+                for (vi, (k, v)) in env.iter().enumerate() {
                     if k.eq_ignore_ascii_case("PATH") {
                         let n = v.split(';').filter(|p| !p.is_empty()).count();
                         let toggle = kit::tip(
@@ -215,21 +215,21 @@ impl Nilo {
                             kit::icon_button(l, if d.path_open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, l.text_secondary(), Some(dm(dev::Msg::TogglePath))),
                             "Mostrar entradas",
                         );
-                        vars.push(kv(l, "PATH", NAME_W, one_line(ui::caption(l, format!("{n} entradas"))), Some(Row::new().push(toggle).push(copy_button(l, copied(v), v.clone())).into())));
+                        vars.push(kv(l, "PATH", NAME_W, one_line(ui::caption(l, format!("{n} entradas"))), Some(Row::new().push(toggle).push(copy_button(l, copied(v), vi, None)).into())));
                         if d.path_open {
-                            for p in v.split(';').filter(|p| !p.is_empty()).take(64) {
-                                vars.push(kv(l, "", NAME_W, one_line(ui::caption(l, p)), Some(Row::new().push(Space::new().width(kit::ICON_BUTTON)).push(copy_button(l, copied(p), p.to_owned())).into())));
+                            for (pi, p) in v.split(';').filter(|p| !p.is_empty()).take(64).enumerate() {
+                                vars.push(kv(l, "", NAME_W, one_line(ui::caption(l, p)), Some(Row::new().push(Space::new().width(kit::ICON_BUTTON)).push(copy_button(l, copied(p), vi, Some(pi))).into())));
                             }
                         }
                     } else {
                         // Copiar sempre na última coluna (o PATH tem também o expandir antes).
-                        vars.push(kv(l, k.as_str(), NAME_W, one_line(ui::caption(l, v.as_str())), Some(Row::new().push(Space::new().width(kit::ICON_BUTTON)).push(copy_button(l, copied(v), v.clone())).into())));
+                        vars.push(kv(l, k.as_str(), NAME_W, one_line(ui::caption(l, v.as_str())), Some(Row::new().push(Space::new().width(kit::ICON_BUTTON)).push(copy_button(l, copied(v), vi, None)).into())));
                     }
                 }
             }
         }
         let vars = kit::panel_ext(l, kit::header(l, icons::LIST, "Variáveis", None, None), vars, self.stretch);
-        vec![shortcuts, android, tools, vars]
+        vec![shortcuts, studio, emulators, tools, vars]
     }
 
     /// Painéis da aba Opções.
@@ -312,12 +312,25 @@ impl Nilo {
         let mats = [("Sistema", "system"), ("Mica", "mica"), ("Acrílico", "acrylic"), ("Sólido", "none")];
         let msel = modes.iter().position(|(_, v)| *v == o.ctx.mode).unwrap_or(0);
         let bsel = mats.iter().position(|(_, v)| *v == o.ctx.backdrop).unwrap_or(0);
-        let aparencia = vec![
+        let rends = [("CPU", "cpu"), ("GPU", "gpu")];
+        let rsel = rends.iter().position(|(_, v)| *v == o.ctx.renderer).unwrap_or(0);
+        let mut aparencia = vec![
             option_row(l, "Tema", kit::segmented(l, &modes.map(|m| m.0), msel, move |i| set(Change::Theme("mode", modes[i].1)))),
-            option_row(l, "Material", kit::segmented(l, &mats.map(|m| m.0), bsel, move |i| set(Change::Theme("backdrop", mats[i].1)))),
+            option_row(
+                l,
+                "Renderizador",
+                kit::tip(l, kit::segmented(l, &rends.map(|r| r.0), rsel, move |i| set(Change::Theme("renderer", rends[i].1))), "CPU: ~25 MB, janela sólida. GPU: Mica/Acrylic, ~180 MB."),
+            ),
         ];
+        // Mica/Acrylic só existem na GPU (a janela da CPU não tem alpha).
+        if !ui::cpu_renderer() {
+            aparencia.push(option_row(l, "Material", kit::segmented(l, &mats.map(|m| m.0), bsel, move |i| set(Change::Theme("backdrop", mats[i].1)))));
+        }
+        // O renderizador só troca ao reiniciar: avisa enquanto a config e a execução divergem.
+        let pending = (o.ctx.renderer == "cpu") != ui::cpu_renderer();
+        let meta = pending.then(|| kit::status(l, l.caution(), "Reinicie para aplicar"));
         let open = kit::tip(l, kit::icon_button(l, icons::DOC, l.text_secondary(), Some(om(options::Msg::OpenConfig))), "Abrir config.toml");
-        panels.push(kit::panel_ext(l, kit::header(l, icons::PALETTE, "Aparência", None, Some(open)), aparencia, self.stretch));
+        panels.push(kit::panel_ext(l, kit::header(l, icons::PALETTE, "Aparência", meta, Some(open)), aparencia, self.stretch));
         panels
     }
 }

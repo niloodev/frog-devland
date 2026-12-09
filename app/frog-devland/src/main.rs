@@ -194,7 +194,7 @@ impl App {
 
     /// O que a aba Opções precisa da config (fora do `[nilo]`).
     fn options_ctx(&self) -> nilo::Ctx {
-        use frog_devland_config::{Backdrop, Mode};
+        use frog_devland_config::{Backdrop, Mode, Renderer};
         let island = self.loaded.config.islands.iter().find(|s| s.module == "nilo").map(|s| {
             let m = match s.monitor {
                 MonitorSel::Primary => "primary",
@@ -217,6 +217,10 @@ impl App {
                 Backdrop::Mica => "mica",
                 Backdrop::Acrylic => "acrylic",
                 Backdrop::None => "none",
+            },
+            renderer: match t.renderer {
+                Renderer::Cpu => "cpu",
+                Renderer::Gpu => "gpu",
             },
         }
     }
@@ -579,6 +583,16 @@ fn main() -> iced::Result {
         return Ok(());
     };
     let loaded = initial(&dir);
+    // Renderizador: `theme.renderer`, ou `DEVLAND_RENDERER=cpu|gpu` (medição). O `ICED_BACKEND` herdado é
+    // sempre sobrescrito: um Terminal aberto pelo Devland o passa adiante e não pode mandar na config.
+    let renderer = match std::env::var("DEVLAND_RENDERER").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Ok("cpu") => frog_devland_config::Renderer::Cpu,
+        Ok("gpu") => frog_devland_config::Renderer::Gpu,
+        _ => loaded.theme.renderer,
+    };
+    frog_devland_win::system::set_iced_backend(renderer.iced_backend());
+    ui::set_cpu_renderer(renderer == frog_devland_config::Renderer::Cpu);
+    applog::write("info", &format!("renderizador: {}", renderer.iced_backend()));
     let family = ui::icons::init(frog_devland_win::system::windows_dir());
     // Notificações do Windows: registra o AppUserModelID (nome "Frog Devland") antes de qualquer toast.
     if let Err(e) = frog_devland_win::notify::register() {

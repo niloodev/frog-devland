@@ -61,6 +61,19 @@ const DEFAULT_ACCENT: SystemColors = SystemColors {
     transparency: true,
 };
 
+/// Renderizador desta execução é o da CPU (sem alpha: o material fica sempre sólido).
+static CPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marca o renderizador da execução (no boot, antes da 1ª [`Look`]).
+pub fn set_cpu_renderer(on: bool) {
+    CPU.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `true` se esta execução usa o tiny-skia (ver [`set_cpu_renderer`]).
+pub fn cpu_renderer() -> bool {
+    CPU.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Look {
     /// Combina a config com as cores do sistema (`None` = padrões do Windows).
     pub fn new(t: &Theme, sys: Option<SystemColors>) -> Self {
@@ -82,7 +95,9 @@ impl Look {
             Accent::Fixed(_) => if luminance(accent) > 0.179 { Color::BLACK } else { Color::WHITE },
         };
         // `System`: o mesmo material da barra do Windows (Acrylic com transparência, sólido sem).
+        // Na CPU (tiny-skia) a janela não tem alpha: Mica/Acrylic não aparecem e a tinta escureceria.
         let backdrop = match t.backdrop {
+            _ if cpu_renderer() => Backdrop::None,
             Backdrop::System if s.transparency => Backdrop::Acrylic,
             Backdrop::System => Backdrop::None,
             b => b,

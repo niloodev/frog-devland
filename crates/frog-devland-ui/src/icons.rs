@@ -77,8 +77,6 @@ pub const APPS: Icon = Icon("\u{E71D}");
 pub const DOC: Icon = Icon("\u{E8A5}");
 /// Reiniciar.
 pub const RESTART: Icon = Icon("\u{E777}");
-/// Histórico (recentes).
-pub const HISTORY: Icon = Icon("\u{E81C}");
 /// Paleta (aparência).
 pub const PALETTE: Icon = Icon("\u{E790}");
 /// Lista (variáveis).

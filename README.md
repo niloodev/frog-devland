@@ -24,7 +24,7 @@
   - **Cleanup**: C: drive space, known caches, Docker images, Android emulator wipe, and a one-click **Claude Code** session with a bundled `limpeza-pc` skill for the parts that need judgment.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - Native and light: no Electron / WebView, idle RAM budget of **≤ 200 MB**, no polling loops (one documented 1 s tick), nothing runs on the UI thread.
-- Follows **Windows 11**: Mica / Acrylic backdrop, light / dark theme and the system accent color, Segoe Fluent icons.
+- Follows **Windows 11**: light / dark theme and the system accent color, Segoe Fluent icons. Lightweight CPU renderer by default (~25 MB); optional GPU renderer for Mica / Acrylic.
 - Destructive actions are always **hold-to-confirm** (0.9 s). The app never starts WSL on its own.
 - UI text is in Portuguese (pt-BR).
 
@@ -75,7 +75,7 @@ This application uses the following open-source packages:
 ##### Core ones.
 
 - [Rust](https://www.rust-lang.org/) (Systems programming language)
-- [iced](https://iced.rs/) (Cross-platform GUI library, wgpu renderer)
+- [iced](https://iced.rs/) (Cross-platform GUI library; tiny-skia CPU renderer, optional wgpu)
 - [windows-rs](https://github.com/microsoft/windows-rs) (Win32 / WinRT bindings)
 
 ##### Data.

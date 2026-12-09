@@ -4,7 +4,7 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 
 | Meta | Alvo | Medido |
 |---|---|---|
-| RAM (private) | ≤ 200 MB (ADR 0001) | ~160 MB com a Dev v1; refazer com a v4 (`measure-idle.ps1`) |
+| RAM (private) | ≤ 200 MB (ADR 0001) | 25,5 MB na CPU (tiny-skia, padrão) / 183 MB na GPU (wgpu), Dev v4, 2026-12-08 (ADR 0001) |
 | CPU idle | ~0% fora do tick de 1 s da Dev (portas: 5 s, só com Geral à vista) | 0,05% (v2) |
 
 ## Crates
@@ -12,7 +12,7 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 |---|---|
 | `app/frog-devland` | bin: daemon iced (uma janela por ilha × monitor), estilo/posição (`surfaces.rs`), hot-reload, log, instância única, `--config <dir>`; feature `debug-shot` (`src/debug.rs`) |
 | `frog-devland-win` | **todo** o `unsafe`/FFI: estilo/camada (`style`), DWM (`dwm`), monitores (`monitors`), tema e monitores por evento (`display`), Win+D (`winevents`), amostras do sistema (`sysinfo`), abrir programas (`launch`), registro (`registry`), ferramentas (`tools`: seletor de pasta, PATH, versão do .exe, portas TCP, kill, exe elevado, espaço em disco), toasts (`notify`), `instance`, `system` |
-| `frog-devland-config` | `config.toml` (`[[island]]`, `[nilo]`) e `theme.toml` (`mode`, `backdrop`, `accent`, `tint`), validação, watcher, edição pela UI (`edit`: `toml_edit`, valida antes, uma gravação por vez) |
+| `frog-devland-config` | `config.toml` (`[[island]]`, `[nilo]`) e `theme.toml` (`mode`, `backdrop`, `renderer`, `accent`, `tint`), validação, watcher, edição pela UI (`edit`: `toml_edit`, valida antes, uma gravação por vez) |
 | `frog-devland-ui` | `Look` (tema + cores do sistema → tokens Fluent), texto, cartão, botões, `meter`, `sparkline`, `kit` (trilho, painéis, linhas, esqueleto, avisos, chips), ícones (Segoe Fluent do sistema) |
 | `crates/modules/nilo` | ilha Dev (ver `nilo/SUMMARY.md`) |
 
@@ -33,10 +33,10 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 | `devland-launch` | — | curta (terminais, `wsl --shutdown`, `docker stop/start/restart/logs`, `compose -p`, emulador, `adb emu kill`, VS Code, Claude Code (WT), Explorer, navegador, toasts, encerrar processo) |
 
 ## Fluxos
-- **Ilha**: `reconcile` → `window::open` (oculta) → `style_task`: estilo (`TOOLWINDOW`, `NOACTIVATE`), camada (fundo da ordem Z, pinada pela subclass), posição na área de trabalho do monitor (`monitors::place`), DWM (Mica/Acrylic, cantos `Round`, escuro) → mostra.
+- **Ilha**: `reconcile` → `window::open` (oculta) → `style_task`: estilo (`TOOLWINDOW`, `NOACTIVATE`), camada (fundo da ordem Z, pinada pela subclass), posição na área de trabalho do monitor (`monitors::place`), DWM (Mica/Acrylic só na GPU, cantos `Round`, escuro) → mostra.
 - **Altura (Dev)**: `sensor` → `nilo::Msg::Measured` → `Nilo::wanted_height` → `fit_dev` → `surfaces::fit_height` (+2×`WIN_PAD`, mín. 120, teto `size[1]`) → `resize_task` (âncora mantida; no topo, cresce para baixo). Medida chegando durante o estilo: reaplicada no `Styled`.
 - **Monitores**: `display::Event::Displays` → `reconcile` (abre/fecha cópias de `monitor = "all"`) + reposiciona tudo. Chave de instância = `(id, device)`; o principal é `None`.
-- **Tema do Windows**: `display::Event::Theme` (WinRT `UISettings`: cores e "Efeitos de transparência"; enviado ao iniciar e quando muda) → `Look`; `backdrop = "system"` copia a barra (Acrylic com transparência, sólido sem); claro/escuro ou material reaplicam o DWM, destaque só redesenha.
+- **Tema do Windows**: `display::Event::Theme` (WinRT `UISettings`: cores e "Efeitos de transparência"; enviado ao iniciar e quando muda) → `Look`; `backdrop = "system"` copia a barra (Acrylic com transparência, sólido sem); claro/escuro ou material reaplicam o DWM, destaque só redesenha. Renderizador (`theme.renderer`, padrão CPU/tiny-skia; ADR 0001) vira `ICED_BACKEND` no início do `main` (o herdado é ignorado; `DEVLAND_RENDERER=cpu|gpu` força, para medir); na CPU o material é sempre sólido.
 - **Pausa**: `winevents::Event::Covered` (todas as ilhas inteiramente cobertas por janelas acima delas na ordem Z) ou `display::Event::Screen(false)` (tela apagada/sessão bloqueada) → `nilo::set_paused(true)` + `Nilo::set_visible(false)` (coleta dorme numa `Condvar`, animação e vigia do Docker param; detalhes em `nilo/SUMMARY.md` e `frog-devland-win/SUMMARY.md`). Troca logada.
 - **Win+D**: `winevents::Event::Desktop` — desktop em primeiro plano → `Layer::Raised` (acima do desktop, sem topmost); sai → `Layer::Desktop`.
 - **Atalho**: `display::Event::Hotkey` (Win+Shift+D) → `Layer::Front` (topmost) + `winevents::set_front(true)`; `winevents::Event::Foreground` (> 400 ms depois) ou o atalho de novo → camada anterior + `set_front(false)` (o vigia reavalia a cobertura: jogo por cima volta a pausar). Ocupado: `HotkeyTaken` → log.

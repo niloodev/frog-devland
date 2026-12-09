@@ -345,7 +345,7 @@ pub fn meta<'a, M: 'a>(l: &Look, s: impl text::IntoFragment<'a>) -> Element<'a, 
 
 /// Meta de estado (padrão único: bolinha + estado, logo depois do título; a direita fica para ações).
 pub fn status<'a, M: 'a>(l: &Look, c: Color, s: impl text::IntoFragment<'a>) -> Element<'a, M> {
-    Row::new().push(dot(c, crate::DOT)).push(caption(l, s)).spacing(SPACE_XS + SPACE_XXS).align_y(Alignment::Center).into()
+    Row::new().push(dot(c, crate::DOT)).push(caption(l, s).wrapping(text::Wrapping::None)).spacing(SPACE_XS + SPACE_XXS).align_y(Alignment::Center).into()
 }
 
 /// Uma linha do painel com o recuo padrão e altura `h` (conteúdo centrado na vertical).

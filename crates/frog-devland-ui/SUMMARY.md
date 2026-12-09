@@ -1,11 +1,11 @@
-﻿# frog-devland-ui — resumo
-Visual Windows 11 (Fluent compacto). Toda cor/raio/tipografia/medida das views sai daqui. Sem estado, sem `unsafe`.
+# frog-devland-ui — resumo
+Visual Windows 11 (Fluent compacto). Toda cor/raio/tipografia/medida das views sai daqui. Estado: só a flag do renderizador (`set_cpu_renderer`/`cpu_renderer`, no boot antes da 1ª `Look`; lida pelas Opções). Sem `unsafe`.
 Iced com `web-colors`: transparência misturada em sRGB (como XAML/DWM), então as opacidades do Fluent valem como estão.
 
 | Item | Forma | Token |
 |---|---|---|
 | `SystemColors` | `{ dark, accent, accent_light, accent_dark, transparency }` | vem de `frog-devland-win::display::SystemTheme` |
-| `Look::new(&Theme, Option<SystemColors>)` | `{ dark, backdrop, accent, on_accent, tint }` | destaque = AccentLight2 (escuro) / AccentDark1 (claro), texto preto/branco (Fluent); `backdrop` resolvido (`System` → Acrylic/None pela transparência) |
+| `Look::new(&Theme, Option<SystemColors>)` | `{ dark, backdrop, accent, on_accent, tint }` | destaque = AccentLight2 (escuro) / AccentDark1 (claro), texto preto/branco (Fluent); `backdrop` resolvido (`System` → Acrylic/None pela transparência; sempre `None` com `set_cpu_renderer(true)`, janela sem alpha) |
 | `Look::{text, text_secondary, text_tertiary}` | `Color` | Fluent: 100% / 79% / 55% (escuro) |
 | `Look::{window_bg, card, card_stroke, card_selected, control_fill, subtle_fill, accent_disabled, stroke, track}` | `Color` | fundo #202020/#F3F3F3 (a `tint` com material); cartão preto 28% / branco 70%, contorno 6%; `card_selected` (segmentado); `subtle_fill` (hover); AccentFillDisabled |
 | `Look::{success, caution, critical, level(frac)}` | `Color` | uso ≥ 80% atenção, ≥ 95% crítico |

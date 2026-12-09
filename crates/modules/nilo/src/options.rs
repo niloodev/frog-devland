@@ -18,6 +18,8 @@ pub struct Ctx {
     pub mode: &'static str,
     /// Ver [`Ctx::mode`].
     pub backdrop: &'static str,
+    /// `theme.toml`: `renderer` (`cpu`/`gpu`; vale ao reiniciar).
+    pub renderer: &'static str,
 }
 
 /// Qual pasta escolher.

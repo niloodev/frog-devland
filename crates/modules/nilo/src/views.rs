@@ -174,26 +174,23 @@ impl Nilo {
         container(col).padding(iced::Padding { left: ui::ROW_PAD + DETAIL_INDENT, right: ui::ROW_PAD, top: ui::SPACE_XS, bottom: ui::GAP }).into()
     }
 
-    /// Painel Android (sub-aba Desenvolvimento › Windows): Studio no cabeçalho (estado + Abrir) e os
-    /// emuladores como linhas (ligar, segurar para desligar).
-    pub(crate) fn android_panel(&self, l: &Look) -> Element<'_, Msg> {
+    /// Android em dois cartões: "Android Studio" (só o cabeçalho: estado + Abrir) e "Emuladores"
+    /// (ligados no meta, atualizar à direita, uma linha por AVD).
+    pub(crate) fn android_panels(&self, l: &Look) -> [Element<'_, Msg>; 2] {
         let a = &self.android;
         let env = a.env.as_ref();
-        // Android Studio: painel de uma linha (cabeçalho com estado e "Abrir").
         // Estado no mesmo formato do WSL (bolinha + estado depois do título).
         let studio_state = match (env.map(|e| e.studio_exe.is_some()), a.studio) {
-            (_, true) => kit::status(l, l.success(), "Studio aberto"),
-            (Some(false), _) => kit::status(l, l.caution(), "Studio não encontrado"),
-            _ => kit::status(l, l.text_tertiary(), "Studio fechado"),
+            (_, true) => kit::status(l, l.success(), "Aberto"),
+            (Some(false), _) => kit::status(l, l.caution(), "Não encontrado"),
+            _ => kit::status(l, l.text_tertiary(), "Fechado"),
         };
         let open = env.is_some_and(|e| e.studio_exe.is_some()).then(|| action(l, icons::PLAY, "Abrir", Some(Msg::Android(android::Msg::Studio)), false).width(kit::BUTTON_W).into());
-        // Título "Android"; o Studio vai no estado e no botão do cabeçalho.
-        let head = kit::header(l, icons::DEV_TOOLS, "Android", Some(studio_state), open);
+        let studio = kit::panel(l, kit::header(l, icons::DEV_TOOLS, "Android Studio", Some(studio_state), open), Vec::new());
         let on = a.on();
-        let sub = if on == 0 { "Emuladores".to_owned() } else { format!("Emuladores · {on} ligado{}", if on == 1 { "" } else { "s" }) };
-        let sub_row = Row::new().push(ui::caption(l, sub).color(l.text_tertiary())).push(Space::new().width(Length::Fill)).push(refresh(l, Some(Msg::Android(android::Msg::Refresh)))).align_y(Alignment::Center);
-        let mut body: Vec<Element<'_, Msg>> = vec![kit::line(sub_row, ui::METRIC_H)];
-        body.extend(match env {
+        let meta = (on > 0).then(|| kit::meta(l, if on == 1 { "1 ligado".to_owned() } else { format!("{on} ligados") }));
+        let head = kit::header(l, icons::DEVICES, "Emuladores", meta, env.is_none_or(|e| e.sdk).then(|| refresh(l, Some(Msg::Android(android::Msg::Refresh)))));
+        let body: Vec<Element<'_, Msg>> = match env {
             None => kit::skeleton_rows(l, self.phase(SHINE), 2, ui::ROW_H_2),
             Some(e) if !e.sdk => vec![kit::notice(l, icons::WARNING, "Android SDK não encontrado", ui::caption(l, "Defina nilo.android_sdk na config.").into(), None)],
             Some(android::Env { avds: Err(err), .. }) => vec![kit::notice(l, icons::WARNING, "Não deu para ler os emuladores", ui::caption(l, err.as_str()).into(), None)],
@@ -209,8 +206,8 @@ impl Nilo {
                 }
                 rows
             }
-        });
-        kit::panel(l, head, body)
+        };
+        [studio, kit::panel(l, head, body)]
     }
 
     fn emulator_row<'a>(&'a self, l: &Look, name: &'a str, display: &'a str, detail: Option<String>) -> Element<'a, Msg> {
@@ -285,43 +282,7 @@ impl Nilo {
                 Listing::Ready(v) => body.extend(v.iter().enumerate().map(|(i, e)| self.folder_row(l, i, e))),
             }
         }
-        let main = kit::panel_ext(l, kit::line(head_row, ui::HEADER_H), body, self.stretch);
-        match self.recent_panel(l) {
-            Some(r) => vec![r, main],
-            None => vec![main],
-        }
-    }
-
-    /// Recentes (as últimas 5 pastas abertas): nome, lado e caminho, com as 3 ações sempre à vista.
-    fn recent_panel(&self, l: &Look) -> Option<Element<'_, Msg>> {
-        let p = &self.projects;
-        if p.recent.is_empty() {
-            return None;
-        }
-        let pm = |m: projects::Msg| Msg::Projects(m);
-        let rows = p
-            .recent
-            .iter()
-            .enumerate()
-            .map(|(i, r)| {
-                let name = r.segs.last().map_or("", String::as_str);
-                let side = if r.side == Side::Windows { "Windows" } else { "WSL" };
-                let parent = r.segs[..r.segs.len().saturating_sub(1)].join(" › ");
-                let sub = if parent.is_empty() { side.to_owned() } else { format!("{side} · {parent}") };
-                let usable = r.side == Side::Windows || self.wsl_ready();
-                let btn = |i2: Icon, tip: &'static str, o: Opener| kit::tip(l, kit::icon_button(l, i2, l.text_secondary(), usable.then_some(pm(projects::Msg::OpenRecent(o, i)))), tip);
-                let row = Row::new()
-                    .push(lead(icons::icon(icons::FOLDER, ui::ICON, l.text_secondary())))
-                    .push(two_lines(l, name, one_line(ui::caption(l, sub))))
-                    .push(btn(icons::CODE, "VS Code", Opener::Code))
-                    .push(btn(icons::TERMINAL, "Terminal", Opener::Terminal))
-                    .push(btn(icons::FOLDER_OPEN, "Explorer", Opener::Explorer))
-                    .spacing(ui::PAD)
-                    .align_y(Alignment::Center);
-                kit::line(row, ui::ROW_H_2)
-            })
-            .collect();
-        Some(kit::panel(l, kit::header(l, icons::HISTORY, "Recentes", None, None), rows))
+        vec![kit::panel_ext(l, kit::line(head_row, ui::HEADER_H), body, self.stretch)]
     }
 
     /// Trilha (32): voltar, raiz › … › atual, e ações da pasta atual na coluna da direita.

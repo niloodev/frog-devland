@@ -66,7 +66,7 @@ fn wt_exe() -> Option<PathBuf> {
 /// Windows Terminal (`wt.exe`, alias oficial em `%LOCALAPPDATA%\Microsoft\WindowsApps`) no `profile`
 /// (vazio = padrão do WT), opcionalmente na pasta `dir`.
 pub fn terminal(profile: &str, dir: Option<PathBuf>) {
-    let Some(wt) = frog_devland_win::system::local_app_data().map(|d| d.join(r"Microsoft\WindowsApps\wt.exe")) else { return };
+    let Some(wt) = wt_exe() else { return };
     let mut args = Vec::new();
     if !profile.is_empty() {
         args.extend(["-p".to_owned(), profile.to_owned()]);
@@ -80,6 +80,34 @@ pub fn terminal(profile: &str, dir: Option<PathBuf>) {
         args.extend(["-d".to_owned(), d]);
     }
     open(Target::Exe(wt, args), "terminal");
+}
+
+/// Argumentos do `wt` para uma aba nova no `profile` rodando `wsl -d <distro> --cd <dir>`. `None` se algo
+/// tiver `;` (separa subcomandos no `wt`), distro inválida ou pasta não absoluta. Puro.
+fn wsl_terminal_args(wsl: &Path, profile: &str, distro: &str, dir: &str) -> Option<Vec<String>> {
+    let distro_ok = !distro.is_empty() && !distro.starts_with('-') && distro.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    let wsl = wsl.to_string_lossy().into_owned();
+    // `"` também: o `wt` remonta a linha de comando do filho e um nome de pasta com aspas viraria argumento.
+    let bad = |s: &&str| s.contains([';', '"']) || s.chars().any(char::is_control);
+    if !distro_ok || !dir.starts_with('/') || [profile, dir, wsl.as_str()].iter().any(bad) {
+        return None;
+    }
+    let mut args = vec!["new-tab".to_owned()];
+    if !profile.is_empty() {
+        args.extend(["-p".to_owned(), profile.to_owned()]);
+    }
+    args.extend([wsl, "-d".into(), distro.into(), "--cd".into(), dir.into()]);
+    Some(args)
+}
+
+/// Windows Terminal no `profile` (aparência) com o shell do WSL já na pasta Linux `dir`. O `-d` com
+/// `\\wsl.localhost` não vale: o perfil do WSL ignora a pasta inicial.
+pub fn wsl_terminal(profile: &str, distro: &str, dir: &str) {
+    let (Some(wt), Some(wsl)) = (wt_exe(), wsl_exe()) else { return };
+    match wsl_terminal_args(&wsl, profile, distro, dir) {
+        Some(args) => open(Target::Exe(wt, args), "terminal WSL"),
+        None => eprintln!("[frog-devland] terminal WSL: distro, perfil ou pasta inválidos"),
+    }
 }
 
 /// `claude.exe`: `nilo.claude` (se preenchido), PATH, `~\.local\bin` ou o `~/.local/bin` do MSYS
@@ -247,6 +275,18 @@ mod tests {
     fn running_list() {
         assert!(running_in("\u{feff}Ubuntu\r\ndocker-desktop\r\n", "ubuntu"));
         assert!(!running_in("docker-desktop\r\n", "Ubuntu"));
+    }
+
+    #[test]
+    fn wsl_terminal_argv() {
+        let wsl = Path::new(r"C:\Windows\System32\wsl.exe");
+        let a = wsl_terminal_args(wsl, "Ubuntu", "Ubuntu", "/home/eu/a b").unwrap();
+        assert_eq!(a, ["new-tab", "-p", "Ubuntu", r"C:\Windows\System32\wsl.exe", "-d", "Ubuntu", "--cd", "/home/eu/a b"]);
+        assert_eq!(wsl_terminal_args(wsl, "", "Ubuntu", "/x").unwrap()[1], r"C:\Windows\System32\wsl.exe");
+        assert!(wsl_terminal_args(wsl, "", "Ubuntu", "/a;b").is_none());
+        assert!(wsl_terminal_args(wsl, "", "Ubuntu", "/a\" ls \"b").is_none());
+        assert!(wsl_terminal_args(wsl, "", "-x", "/a").is_none());
+        assert!(wsl_terminal_args(wsl, "", "Ubuntu", "rel").is_none());
     }
 
     #[test]

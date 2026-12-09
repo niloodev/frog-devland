@@ -49,6 +49,15 @@ pub fn user_profile() -> Option<&'static Path> {
     DIR.get_or_init(|| known(&windows::Win32::UI::Shell::FOLDERID_Profile)).as_deref()
 }
 
+/// Define `ICED_BACKEND` (o iced só lê o renderizador por ela). Chamar no início do `main`, antes do
+/// iced e de qualquer thread que leia o ambiente; os filhos herdam a variável (inofensivo fora do iced).
+pub fn set_iced_backend(v: &'static str) {
+    // SAFETY: o risco do `set_var` é outra thread ler o ambiente ao mesmo tempo. No Windows ele usa
+    // `SetEnvironmentVariableW` (serializado pelo sistema), e é chamado antes do iced. A única thread
+    // possível nesse ponto, a do log, já recebeu o caminho pronto e só grava arquivo.
+    unsafe { std::env::set_var("ICED_BACKEND", v) };
+}
+
 /// `Program Files` nativo (`FOLDERID_ProgramFiles`). Calculada uma vez.
 pub fn program_files() -> Option<&'static Path> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();

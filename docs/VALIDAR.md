@@ -1,5 +1,16 @@
 # Validação visual (acumulada)
 
+## Renderizador CPU (tiny-skia) como padrão (2026-12-08)
+- [x] Aparência no tiny-skia aprovada pelo usuário em execução (25,6 MB privados).
+- [ ] **Opções › Aparência**: linha "Renderizador" (CPU | GPU); trocar para GPU mostra "Reinicie para aplicar" no cabeçalho; reiniciar volta o Mica/Acrylic e a linha "Material".
+- [ ] Na CPU: tema claro também fica com fundo sólido claro (nada escurecido), cantos arredondados do Windows.
+
+## Terminal WSL, Recentes e Android (2026-12-08)
+- [ ] **Projetos › WSL › Terminal** (na linha ou na trilha): abre uma aba do Windows Terminal já na pasta (`pwd` confere), com a aparência do perfil "Terminal do WSL".
+- [ ] Lado Windows › Terminal continua abrindo o MSYS na pasta.
+- [ ] **Projetos** sem o painel Recentes: só o cartão da lista.
+- [ ] **Desenvolvimento › Windows**: Atalhos, **Android Studio** (uma linha: estado Aberto/Fechado/Não encontrado + Abrir), **Emuladores** ("N ligados" ao lado do título, atualizar à direita, linhas dos AVDs), Ferramentas, Variáveis.
+
 ## Opções › Canto da tela (2026-12-07)
 - [ ] Os 4 cantos (telinha com o quadradinho; o atual em destaque) movem a ilha na hora; a escolha fica em `anchor` na config.
 - [ ] Embaixo, a altura cresce para cima; em cima, para baixo. Nada sai da área de trabalho (barra de tarefas).
@@ -30,7 +41,7 @@
   - [ ] **Compactar** ocupa a largura toda do cartão Disco (como os botões da distro).
 - [ ] **Desenvolvimento › Windows**:
   - [ ] Atalhos: MSYS, Terminal e VS Code (que respeita `nilo.vscode`).
-  - [ ] **Android**: Studio no cabeçalho (● Aberto/Fechado e Abrir) e os emuladores logo abaixo (▷ e segurar ⏻).
+  - [ ] **Android**: cartões "Android Studio" (● Aberto/Fechado/Não encontrado + Abrir) e "Emuladores" ("N ligados" no meta, ↻ à direita; ▷ e segurar ⏻).
   - [ ] Ferramentas em grade; Variáveis/PATH com copiar.
 - [ ] A sub-aba escolhida continua a mesma ao trocar de aba e voltar.
 - [ ] **Indicador do trilho**: a barrinha de destaque fica na borda esquerda do trilho, afastada do ícone (fora do fundo do item ativo), e ainda desliza ao trocar de aba.
@@ -54,7 +65,6 @@ Deixei **Iniciar com o Windows** ligado (registro `HKCU\…\Run`, aponta para `t
   - [ ] No grupo do projeto: ▷ sobe todos e segurar ⏹ para todos, com os botões alinhados com os das linhas.
 - [ ] **Projetos**:
   - [ ] Branch do git aparece em cada pasta.
-  - [ ] **Recentes** (até 5) sobrevivem a reiniciar a ilha.
 - [ ] **Opções**:
   - [ ] Cada controle grava em `config.toml`/`theme.toml`, mantendo os comentários, e a ilha muda na hora.
   - [ ] Pastas pelo seletor do Windows (a do WSL só com ele ligado).

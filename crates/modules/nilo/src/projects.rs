@@ -29,20 +29,6 @@ pub struct Entry {
     pub branch: Option<String>,
 }
 
-/// Pasta aberta recentemente (relativa à raiz do lado).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recent {
-    /// Lado.
-    pub side: Side,
-    /// Segmentos a partir da raiz.
-    pub segs: Vec<String>,
-}
-
-/// Recentes guardados no máximo.
-const MAX_RECENT: usize = 5;
-/// Arquivo dos recentes (na pasta da config).
-const RECENT_FILE: &str = "recentes.txt";
-
 /// Como abrir uma pasta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opener {
@@ -71,10 +57,6 @@ pub enum Msg {
     Unhover(usize),
     /// Abrir a pasta `i` (`None` = a atual).
     Open(Opener, Option<usize>),
-    /// Abrir o recente `i`.
-    OpenRecent(Opener, usize),
-    /// Recentes lidos do disco.
-    Recents(Vec<Recent>),
     /// Reler.
     Refresh,
 }
@@ -108,11 +90,6 @@ pub struct Projects {
     shown: Option<(Side, Vec<String>)>,
     /// Linha sob o mouse.
     pub hover: Option<usize>,
-    /// Abertas recentemente (mais nova primeiro).
-    pub recent: Vec<Recent>,
-    recent_loaded: bool,
-    /// Pasta da config (onde ficam os recentes).
-    pub dir: PathBuf,
 }
 
 fn idx(s: Side) -> usize {
@@ -228,28 +205,6 @@ fn parse_head(s: &str) -> Option<String> {
     (s.len() >= 7 && s.bytes().all(|b| b.is_ascii_hexdigit())).then(|| s[..7].to_owned())
 }
 
-/// Recentes do arquivo: uma por linha, `w|a/b` ou `l|a/b`. Puro.
-pub fn parse_recent(s: &str) -> Vec<Recent> {
-    s.lines()
-        .filter_map(|l| {
-            let (side, path) = l.trim().split_once('|')?;
-            let side = match side {
-                "w" => Side::Windows,
-                "l" => Side::Wsl,
-                _ => return None,
-            };
-            let segs: Vec<String> = path.split('/').filter(|p| !p.is_empty()).map(str::to_owned).collect();
-            (segs.iter().all(|p| valid_segment(p)) && !segs.is_empty()).then_some(Recent { side, segs })
-        })
-        .take(MAX_RECENT)
-        .collect()
-}
-
-fn format_recent(v: &[Recent]) -> String {
-    v.iter().map(|r| format!("{}|{}
-", if r.side == Side::Windows { "w" } else { "l" }, r.segs.join("/"))).collect()
-}
-
 impl Projects {
     /// Segmentos do lado atual.
     pub fn segs(&self) -> &[String] {
@@ -271,17 +226,6 @@ impl Projects {
     /// Lê a pasta atual se a lista não vale para ela (`wsl_ready` = pode tocar o lado WSL).
     pub fn ensure(&mut self, cfg: &frog_devland_config::Nilo, wsl_ready: bool) -> Task<Msg> {
         self.fix_side(cfg);
-        let recent = if self.recent_loaded {
-            Task::none()
-        } else {
-            self.recent_loaded = true;
-            let f = self.dir.join(RECENT_FILE);
-            actions::bg(move || Msg::Recents(std::fs::read_to_string(f).map(|s| parse_recent(&s)).unwrap_or_default()))
-        };
-        Task::batch([recent, self.ensure_list(cfg, wsl_ready)])
-    }
-
-    fn ensure_list(&mut self, cfg: &frog_devland_config::Nilo, wsl_ready: bool) -> Task<Msg> {
         let want = (self.side, self.segs().to_vec());
         if !has(cfg, self.side) || (self.side == Side::Wsl && !wsl_ready) || (self.shown.as_ref() == Some(&want) && self.list != Listing::Idle) {
             return Task::none();
@@ -344,18 +288,9 @@ impl Projects {
                     let Some(e) = v.get(i) else { return Task::none() };
                     segs.push(e.name.clone());
                 }
-                return self.open(cfg, how, self.side, segs);
+                open_dir(cfg, how, self.side, &segs);
             }
             Msg::Open(..) => {}
-            Msg::OpenRecent(how, i) => {
-                if let Some(r) = self.recent.get(i).cloned()
-                    && has(cfg, r.side)
-                    && (r.side == Side::Windows || wsl_ready)
-                {
-                    return self.open(cfg, how, r.side, r.segs);
-                }
-            }
-            Msg::Recents(v) => self.recent = v,
             Msg::Refresh => {
                 self.shown = None;
                 return self.ensure(cfg, wsl_ready);
@@ -363,53 +298,28 @@ impl Projects {
         }
         Task::none()
     }
-
-    /// Abre `segs` do lado `side` e guarda nos recentes (gravados numa thread curta).
-    fn open(&mut self, cfg: &frog_devland_config::Nilo, how: Opener, side: Side, segs: Vec<String>) -> Task<Msg> {
-        open_dir(cfg, how, side, &segs);
-        if segs.is_empty() {
-            return Task::none();
-        }
-        let r = Recent { side, segs };
-        self.recent.retain(|x| *x != r);
-        self.recent.insert(0, r);
-        self.recent.truncate(MAX_RECENT);
-        let (f, body) = (self.dir.join(RECENT_FILE), format_recent(&self.recent));
-        actions::bg(move || {
-            if let Err(e) = std::fs::write(&f, body) {
-                eprintln!("[frog-devland] recentes: {e}");
-            }
-        })
-        .discard()
-    }
 }
 
 /// Abre a pasta (VS Code, Terminal ou Explorer).
 fn open_dir(cfg: &frog_devland_config::Nilo, how: Opener, side: Side, segs: &[String]) {
-    let dir = win_path(cfg, side, segs);
-    {
-        match how {
-            Opener::Explorer => actions::folder(dir),
-            Opener::Terminal => {
-                let profile = match side {
-                    Side::Windows => &cfg.msys_profile,
-                    Side::Wsl => &cfg.terminal_profile,
-                };
-                actions::terminal(profile, Some(dir));
-            }
-            Opener::Code => {
-                let exe = if cfg.vscode.is_empty() {
-                    frog_devland_win::system::local_app_data().map(|d| d.join(r"Programs\Microsoft VS Code\Code.exe"))
-                } else {
-                    Some(PathBuf::from(&cfg.vscode))
-                };
-                let Some(exe) = exe else { return };
-                let args = match side {
-                    Side::Windows => vec![dir.to_string_lossy().into_owned()],
-                    Side::Wsl => vec!["--folder-uri".into(), wsl_uri(&cfg.distro, &linux_path(cfg, segs))],
-                };
-                actions::exe(exe, args, "VS Code");
-            }
+    match how {
+        Opener::Explorer => actions::folder(win_path(cfg, side, segs)),
+        Opener::Terminal => match side {
+            Side::Windows => actions::terminal(&cfg.msys_profile, Some(win_path(cfg, side, segs))),
+            Side::Wsl => actions::wsl_terminal(&cfg.terminal_profile, &cfg.distro, &linux_path(cfg, segs)),
+        },
+        Opener::Code => {
+            let exe = if cfg.vscode.is_empty() {
+                frog_devland_win::system::local_app_data().map(|d| d.join(r"Programs\Microsoft VS Code\Code.exe"))
+            } else {
+                Some(PathBuf::from(&cfg.vscode))
+            };
+            let Some(exe) = exe else { return };
+            let args = match side {
+                Side::Windows => vec![win_path(cfg, side, segs).to_string_lossy().into_owned()],
+                Side::Wsl => vec!["--folder-uri".into(), wsl_uri(&cfg.distro, &linux_path(cfg, segs))],
+            };
+            actions::exe(exe, args, "VS Code");
         }
     }
 }
@@ -434,19 +344,10 @@ mod tests {
     }
 
     #[test]
-    fn git_head_and_recents() {
-        assert_eq!(parse_head("ref: refs/heads/feat/x
-").as_deref(), Some("feat/x"));
+    fn git_head() {
+        assert_eq!(parse_head("ref: refs/heads/feat/x\n").as_deref(), Some("feat/x"));
         assert_eq!(parse_head("0123456789abcdef").as_deref(), Some("0123456"));
         assert_eq!(parse_head("lixo"), None);
-        let v = parse_recent("w|froggie/ferros
-l|api
-x|nada
-w|../etc
-");
-        assert_eq!(v.len(), 2);
-        assert_eq!(v[0], Recent { side: Side::Windows, segs: vec!["froggie".into(), "ferros".into()] });
-        assert_eq!(parse_recent(&format_recent(&v)), v);
     }
 
     #[test]

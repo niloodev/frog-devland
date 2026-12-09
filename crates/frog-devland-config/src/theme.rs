@@ -30,6 +30,27 @@ pub enum Backdrop {
     None,
 }
 
+/// Renderizador (lido só ao iniciar).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Renderer {
+    /// tiny-skia na CPU (padrão): ~25 MB, sem Mica/Acrylic (janela sólida).
+    #[default]
+    Cpu,
+    /// wgpu na GPU (DX12): Mica/Acrylic, mas o driver custa ~150 MB a mais (ADR 0001).
+    Gpu,
+}
+
+impl Renderer {
+    /// Valor de `ICED_BACKEND` para o iced.
+    pub fn iced_backend(self) -> &'static str {
+        match self {
+            Self::Cpu => "tiny-skia",
+            Self::Gpu => "wgpu",
+        }
+    }
+}
+
 /// Cor de destaque: a do sistema (`"system"`, padrão) ou fixa (`"#RRGGBB"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Accent {
@@ -70,8 +91,10 @@ impl Default for Space {
 pub struct Theme {
     /// Claro/escuro.
     pub mode: Mode,
-    /// Material de fundo.
+    /// Material de fundo (só com `renderer = "gpu"`).
     pub backdrop: Backdrop,
+    /// Renderizador.
+    pub renderer: Renderer,
     /// Cor de destaque.
     pub accent: Accent,
     /// Camada do tema sobre o material (0 = só o material, 1 = sólido). Escurece/clareia o acrílico.
@@ -82,7 +105,7 @@ pub struct Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        Self { mode: Mode::default(), backdrop: Backdrop::default(), accent: Accent::default(), tint: 0.6, space: Space::default() }
+        Self { mode: Mode::default(), backdrop: Backdrop::default(), renderer: Renderer::default(), accent: Accent::default(), tint: 0.6, space: Space::default() }
     }
 }
 
