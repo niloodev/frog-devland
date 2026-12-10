@@ -100,7 +100,7 @@ impl Nilo {
                 let pending = p.svc_pending(&s.name);
                 let (dot, state) = match s.state {
                     _ if pending => (l.caution(), "Aguarde…"),
-                    State::Running => (l.success(), "Em execução"),
+                    State::Running => (l.accent, "Em execução"),
                     State::Stopped => (l.text_tertiary(), "Parado"),
                     State::Starting => (l.caution(), "Iniciando…"),
                     State::Stopping => (l.caution(), "Parando…"),

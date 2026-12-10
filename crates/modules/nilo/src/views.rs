@@ -118,7 +118,7 @@ impl Nilo {
             _ if stopping => l.caution(),
             "running" if c.status.contains("(unhealthy)") => l.critical(),
             "running" if c.status.contains("health: starting") => l.caution(),
-            "running" => l.success(),
+            "running" => l.accent,
             "paused" | "restarting" => l.caution(),
             _ => l.text_tertiary(),
         };
@@ -181,7 +181,7 @@ impl Nilo {
         let env = a.env.as_ref();
         // Estado no mesmo formato do WSL (bolinha + estado depois do título).
         let studio_state = match (env.map(|e| e.studio_exe.is_some()), a.studio) {
-            (_, true) => kit::status(l, l.success(), "Aberto"),
+            (_, true) => kit::status(l, l.accent, "Aberto"),
             (Some(false), _) => kit::status(l, l.caution(), "Não encontrado"),
             _ => kit::status(l, l.text_tertiary(), "Fechado"),
         };
@@ -238,7 +238,7 @@ impl Nilo {
             _ => Space::new().width(kit::ICON_BUTTON).into(),
         };
         // Bolinha de estado (como nos containers): o ícone de celular fica só no trilho.
-        let color = if busy.is_some() { l.caution() } else if on { l.success() } else { l.text_tertiary() };
+        let color = if busy.is_some() { l.caution() } else if on { l.accent } else { l.text_tertiary() };
         let icon = lead(ui::dot(color, ui::DOT));
         kit::line(Row::new().push(icon).push(two_lines(l, display, line2)).push(act).spacing(ui::PAD).align_y(Alignment::Center), ui::ROW_H_2)
     }

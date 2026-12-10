@@ -126,33 +126,6 @@ pub fn segmented<'a, M: Clone + 'a>(l: &Look, items: &[&'a str], selected: usize
     segmented_with(l, items.len(), selected, |i, sel| plain(items[i], CAPTION, if sel { FONT_STRONG } else { FONT }).into(), |_| None, on)
 }
 
-/// Marca do canto dentro da "telinha" do [`corner_picker`] (DIPs).
-const CORNER_MARK: (f32, f32) = (6.0, 4.0);
-
-/// Seletor de canto da tela: segmentado com uma "telinha" (`ICON`×`ICON_SM`) por item e a marca no canto
-/// `(x, y)` (-1/1); a dica de cada item é o rótulo.
-pub fn corner_picker<'a, M: Clone + 'a>(l: &Look, corners: &[((i8, i8), &'a str)], selected: usize, on: impl Fn(usize) -> M) -> Element<'a, M> {
-    let (sec, txt, accent) = (l.text_secondary(), l.text(), l.accent);
-    let (w, h) = (crate::ICON, crate::ICON_SM);
-    segmented_with(
-        l,
-        corners.len(),
-        selected,
-        |i, sel| {
-            let ((x, y), _) = corners[i];
-            let (frame, dot) = if sel { (txt, accent) } else { (sec, sec) };
-            let mark = container(Space::new().width(CORNER_MARK.0).height(CORNER_MARK.1))
-                .style(move |_| container::Style { background: Some(Background::Color(dot)), border: Border { radius: 1.0.into(), ..Border::default() }, ..Default::default() });
-            let mut screen = container(mark).width(w).height(h).padding(SPACE_XXS);
-            screen = if x < 0 { screen.align_left(w) } else { screen.align_right(w) };
-            screen = if y < 0 { screen.align_top(h) } else { screen.align_bottom(h) };
-            screen.style(move |_| container::Style { border: Border { radius: (RADIUS_CONTROL / 2.0).into(), width: 1.0, color: frame }, ..Default::default() }).into()
-        },
-        |i| Some(corners[i].1),
-        on,
-    )
-}
-
 /// Segmentado genérico: `face(i, selecionado)` desenha cada item; `tip(i)` = dica opcional.
 fn segmented_with<'a, M: Clone + 'a>(
     l: &Look,
@@ -317,6 +290,32 @@ pub fn bar<'a, M: 'a>(l: &Look, frac: f32, c: Color) -> Element<'a, M> {
     container(r).width(Length::Fill).height(H).style(pill(track)).into()
 }
 
+/// Estilo "link" (ação secundária dentro de um painel, ex.: "+ Nova tarefa"): sem caixa; o texto (e o
+/// ícone de [`icons::glyph`]) vai de secundário a primário no hover e a terciário pressionado.
+pub fn link_style(l: &Look) -> impl Fn(&iced::Theme, Status) -> ButtonStyle + use<> {
+    // Repouso secundário (ação; o terciário não passa no contraste do claro).
+    let (rest, hover, press, off) = (l.text_secondary(), l.text(), l.text_tertiary(), l.text_tertiary());
+    move |_, st| ButtonStyle {
+        background: None,
+        text_color: match st {
+            Status::Hovered => hover,
+            Status::Pressed => press,
+            Status::Disabled => off,
+            Status::Active => rest,
+        },
+        ..ButtonStyle::default()
+    }
+}
+
+/// Botão "link": ícone + rótulo com [`link_style`], altura `h`.
+pub fn link<'a, M: Clone + 'a>(l: &Look, i: Icon, label: &'a str, h: f32, m: M) -> button::Button<'a, M> {
+    button(Row::new().push(icons::glyph(i, crate::ICON_SM)).push(plain(label, crate::BODY, FONT)).spacing(crate::GAP).align_y(Alignment::Center))
+        .height(h)
+        .padding(0)
+        .on_press(m)
+        .style(link_style(l))
+}
+
 /// Estilo de linha de lista: transparente; hover/pressionado com o preenchimento sutil (Fluent SubtleFill).
 pub fn row_style(l: &Look) -> impl Fn(&iced::Theme, Status) -> ButtonStyle + use<> {
     let [fill, press] = l.subtle_fill();
@@ -346,7 +345,7 @@ pub fn icon_button<'a, M: Clone + 'a>(l: &Look, i: Icon, color: Color, m: Option
 }
 
 fn tip_body<'a, M: 'a>(l: &Look, label: &'a str) -> Element<'a, M> {
-    let (bg, stroke, fg) = (if l.dark { crate::hex(0x2C2C2C, 1.0) } else { crate::hex(0xF9F9F9, 1.0) }, l.stroke(), l.text());
+    let (bg, stroke, fg) = (l.flyout(), l.stroke(), l.text());
     container(plain(label, CAPTION, FONT).color(fg))
         .padding([4, 8])
         .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: RADIUS_CONTROL.into(), width: 1.0, color: stroke }, ..Default::default() })
@@ -383,25 +382,32 @@ pub fn chip<'a, M: Clone + 'a>(l: &Look, label: impl text::IntoFragment<'a>, acc
 /// Rolagem vertical que preenche a altura, com barra fina (4 px, só o polegar) afastada 4 px; a barra só
 /// aparece quando o conteúdo não cabe.
 pub fn scroll<'a, M: 'a>(l: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    let thumb = l.text_tertiary();
     // Barra flutuante (sem `spacing`): não ocupa largura, então o conteúdo não pula para o lado quando ela
     // aparece por um instante (a ilha ainda ajustando a altura a um conteúdo que cresceu).
     let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
     scrollable(content)
         .direction(scrollable::Direction::Vertical(bar))
         .height(Length::Fill)
-        .style(move |t, st| {
-            let mut s = scrollable::default(t, st);
-            let a = match st {
-                scrollable::Status::Hovered { is_vertical_scrollbar_hovered: true, .. } | scrollable::Status::Dragged { .. } => 0.8,
-                scrollable::Status::Hovered { .. } => 0.5,
-                scrollable::Status::Active { .. } => 0.3,
-            };
-            let scroller = scrollable::Scroller { background: Background::Color(Color { a: thumb.a * a, ..thumb }), border: Border { radius: 2.0.into(), ..Border::default() } };
-            s.vertical_rail = scrollable::Rail { background: None, border: Border::default(), scroller };
-            s
-        })
+        .style(scroll_style(l))
         .into()
+}
+
+/// Estilo da rolagem fina (polegar de 4 no tom terciário: 30% parado, 50% com o mouse em cima, 80% na
+/// barra/arrastando; sem trilho), vertical e horizontal. Para `scrollable`s montados à mão.
+pub fn scroll_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollable::Style + use<> {
+    let thumb = l.text_tertiary();
+    move |t, st| {
+        let mut s = scrollable::default(t, st);
+        let a = match st {
+            scrollable::Status::Hovered { is_vertical_scrollbar_hovered: true, .. } | scrollable::Status::Hovered { is_horizontal_scrollbar_hovered: true, .. } | scrollable::Status::Dragged { .. } => 0.8,
+            scrollable::Status::Hovered { .. } => 0.5,
+            scrollable::Status::Active { .. } => 0.3,
+        };
+        let scroller = scrollable::Scroller { background: Background::Color(Color { a: thumb.a * a, ..thumb }), border: Border { radius: 2.0.into(), ..Border::default() } };
+        s.vertical_rail = scrollable::Rail { background: None, border: Border::default(), scroller };
+        s.horizontal_rail = s.vertical_rail;
+        s
+    }
 }
 
 /// Esqueleto de carregamento: bloco arredondado no tom do trilho com um brilho correndo (`phase` 0..1).

@@ -23,6 +23,9 @@
   - **Projects**: Windows and WSL project folders with git branch and recents.
   - **Cleanup**: C: drive space, known caches, Docker images, Android emulator wipe, and a one-click **Claude Code** session with a bundled `limpeza-pc` skill for the parts that need judgment.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
+- A **Task Land island**: kanban boards in the Fluent look of the Dev island, with the task opening in a side panel (multiple boards, drag-and-drop columns and cards, Markdown descriptions with pasted images, labels, priority, due dates, checklists).
+- A **12 × 8 grid** for the islands: each one takes a rectangle of cells and they never overlap. Resize by dragging an edge (it snaps), or press **Win+Shift+G** for layout mode.
+- A local **MCP server** (`http://127.0.0.1:7457/mcp`, loopback only) exposing everything the app knows (system, WSL, Docker, Android, projects, processes, services, windows, ports, layout) plus full Task Land editing; one click in Options registers it with Claude Code.
 - Native and light: no Electron / WebView, idle RAM budget of **≤ 200 MB**, no polling loops (one documented 1 s tick), nothing runs on the UI thread.
 - Follows **Windows 11**: light / dark theme and the system accent color, Segoe Fluent icons. Lightweight CPU renderer by default (~25 MB); optional GPU renderer for Mica / Acrylic.
 - Destructive actions are always **hold-to-confirm** (0.9 s). The app never starts WSL on its own.
@@ -34,7 +37,7 @@
 - Optional: WSL 2, Docker inside the distro, Android SDK, Windows Terminal, [Claude Code](https://claude.com/claude-code).
 - Run (`cargo run -p frog-devland`) to launch in development.
 - On first run, the config is created at `%APPDATA%\frog-devland\config.toml` (from [`config/config.example.toml`](./config/config.example.toml)); edit it there or through the Options tab.
-- Shortcut: **Win+Shift+D** brings the islands to the front.
+- Shortcuts: **Win+Shift+D** brings the islands to the front; **Win+Shift+G** opens layout mode.
 
 ## Install
 

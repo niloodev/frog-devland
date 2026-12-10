@@ -4,48 +4,55 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 
 | Meta | Alvo | Medido |
 |---|---|---|
-| RAM (private) | ≤ 200 MB (ADR 0001) | 25,5 MB na CPU (tiny-skia, padrão) / 183 MB na GPU (wgpu), Dev v4, 2026-12-08 (ADR 0001) |
+| RAM (private) | ≤ 200 MB (ADR 0001) | 25,5 MB na CPU (tiny-skia, padrão) / 183 MB na GPU (wgpu), Dev v4, 2026-12-08 (ADR 0001); **40,6 MB** na CPU com Dev + Task Land (janela ~1900×1360 px) + MCP, 2026-12-10 |
 | CPU idle | ~0% fora do tick de 1 s da Dev (portas e processos só com a aba à vista) | 0,05% (v2) |
 
 ## Crates
 | Crate | Papel |
 |---|---|
-| `app/frog-devland` | bin: daemon iced (uma janela por ilha × monitor), estilo/posição (`surfaces.rs`), hot-reload, log, instância única, `--config <dir>`; feature `debug-shot` (`src/debug.rs`) |
-| `frog-devland-win` | **todo** o `unsafe`/FFI: estilo/camada (`style`), DWM (`dwm`), monitores (`monitors`), tema e monitores por evento (`display`), Win+D (`winevents`), amostras do sistema (`sysinfo`), processos (`procs`), serviços (`services`), janelas da barra (`apps`) e bandeja (`tray`), ícones (`appicon`), menu nativo (`menu`), abrir programas (`launch`), registro (`registry`), ferramentas (`tools`: seletor de pasta, PATH, versão do .exe, portas TCP, kill, exe elevado, espaço em disco), toasts (`notify`), `instance`, `system` |
-| `frog-devland-config` | `config.toml` (`[[island]]`, `[nilo]`) e `theme.toml` (`mode`, `backdrop`, `renderer`, `accent`, `tint`), validação, watcher, edição pela UI (`edit`: `toml_edit`, valida antes, uma gravação por vez) |
-| `frog-devland-ui` | `Look` (tema + cores do sistema → tokens Fluent), texto, cartão, botões, `meter`, `sparkline`, `kit` (trilho, seletor de sub-abas, pesquisa, painéis, linhas, esqueleto, avisos, chips), ícones (Segoe Fluent do sistema) |
+| `app/frog-devland` | bin: daemon iced (uma janela por ilha × monitor), estilo/posição nas células (`surfaces.rs`), modo layout (`layout.rs`), ferramentas `devland_*` e ponte MCP ↔ UI (`mcp.rs`), hot-reload, log, instância única, `--config <dir>`; feature `debug-shot` (`src/debug.rs`) |
+| `frog-devland-win` | **todo** o `unsafe`/FFI: estilo/camada/bordas (`style`), DWM (`dwm`), imagem da área de transferência (`clipboard`), monitores (`monitors`), tema e monitores por evento (`display`), Win+D (`winevents`), amostras do sistema (`sysinfo`), processos (`procs`), serviços (`services`), janelas da barra (`apps`) e bandeja (`tray`), ícones (`appicon`), menu nativo (`menu`), abrir programas (`launch`), registro (`registry`), ferramentas (`tools`: seletor de pasta, PATH, versão do .exe, portas TCP, kill, exe elevado, espaço em disco), toasts (`notify`), `instance`, `system` |
+| `frog-devland-config` | `config.toml` (`[[island]]` com `area` na grade 12×8, `[nilo]`, `[mcp]`) e `theme.toml` (`mode`, `backdrop`, `renderer`, `accent`, `tint`), validação, watcher, edição pela UI (`edit`: `toml_edit`, valida antes, uma gravação por vez) |
+| `frog-devland-ui` | `Look` (tema + cores do sistema → tokens Fluent), texto, cartão, botões, `meter`, `sparkline`, `grid` (editor `GridEdit` da grade), tokens `raised`/`flyout`/`tone*`, `kit` (trilho, seletor de sub-abas, pesquisa, painéis, linhas, esqueleto, avisos, chips), ícones (Segoe Fluent do sistema) |
 | `crates/modules/nilo` | ilha Dev (ver `nilo/SUMMARY.md`) |
+| `crates/modules/tasks` | ilha Task Land: quadros kanban no visual Fluent da Dev, tarefa em painel lateral (ver `tasks/SUMMARY.md`) |
+| `frog-devland-mcp` | servidor MCP local (Streamable HTTP em `127.0.0.1`, JSON-RPC; ver `frog-devland-mcp/SUMMARY.md`) |
 
 ## Threads
 | Thread | Espera em | Quando existe |
 |---|---|---|
 | UI (iced) | eventos | sempre |
 | `devland-exec` | futures (1 thread) | sempre |
-| `devland-display` | `GetMessageW` (janela oculta: `WM_DISPLAYCHANGE`, `WM_SETTINGCHANGE`, tela apagada `GUID_CONSOLE_DISPLAY_STATE`, sessão bloqueada `WTS`) | com alguma ilha |
+| `devland-display` | `GetMessageW` (janela oculta: `WM_HOTKEY` Win+Shift+D e G, `WM_DISPLAYCHANGE`, `WM_SETTINGCHANGE`, tela apagada `GUID_CONSOLE_DISPLAY_STATE`, sessão bloqueada `WTS`) | com alguma ilha |
 | `devland-winevents` | `GetMessageW` (hooks de janela; rajadas agrupadas em 150 ms; `Event::Windows` e o hook de títulos só com Processos › Apps à vista) | com alguma ilha |
-| `devland-menu` | laço modal do menu | curta (botão direito em Processos › Apps) |
+| `devland-menu` | laço modal do menu | curta (botão direito em Processos › Apps, menus da Task Land) |
 | `devland-nilo` | `sleep(1 s)` (exceção documentada, ADR 0002; portas a cada 5 com Geral à vista, processos e serviços a cada 2 com a sub-aba à vista); pausada: `Condvar` | com ilha Dev aberta (pausada se coberta/tela apagada/bloqueada) |
 | `devland-watch` (+ thread do notify) | `ReadDirectoryChangesW`; debounce 150 ms, parse ali | sempre |
 | `devland-log` | canal | ao 1º log |
 | `devland-anim` | `sleep` 16/33 ms | só enquanto algo anima com a ilha visível |
 | `devland-docker` (+ `-ev`) | leitura bloqueante do `docker events` | ilha visível e WSL + distro rodando |
-| `devland-io` | — | curta (janelas, bandeja, ícones e descrições, `kill_all`, disco, adb, pastas, versões, Opções, gravar config, iniciar/parar serviço (UAC do `sc.exe` se negado), `fstrim` do disco esparso, diskpart elevado — espera o UAC; Limpeza: tamanhos, `docker system df`/prune, limpar caches, wipe, preparar a pasta do Claude) |
-| `devland-width` | `sleep` (uma por arrasto) | ao puxar a borda: grava só a última largura |
-| `devland-launch` | — | curta (terminais, `wsl --shutdown`, `docker stop/start/restart/logs`, `compose -p`, emulador, `adb emu kill`, VS Code, Claude Code (WT), Explorer, navegador, toasts, encerrar processo) |
+| `devland-io` | — | curta (Task Land: ler/gravar `tasks.json`, imagens e colar; registrar o MCP (`claude mcp add`); janelas, bandeja, ícones e descrições, `kill_all`, disco, adb, pastas, versões, Opções, gravar config, iniciar/parar serviço (UAC do `sc.exe` se negado), `fstrim` do disco esparso, diskpart elevado — espera o UAC; Limpeza: tamanhos, `docker system df`/prune, limpar caches, wipe, preparar a pasta do Claude) |
+| `devland-mcp` | `accept` bloqueante (`tiny_http`) | com `[mcp] enabled` (padrão); pedidos à UI por canal (teto 10 s) |
+| `devland-wait` | `sleep` (uma por rajada) | Task Land: grava `tasks.json` 400 ms depois da última mudança |
+| `devland-launch` | — | curta (link `http(s)` da descrição de tarefa, terminais, `wsl --shutdown`, `docker stop/start/restart/logs`, `compose -p`, emulador, `adb emu kill`, VS Code, Claude Code (WT), Explorer, navegador, toasts, encerrar processo) |
 
 ## Fluxos
-- **Ilha**: `reconcile` → `window::open` (oculta) → `style_task`: estilo (`TOOLWINDOW`, `NOACTIVATE`), camada (fundo da ordem Z, pinada pela subclass), posição na área de trabalho do monitor (`monitors::place`), DWM (Mica/Acrylic só na GPU, cantos `Round`, escuro) → mostra.
-- **Altura (Dev)**: `sensor` → `nilo::Msg::Measured` → `Nilo::wanted_height` → `fit_dev` → `surfaces::fit_height` (+2×`WIN_PAD`, mín. 120, teto `size[1]`) → `resize_task` (âncora mantida; no topo, cresce para baixo). Medida chegando durante o estilo: reaplicada no `Styled`.
+- **Ilha**: `reconcile` → `window::open` (oculta) → `style_task`: estilo (`TOOLWINDOW`, `NOACTIVATE`), camada (fundo da ordem Z, pinada pela subclass), células da grade no monitor (`monitors::place_cells`), bordas que redimensionam (`set_resize_edges`), DWM (Mica/Acrylic só na GPU, cantos `Round`, escuro) → mostra.
+- **Altura (Dev)**: `sensor` → `nilo::Msg::Measured` → `Nilo::wanted_height` → `fit_dev` → `surfaces::fit_height` (+2×`WIN_PAD`, mín. 120) → `resize_task` → `monitors::place_cells` (teto = altura das células; topo fixo). Medida chegando durante o estilo: reaplicada no `Styled`.
 - **Monitores**: `display::Event::Displays` → `reconcile` (abre/fecha cópias de `monitor = "all"`) + reposiciona tudo. Chave de instância = `(id, device)`; o principal é `None`.
-- **Tema do Windows**: `display::Event::Theme` (WinRT `UISettings`: cores e "Efeitos de transparência"; enviado ao iniciar e quando muda) → `Look`; `backdrop = "system"` copia a barra (Acrylic com transparência, sólido sem); claro/escuro ou material reaplicam o DWM, destaque só redesenha. Renderizador (`theme.renderer`, padrão CPU/tiny-skia; ADR 0001) vira `ICED_BACKEND` no início do `main` (o herdado é ignorado; `DEVLAND_RENDERER=cpu|gpu` força, para medir); na CPU o material é sempre sólido.
+- **Tema do Windows**: `display::Event::Theme` (WinRT `UISettings`: cores e "Efeitos de transparência"; enviado ao iniciar e quando muda) → `Look`; `backdrop = "system"` copia a barra (Acrylic com transparência, sólido sem); claro/escuro ou material reaplicam o DWM, destaque só redesenha. Renderizador (`theme.renderer`, padrão CPU/tiny-skia; ADR 0001) vira `ICED_BACKEND` no início do `main` (o herdado é ignorado; `DEVLAND_RENDERER=cpu|gpu` força, para medir); na CPU o material é sempre sólido. GPU: `style::set_erase_black(true)` no boot; na CPU o fundo não é apagado (resize sem piscar).
 - **Pausa**: `winevents::Event::Covered` (todas as ilhas inteiramente cobertas por janelas acima delas na ordem Z) ou `display::Event::Screen(false)` (tela apagada/sessão bloqueada) → `nilo::set_paused(true)` + `Nilo::set_visible(false)` (coleta dorme numa `Condvar`, animação e vigia do Docker param; detalhes em `nilo/SUMMARY.md` e `frog-devland-win/SUMMARY.md`). Troca logada.
 - **Win+D**: `winevents::Event::Desktop` — desktop em primeiro plano → `Layer::Raised` (acima do desktop, sem topmost); sai → `Layer::Desktop`.
 - **Atalho**: `display::Event::Hotkey` (Win+Shift+D) → `Layer::Front` (topmost) + `winevents::set_front(true)`; `winevents::Event::Foreground` (> 400 ms depois) ou o atalho de novo → camada anterior + `set_front(false)` (o vigia reavalia a cobertura: jogo por cima volta a pausar). Ocupado: `HotkeyTaken` → log.
-- **Largura**: borda de dentro, 6 px (`HTLEFT`; `HTRIGHT` se ancorada à esquerda; mín. 400 ou `size[0]`, máx. 1600) → `Resized` → vale para as cópias → 600 ms depois do último evento, `edit::apply` grava `size[0]`.
+- **Grade**: área de trabalho de cada monitor em 12×8 células (`space.edge` na borda e entre ilhas); `[[island]] area`; ilhas que podem dividir monitor nunca se sobrepõem. Config antiga migrada uma vez no boot (`frog-devland-config/SUMMARY.md`).
+- **Bordas**: as bordas que não encostam na borda da grade redimensionam (6 px, cantos também). `style::on_size_event` → `Msg::Size`: `Start` (`WM_ENTERSIZEMOVE`) abre a guia (janela por cima de tudo com cor-chave transparente e clique atravessando; só na CPU) e pausa o ajuste de altura da Dev; `Sizing` (`WM_SIZING`, por evento) desenha a prévia; `End` (`WM_EXITSIZEMOVE`) fecha a guia → células mais próximas (`monitors::snap_window`; a Dev mantém as linhas) → `grid::push` empurra as vizinhas → `edit::apply(Areas)`.
+- **Modo layout** (Win+Shift+G): uma janela por monitor sobre a área de trabalho (`WS_EX_LAYERED`, alfa ~92%, topmost, com teclado) com `frog_devland_ui::grid::GridEdit`; arrastar move, bordas/cantos redimensionam empurrando as vizinhas (`grid::push`), encaixe e conflito ao vivo; Enter/Salvar grava tudo (`Change::Areas`), Esc cancela.
 - **Opções**: `edit::apply` (fora da UI) → watcher → `reconcile`, como edição à mão.
 - **Hot-reload**: watcher → parse/validação fora da UI → `reconcile`; inválida mantém a anterior e loga.
 - **Dev**: amostra 1 s → `Msg::Sample`; Docker por eventos; Android, Projetos e Limpeza sob demanda; ações destrutivas = segurar 0,9 s (apagar arquivos: só a aba Limpeza; regras em `nilo/SUMMARY.md`). Detalhes em `crates/modules/nilo/SUMMARY.md`.
-- **Teclado (pesquisa)**: clique na caixa → `nilo::keyboard_wanted` → app `style::set_keyboard(true)` (tira `NOACTIVATE`, ativa a ilha sob o cursor, senão a 1ª) e assina `Unfocused`; Esc, Enter, clicar fora, trocar de aba ou ilha coberta → `set_keyboard(false)`. Fora disso a ilha nunca pega o foco.
+- **Teclado**: campo de texto aberto (Dev: pesquisa; Task Land: qualquer campo) → `keyboard_wanted()` do módulo → app `style::set_keyboard(true)` só nas janelas daquele módulo (tira `NOACTIVATE`, ativa a ilha sob o cursor, senão a 1ª) e assina `Unfocused`; Esc, Enter, clicar fora ou ilha coberta → `set_keyboard(false)`. Fora disso a ilha nunca pega o foco.
+- **Task Land**: store em memória na UI (dona); toda mudança é `tasks::store::Op` (UI e MCP); `tasks.json` gravado em `devland-io` (tmp + rename) 400 ms após a última mudança; imagens (Ctrl+V na descrição → `clipboard::image` → PNG) em `tasks\img`, decodificadas só as da tarefa aberta (painel); cartões sem capa. Detalhes em `crates/modules/tasks/SUMMARY.md`.
+- **MCP**: `Subscription::run_with(port, mcp::events)` sobe o servidor (`devland-mcp`); `devland_*` leem o sistema na própria thread (processos, serviços, janelas, portas, disco) ou pedem à UI o que ela já tem (`Nilo::mcp_snapshot`, `devland_get_layout`); `tasks_*` vão à UI (`Msg::Mcp`), que aplica a `Op`, grava e redesenha. Porta/ligado mudaram → a assinatura troca e o servidor antigo cai. ADR 0003.
 
 ## Invariantes
 - Sem polling, exceto o tick da Dev (ADR 0002). Nada de I/O na thread de UI (config, log, ações: threads/watcher).
@@ -56,4 +63,6 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 - Config só é gravada por `edit::apply`. Fora dela, o app só grava em `%APPDATA%\frog-devland` / `%LOCALAPPDATA%\frog-devland` (log, estado, `cleanup.log`, pasta do Claude); `limpeza\NOTAS.md` é do usuário e nunca é sobrescrito. Tudo o que o app usa vem do repo (a skill da limpeza vai embutida). Registro: só HKCU (Run, AppUserModelId). UAC só para compactar o disco não esparso do WSL, com ele parado (esparso: `fstrim` sem admin), e para iniciar/parar serviço negado ao usuário (`sc.exe`).
 - PATH só serve para achar o `.exe` e ler a versão do recurso; nada é executado por ele.
 - `nvml.dll` só de System32.
+- MCP só em loopback, sem token; nenhuma ferramenta muda o sistema (encerrar, parar, limpar ficam só na UI com "segurar"). ADR 0003.
+- Task Land só grava em `%APPDATA%\frog-devland\tasks` (`tasks.json`, `img\`); imagem só com nome `[0-9a-f]{1,32}.png`, sem seguir link.
 - Captura do renderer (`debug-shot`) não existe no build normal.

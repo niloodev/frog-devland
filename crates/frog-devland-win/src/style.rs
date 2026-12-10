@@ -49,6 +49,13 @@ pub fn make_surface(h: SurfaceHwnd) -> windows::core::Result<()> {
 
 const SUBCLASS_ID: usize = 0xFE_0001;
 
+static ERASE_BLACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Liga o `WM_ERASEBKGND` preto (GPU: transparente sob o frame estendido); desligado (CPU) não apaga, evita piscar.
+pub fn set_erase_black(on: bool) {
+    ERASE_BLACK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 unsafe extern "system" fn always_active(
     h: windows::Win32::Foundation::HWND,
     msg: u32,
@@ -66,7 +73,7 @@ unsafe extern "system" fn always_active(
         WM_NCPAINT, WM_WINDOWPOSCHANGING,
     };
     // SAFETY: repasse ao próximo proc da cadeia com argumentos recebidos do sistema; o HDC de
-    // WM_ERASEBKGND e o WINDOWPOS de WM_WINDOWPOSCHANGING são válidos durante a mensagem. As propriedades
+    // WM_ERASEBKGND, o WINDOWPOS de WM_WINDOWPOSCHANGING e o RECT de WM_SIZING são válidos durante a mensagem. As propriedades
     // da janela (`GetPropW`/`RemovePropW`) só guardam inteiro/marcador, nunca desreferenciados; saem em
     // WM_NCDESTROY.
     unsafe {
@@ -87,49 +94,68 @@ unsafe extern "system" fn always_active(
             WM_NCACTIVATE => DefSubclassProc(h, msg, WPARAM(1), LPARAM(-1)),
             // Sem área não-cliente visível: nada a pintar.
             WM_NCPAINT => LRESULT(0),
-            // Preto = transparente com o frame estendido; limpa restos de GDI sob o wgpu.
+            // GPU: preto = transparente com o frame estendido; limpa restos de GDI sob o wgpu. CPU: não
+            // apaga (o quadro inteiro vem do tiny-skia; o preto piscava a cada passo do redimensionar).
+            WM_ERASEBKGND if !ERASE_BLACK.load(std::sync::atomic::Ordering::Relaxed) => LRESULT(1),
             WM_ERASEBKGND => {
                 let mut r = RECT::default();
                 let _ = GetClientRect(h, &mut r);
                 FillRect(HDC(wp.0 as *mut _), &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
                 LRESULT(1)
             }
-            // A borda do lado de dentro da tela (6 px) redimensiona na horizontal: a esquerda (ilha à direita,
-            // padrão) ou a direita (ilha à esquerda, `set_resize_right`).
+            // Bordas liberadas por `set_resize_edges` (6 px; cantos onde duas se encontram) redimensionam.
             windows::Win32::UI::WindowsAndMessaging::WM_NCHITTEST => {
-                use windows::Win32::UI::WindowsAndMessaging::{GetPropW, GetWindowRect, HTLEFT, HTRIGHT};
-                let x = i32::from(lp.0 as u16 as i16);
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetPropW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+                };
+                let (x, y) = (i32::from(lp.0 as u16 as i16), i32::from((lp.0 >> 16) as u16 as i16));
                 let mut r = RECT::default();
-                let near = GetWindowRect(h, &mut r).is_ok().then(|| (x >= r.left && x < r.left + RESIZE_EDGE, x < r.right && x >= r.right - RESIZE_EDGE));
+                if GetWindowRect(h, &mut r).is_err() {
+                    return DefSubclassProc(h, msg, wp, lp);
+                }
+                let near = (x < r.left + RESIZE_EDGE, x >= r.right - RESIZE_EDGE, y < r.top + RESIZE_EDGE, y >= r.bottom - RESIZE_EDGE);
                 // A propriedade só é lida perto de uma borda (o hit-test chega a cada movimento do mouse).
-                match near {
-                    Some((left, right_edge)) if left || right_edge => match (!GetPropW(h, RESIZE_RIGHT_PROP).0.is_null(), left, right_edge) {
-                        (false, true, _) => LRESULT(HTLEFT as isize),
-                        (true, _, true) => LRESULT(HTRIGHT as isize),
-                        _ => DefSubclassProc(h, msg, wp, lp),
-                    },
-                    _ => DefSubclassProc(h, msg, wp, lp),
+                if !(near.0 || near.1 || near.2 || near.3) {
+                    return DefSubclassProc(h, msg, wp, lp);
                 }
+                let mask = GetPropW(h, RESIZE_EDGES_PROP).0 as usize;
+                let on = (near.0 && mask & EDGE_LEFT != 0, near.1 && mask & EDGE_RIGHT != 0, near.2 && mask & EDGE_TOP != 0, near.3 && mask & EDGE_BOTTOM != 0);
+                let hit = match on {
+                    (true, _, true, _) => HTTOPLEFT,
+                    (_, true, true, _) => HTTOPRIGHT,
+                    (true, _, _, true) => HTBOTTOMLEFT,
+                    (_, true, _, true) => HTBOTTOMRIGHT,
+                    (true, ..) => HTLEFT,
+                    (_, true, ..) => HTRIGHT,
+                    (_, _, true, _) => HTTOP,
+                    (.., true) => HTBOTTOM,
+                    _ => return DefSubclassProc(h, msg, wp, lp),
+                };
+                LRESULT(hit as isize)
             }
-            // Largura mínima (px) guardada na propriedade da janela por `set_min_width`.
-            windows::Win32::UI::WindowsAndMessaging::WM_GETMINMAXINFO => {
-                use windows::Win32::UI::WindowsAndMessaging::{GetPropW, MINMAXINFO};
-                let r = DefSubclassProc(h, msg, wp, lp);
-                let min = GetPropW(h, MIN_WIDTH_PROP).0 as isize as i32;
-                if let Some(mm) = (lp.0 as *mut MINMAXINFO).as_mut()
-                    && min > 0
-                {
-                    mm.ptMinTrackSize.x = mm.ptMinTrackSize.x.max(min);
-                    // Teto: 1600 DIPs (o mesmo que a config aceita).
-                    let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(h).max(96) as i32;
-                    mm.ptMaxTrackSize.x = mm.ptMaxTrackSize.x.min(1600 * dpi / 96).max(min);
+            // Arrasto de borda: começo (o app mostra a guia), andamento (prévia) e fim (encaixa na grade).
+            windows::Win32::UI::WindowsAndMessaging::WM_ENTERSIZEMOVE => {
+                if let Some(f) = SIZE_SINK.get() {
+                    f(SizeEvent::Start(h.0 as isize));
                 }
-                r
+                DefSubclassProc(h, msg, wp, lp)
+            }
+            // lParam de WM_SIZING aponta para o RECT (tela) proposto, válido durante a mensagem; só lido.
+            windows::Win32::UI::WindowsAndMessaging::WM_SIZING => {
+                if let (Some(f), Some(r)) = (SIZE_SINK.get(), (lp.0 as *const RECT).as_ref()) {
+                    f(SizeEvent::Sizing(h.0 as isize, (r.left, r.top, r.right, r.bottom)));
+                }
+                DefSubclassProc(h, msg, wp, lp)
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_EXITSIZEMOVE => {
+                if let Some(f) = SIZE_SINK.get() {
+                    f(SizeEvent::End(h.0 as isize));
+                }
+                DefSubclassProc(h, msg, wp, lp)
             }
             WM_NCDESTROY => {
                 use windows::Win32::UI::WindowsAndMessaging::RemovePropW;
-                let _ = RemovePropW(h, MIN_WIDTH_PROP);
-                let _ = RemovePropW(h, RESIZE_RIGHT_PROP);
+                let _ = RemovePropW(h, RESIZE_EDGES_PROP);
                 let _ = RemoveWindowSubclass(h, Some(always_active), SUBCLASS_ID);
                 DefSubclassProc(h, msg, wp, lp)
             }
@@ -142,35 +168,71 @@ unsafe extern "system" fn always_active(
 const PIN_BOTTOM: usize = 1;
 /// Faixa da borda que redimensiona (px).
 const RESIZE_EDGE: i32 = 6;
-/// Propriedade da janela: redimensiona pela borda direita (ilha ancorada à esquerda).
-const RESIZE_RIGHT_PROP: windows::core::PCWSTR = windows::core::w!("devland.right");
-/// Propriedade da janela com a largura mínima (px).
-const MIN_WIDTH_PROP: windows::core::PCWSTR = windows::core::w!("devland.minw");
+/// Propriedade da janela: bordas que redimensionam (máscara `EDGE_*`, sem ponteiro).
+const RESIZE_EDGES_PROP: windows::core::PCWSTR = windows::core::w!("devland.edges");
+/// Borda esquerda.
+pub const EDGE_LEFT: usize = 1;
+/// Borda direita.
+pub const EDGE_RIGHT: usize = 2;
+/// Borda de cima.
+pub const EDGE_TOP: usize = 4;
+/// Borda de baixo.
+pub const EDGE_BOTTOM: usize = 8;
 
-/// Largura mínima da ilha ao redimensionar, em DIPs (convertida pelo DPI da janela).
-pub fn set_min_width(h: SurfaceHwnd, dips: u32) {
-    use windows::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows::Win32::UI::WindowsAndMessaging::SetPropW;
-    // SAFETY: HWND validado (vivo, nosso); a propriedade guarda só um inteiro (sem ponteiro) e é
+/// Arrasto de uma borda de ilha (`HWND` bruto).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeEvent {
+    /// Começou (`WM_ENTERSIZEMOVE`).
+    Start(isize),
+    /// Retângulo proposto em px de tela `(esq., topo, dir., base)` (`WM_SIZING`, a cada movimento).
+    Sizing(isize, (i32, i32, i32, i32)),
+    /// Terminou (`WM_EXITSIZEMOVE`).
+    End(isize),
+}
+
+type SizeSink = Box<dyn Fn(SizeEvent) + Send + Sync>;
+static SIZE_SINK: std::sync::OnceLock<SizeSink> = std::sync::OnceLock::new();
+
+/// Quem ouve os arrastos de borda, chamado na thread da janela. Só o 1º vale.
+pub fn on_size_event(f: impl Fn(SizeEvent) + Send + Sync + 'static) {
+    let _ = SIZE_SINK.set(Box::new(f));
+}
+
+/// Bordas que redimensionam (máscara `EDGE_*`; 0 = nenhuma).
+pub fn set_resize_edges(h: SurfaceHwnd, mask: usize) {
+    use windows::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
+    // SAFETY: HWND validado (vivo, nosso); a propriedade guarda só um inteiro (nunca desreferenciado) e é
     // removida em WM_NCDESTROY.
     unsafe {
-        let dpi = GetDpiForWindow(h.hwnd()).max(96);
-        let px = (i64::from(dips) * i64::from(dpi) / 96).clamp(0, 16_384) as isize;
-        let _ = SetPropW(h.hwnd(), MIN_WIDTH_PROP, Some(windows::Win32::Foundation::HANDLE(px as *mut _)));
+        if mask == 0 {
+            let _ = RemovePropW(h.hwnd(), RESIZE_EDGES_PROP);
+        } else {
+            let _ = SetPropW(h.hwnd(), RESIZE_EDGES_PROP, Some(windows::Win32::Foundation::HANDLE(mask as *mut _)));
+        }
     }
 }
 
-/// Borda que redimensiona: `true` = direita (ilha ancorada à esquerda), `false` = esquerda (padrão).
-pub fn set_resize_right(h: SurfaceHwnd, right: bool) {
-    use windows::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
-    // SAFETY: HWND validado (vivo, nosso); a propriedade guarda só um marcador (sem ponteiro de verdade)
-    // e é removida em WM_NCDESTROY.
+/// Janela semitransparente por inteiro (`WS_EX_LAYERED` + alfa constante; vale também na CPU).
+pub fn set_alpha(h: SurfaceHwnd, alpha: u8) {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes, WS_EX_LAYERED};
+    // SAFETY: HWND validado (vivo, nosso); só o estilo estendido e o alfa da própria janela.
     unsafe {
-        if right {
-            let _ = SetPropW(h.hwnd(), RESIZE_RIGHT_PROP, Some(windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut())));
-        } else {
-            let _ = RemovePropW(h.hwnd(), RESIZE_RIGHT_PROP);
-        }
+        let _ = patch_long(h.hwnd(), GWL_EXSTYLE, 0, WS_EX_LAYERED.0);
+        let _ = SetLayeredWindowAttributes(h.hwnd(), COLORREF(0), alpha, LWA_ALPHA);
+    }
+}
+
+/// Janela-guia: a cor `rgb` vira transparente (`LWA_COLORKEY`, vale também na CPU) e os cliques
+/// atravessam (`WS_EX_TRANSPARENT`).
+pub fn set_color_key(h: SurfaceHwnd, rgb: (u8, u8, u8)) {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::UI::WindowsAndMessaging::{LWA_COLORKEY, SetLayeredWindowAttributes, WS_EX_LAYERED, WS_EX_TRANSPARENT};
+    let key = COLORREF(u32::from(rgb.0) | (u32::from(rgb.1) << 8) | (u32::from(rgb.2) << 16));
+    // SAFETY: HWND validado (vivo, nosso); só o estilo estendido e a cor-chave da própria janela.
+    unsafe {
+        let _ = patch_long(h.hwnd(), GWL_EXSTYLE, 0, (WS_EX_LAYERED | WS_EX_TRANSPARENT).0);
+        let _ = SetLayeredWindowAttributes(h.hwnd(), key, 0, LWA_COLORKEY);
     }
 }
 

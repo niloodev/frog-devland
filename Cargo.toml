@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app/frog-devland", "crates/frog-devland-win", "crates/frog-devland-config", "crates/frog-devland-ui", "crates/modules/nilo"]
+members = ["app/frog-devland", "crates/frog-devland-win", "crates/frog-devland-config", "crates/frog-devland-ui", "crates/frog-devland-mcp", "crates/modules/nilo", "crates/modules/tasks"]
 
 [workspace.package]
 edition = "2024"
@@ -9,12 +9,14 @@ license = "MIT"
 rust-version = "1.88"
 
 [workspace.dependencies]
-iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "canvas", "web-colors", "image-without-codecs"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "canvas", "web-colors", "image-without-codecs", "markdown", "advanced"] }
 windows = "0.62"
 frog-devland-win = { path = "crates/frog-devland-win" }
 frog-devland-config = { path = "crates/frog-devland-config" }
 frog-devland-ui = { path = "crates/frog-devland-ui" }
+frog-devland-mcp = { path = "crates/frog-devland-mcp" }
 nilo = { path = "crates/modules/nilo" }
+tasks = { path = "crates/modules/tasks" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"   # frog-devland-win não herda: é o único crate com FFI

@@ -33,3 +33,21 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 | Destrutivo (parar, encerrar, limpar) | segurar 0,9 s (`hold::icon` / `framed` / `wide`) |
 | Iniciar / abrir | botão de ícone (`kit::icon_button`) com dica |
 | Pesquisa | `kit::search_box` à direita do cabeçalho; teclado só enquanto digita (clique liga; Esc, Enter ou clicar fora devolve) |
+
+## Cor
+| Uso | Token |
+|---|---|
+| Estado ativo (ligado, rodando, aberto, copiado, concluído), gráficos, seleção | destaque do Windows (`l.accent`) — **nunca verde fixo**: com destaque vermelho, tudo fica vermelho |
+| Atenção / erro | `l.caution()` / `l.critical()` (só para isso) |
+| Conteúdo do usuário com cor própria (bolinha da coluna, etiquetas, prioridade da Task Land) | tons do Notion (`l.tone*`); não são estado do sistema |
+
+## Task Land (Fluent, como a Dev)
+| Peça | Padrão |
+|---|---|
+| Topo | emoji + nome do quadro (`subtitle`, ⌄ = menu nativo), pesquisa, filtro (destaque quando ativo), botão de destaque "Nova tarefa"; pivot "Quadro" com traço de destaque (16 × 3) e total à direita; título, pivot e colunas na margem 16 |
+| Coluna | dividem a largura (`col_width`: 260–480; abaixo de 260 o quadro rola na horizontal) e vão até o fim da altura, cada uma com rolagem própria; fundo `card` + `card_stroke`, raio 8; cabeçalho = bolinha do tom + nome `strong` (corta se longo) + contagem em selo `track` de 16; ações (`+`, `···`) só no hover, em espaço reservado |
+| Cartão | escuro: `control_fill`, sem sombra; claro: `raised` + sombra curta (branco sobre a coluna branca sumiria); raio 8; contorno no tom da coluna (45% escuro / 70% claro em repouso, cheio no hover; aberto = destaque); hover = camada `subtle_fill` (`widget::hover`, sem mensagem); sem capa (imagem só no painel); título `strong`; propriedades em legenda: chips de etiqueta, bandeira da prioridade, data (atrasada `critical`, hoje `caution`), checklist (destaque quando completo) |
+| Criar | link "+ Nova tarefa" logo depois do último cartão (`kit::link`: sem caixa, texto secundário que vai a primário no hover; alinhado com o texto dos cartões) que vira um cartão com o cursor no título; Enter cria e reabre, Esc fecha; coluna nova pelo "+" no fim |
+| Arrastar | linha de destaque no alvo, em vãos fixos (nada se move); original com véu; fantasma sólido sem sombra sob o cursor (sombra deixava rastro no tiny-skia) |
+| Painel da tarefa | à direita (45% da ilha, 420–720, no máx. 60%), o quadro continua ao lado; divisória de 1 px; cabeçalho fixo na altura topo + pivot do quadro (os fios se alinham) (status = menu, segurar para excluir, ✕) e conteúdo rolando: título `TITLE`, propriedades rótulo (136) × valor clicável (hover sutil), "Vazio" terciário, calendário em flyout, checklist com barra, descrição renderizada (clique edita, moldura de destaque) |
+| Excluir | tarefa: segurar 0,9 s; coluna/quadro com conteúdo: submenu "Confirmar exclusão" |

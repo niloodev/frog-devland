@@ -2,17 +2,22 @@
 # Inválido → a config anterior é mantida e o erro vai para %LOCALAPPDATA%\frog-devland\frog-devland.log.
 # Ilhas vivem no desktop (atrás das janelas); "mostrar área de trabalho" (Win+D) traz para cima.
 
-# anchor = top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right (Opções › Canto da tela grava um dos 4 cantos)
-# offset = [x, y] em DIPs além da margem (theme: space.edge); size = [largura, altura máxima] em DIPs (largura: puxe a borda de dentro (a direita se a ilha está à esquerda), mín. 400; a Dev ajusta a altura ao conteúdo; acima disso, rola)
+# area = [coluna, linha, largura, altura] na grade 12×8 da área de trabalho (0-based); ilhas não se sobrepõem.
+#   Arrume com Win+Shift+G (modo layout), puxando as bordas ou em Opções › Layout.
 # monitor = "primary" (padrão) | "secondary" (1º monitor não principal; com um só, o principal) | "all" (uma cópia por monitor)
 [[island]]
 id = "dev"
-anchor = "top-right"
-size = [400, 640]
+area = [9, 0, 3, 8]          # Dev: 3 colunas à direita, altura toda (encolhe ao conteúdo)
 monitor = "primary"
 module = "nilo"
 
-# Ilha Dev: Geral, Desenvolvimento (WSL | Windows·Android), Docker, Projetos, Limpeza e Opções (⚙; grava aqui, comentários mantidos).
+[[island]]
+id = "tasks"
+area = [0, 0, 9, 8]          # Task Land: quadro de tarefas
+monitor = "primary"
+module = "tasks"
+
+# Ilha Dev: Geral, Desenvolvimento (WSL | Windows·Android), Docker, Projetos, Processos, Limpeza e Opções (⚙; grava aqui, comentários mantidos).
 [nilo]
 distro = "Ubuntu"            # distro do WSL (cartão, Docker e pastas)
 terminal_profile = "Ubuntu"  # perfil do Windows Terminal do WSL
@@ -23,3 +28,7 @@ android_sdk = ''             # vazio = %LOCALAPPDATA%\Android\Sdk
 android_studio = ''          # vazio = C:\Program Files\Android\Android Studio
 vscode = ''                  # Code.exe; vazio = %LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe
 claude = ''                  # claude.exe (aba Limpeza); vazio = PATH, ~\.local\bin ou home do MSYS
+# Servidor MCP local (Claude Code e outros): http://127.0.0.1:<port>/mcp, só nesta máquina.
+[mcp]
+enabled = true
+port = 7457

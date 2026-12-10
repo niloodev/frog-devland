@@ -1,0 +1,90 @@
+//! O que a ilha Dev já tem em memória, como JSON para o servidor MCP (só leitura; nada é coletado aqui).
+//! Processos, serviços, janelas e portas o app lê na hora, fora da UI (`frog-devland-win`).
+use crate::{Nilo, docker, projects};
+use serde_json::{Value, json};
+
+const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+fn gib(b: u64) -> f64 {
+    (b as f64 / GIB * 100.0).round() / 100.0
+}
+
+fn pct(f: f32) -> f64 {
+    (f64::from(f) * 1000.0).round() / 10.0
+}
+
+impl Nilo {
+    /// Seção `which` (`system`, `wsl`, `docker`, `android`, `projects`, `cleanup`, `dev_tools`); `None` = desconhecida.
+    pub fn mcp_snapshot(&self, which: &str) -> Option<Value> {
+        Some(match which {
+            "system" => match &self.last {
+                Some(s) => json!({
+                    "cpu_percent": pct(s.cpu),
+                    "ram_gib": { "used": gib(s.ram.0), "total": gib(s.ram.1) },
+                    "gpu_percent": s.gpu.map(pct),
+                    "gpu_temp_c": s.gpu_temp,
+                    "vram_gib": s.vram.map(|(used, total)| json!({ "used": gib(used), "total": total.map(gib) })),
+                    "cpu_history_percent": self.cpu.ordered().iter().map(|x| pct(*x)).collect::<Vec<_>>(),
+                    "note": "amostra de 1 s da ilha Dev; parada se as ilhas estão cobertas",
+                }),
+                None => json!({ "available": false, "note": "ilha Dev fechada ou ainda sem amostra" }),
+            },
+            "wsl" => {
+                let s = self.last.as_ref();
+                json!({
+                    "distro": self.cfg.distro,
+                    "vm_running": s.map(|s| s.wsl.running),
+                    "distro_running": self.distro_up,
+                    "vm_memory_gib": s.and_then(|s| s.wsl.mem).map(gib),
+                    "wsl_version": self.dev.info.version,
+                    "kernel": self.dev.info.kernel,
+                    "memory_limit": self.dev.info.memory,
+                    "networking": self.dev.info.networking,
+                    "disk_used_gib": self.dev.used.map(gib),
+                    "tools": self.dev.wsl_tools.as_ref().map(|v| v.iter().map(|t| json!({ "name": t.name, "version": t.version })).collect::<Vec<_>>()),
+                })
+            }
+            "dev_tools" => json!({
+                "windows_tools": self.dev.win_tools.as_ref().map(|v| v.iter().map(|t| json!({ "name": t.name, "version": t.version })).collect::<Vec<_>>()),
+                "env": self.dev.env.as_ref().map(|v| v.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("PATH")).map(|(k, v)| json!({ "name": k, "value": v })).collect::<Vec<_>>()),
+            }),
+            "docker" => match &self.docker.state {
+                docker::State::Ready(v) => json!({
+                    "containers": v.iter().map(|c| json!({
+                        "id": c.id, "name": c.name, "image": c.image, "state": c.state, "status": c.status, "compose_project": c.project,
+                        "ports": c.ports.iter().map(|p| json!({ "host": p.host, "container": p.inner, "proto": p.proto })).collect::<Vec<_>>(),
+                    })).collect::<Vec<_>>(),
+                }),
+                docker::State::Loading => json!({ "state": "carregando" }),
+                docker::State::Failed(e) => json!({ "state": "indisponível", "reason": format!("{e:?}") }),
+                #[allow(unreachable_patterns)]
+                _ => json!({ "state": "desconhecido" }),
+            },
+            "android" => json!({
+                "studio_open": self.android.studio,
+                "sdk_found": self.android.env.as_ref().map(|e| e.sdk),
+                "avds": self.android.env.as_ref().and_then(|e| e.avds.as_ref().ok()).map(|v| v.iter().map(|a| json!({ "name": a.name, "display": a.display, "api": a.api })).collect::<Vec<_>>()),
+                "running": self.android.running.iter().map(|r| json!({ "name": r.name, "serial": r.serial, "booted": r.booted })).collect::<Vec<_>>(),
+            }),
+            "projects" => json!({
+                "windows_root": self.cfg.projects,
+                "wsl_root": self.cfg.projects_wsl,
+                "side": match self.projects.side { projects::Side::Windows => "windows", projects::Side::Wsl => "wsl" },
+                "listing": match &self.projects.list {
+                    projects::Listing::Ready(v) => json!(v.iter().map(|e| json!({ "name": e.name, "git_branch": e.branch })).collect::<Vec<_>>()),
+                    projects::Listing::Failed(e) => json!({ "error": e }),
+                    _ => json!(null),
+                },
+                "note": "pasta aberta na aba Projetos (lida ao abrir a aba)",
+            }),
+            "cleanup" => json!({
+                "disk_c_gib": self.cleanup.space.map(|(free, total)| json!({ "free": gib(free), "total": gib(total) })),
+                "caches_gib": self.cleanup.caches.as_ref().map(|v| crate::cleanup::GROUPS.iter().zip(v).map(|(g, b)| json!({ "group": g.label, "size": gib(*b) })).collect::<Vec<_>>()),
+                "emulators_gib": self.cleanup.avds.as_ref().map(|v| v.iter().map(|(n, b)| json!({ "avd": n, "size": gib(*b) })).collect::<Vec<_>>()),
+                "last_cleanup": self.cleanup.last_text,
+                "note": "medido ao abrir a aba Limpeza",
+            }),
+            _ => return None,
+        })
+    }
+}

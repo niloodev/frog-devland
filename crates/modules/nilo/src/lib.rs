@@ -8,6 +8,7 @@ mod dev;
 mod docker;
 mod general;
 mod hold;
+mod mcp;
 mod options;
 mod procs;
 mod projects;
@@ -256,7 +257,7 @@ fn tab_index(t: Tab) -> usize {
 impl Nilo {
     /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou.
     pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {
-        self.options.ctx = ctx;
+        self.options.set_ctx(ctx);
         if self.cfg.projects != cfg.projects || self.cfg.projects_wsl != cfg.projects_wsl || self.cfg.distro != cfg.distro {
             self.projects = projects::Projects::default();
         }
@@ -717,7 +718,7 @@ impl Nilo {
             _ => Badge::None,
         };
         // Desenvolvimento: ponto verde com o WSL ou um emulador ligado.
-        let dev = if self.wsl().running || self.android.on() > 0 { Badge::Dot(l.success()) } else { Badge::None };
+        let dev = if self.wsl().running || self.android.on() > 0 { Badge::Dot(l.accent) } else { Badge::None };
         let items = [
             (icons::HOME, "Geral", Badge::None),
             (icons::CODE, "Desenvolvimento", dev),

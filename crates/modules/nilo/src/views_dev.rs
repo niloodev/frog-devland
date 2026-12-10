@@ -77,7 +77,7 @@ fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Elemen
 
 fn copy_button<'a>(l: &Look, copied: bool, var: usize, part: Option<usize>) -> Element<'a, Msg> {
     let (i, tip) = if copied { (icons::CHECK, "Copiado") } else { (icons::COPY, "Copiar") };
-    kit::tip(l, kit::icon_button(l, i, if copied { l.success() } else { l.text_secondary() }, Some(Msg::Dev(dev::Msg::Copy(var, part)))), tip)
+    kit::tip(l, kit::icon_button(l, i, if copied { l.accent } else { l.text_secondary() }, Some(Msg::Dev(dev::Msg::Copy(var, part)))), tip)
 }
 
 fn refresh_dev<'a>(l: &Look) -> Element<'a, Msg> {
@@ -253,23 +253,51 @@ impl Nilo {
             },
         )];
         geral.push(option_row(l, "Notificações", toggler(self.cfg.notify).on_toggle(move |v| set(Change::NiloBool("notify", v))).size(20).into()));
-        if let Some((id, monitor, size, anchor)) = &o.ctx.island {
-            // Canto da tela (os 4 cantos; outra âncora feita à mão na config fica sem seleção).
-            let corners = [((-1, -1), "Superior esquerdo", "top-left"), ((1, -1), "Superior direito", "top-right"), ((-1, 1), "Inferior esquerdo", "bottom-left"), ((1, 1), "Inferior direito", "bottom-right")];
-            let sel = corners.iter().position(|(_, _, v)| v == anchor).unwrap_or(usize::MAX);
-            let id1 = id.clone();
-            geral.push(option_row(l, "Canto da tela", kit::corner_picker(l, &corners.map(|c| (c.0, c.1)), sel, move |i| set(Change::IslandAnchor(id1.clone(), corners[i].2)))));
+        if let Some((id, monitor)) = &o.ctx.island {
             let mons = [("Principal", "primary"), ("Secundário", "secondary"), ("Todos", "all")];
             let sel = mons.iter().position(|(_, v)| v == monitor).unwrap_or(0);
             let id2 = id.clone();
             geral.push(option_row(l, "Monitor", kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
-            let heights = [480u32, 640, 800];
-            let labels = ["480", "640", "800"];
-            let sel = heights.iter().position(|h| *h == size[1]).unwrap_or(1);
-            let (id3, w) = (id.clone(), size[0]);
-            geral.push(option_row(l, "Altura máxima", kit::segmented(l, &labels, sel, move |i| set(Change::IslandSize(id3.clone(), [w, heights[i]])))));
         }
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, "Geral", status, None), geral));
+        // Layout: redimensionar = puxar a borda da ilha; mover = Win+Shift+G (o mapa daqui saiu: pesava a aba).
+        panels.push(kit::panel(l, kit::header(l, icons::GRID, "Layout", None, None), vec![kit::line(ui::caption(l, "Borda da ilha redimensiona · Win+Shift+G move").color(l.text_secondary()), ui::ROW_H_1)]));
+        // MCP: servidor local (Claude Code e outros).
+        let on = o.ctx.mcp.is_some();
+        let meta = match &o.ctx.mcp {
+            Some(Ok(_)) => Some(kit::status(l, l.accent, "Ouvindo")),
+            Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
+            None => Some(kit::status(l, l.text_tertiary(), "Desligado")),
+        };
+        let mut mcp = vec![option_row(l, "Servidor MCP", toggler(on).on_toggle(move |v| set(Change::McpEnabled(v))).size(20).into())];
+        if let Some(Ok(port)) = &o.ctx.mcp {
+            let port = *port;
+            let url = Row::new()
+                .push(one_line(ui::caption(l, options::mcp_url(port))))
+                .push(kit::tip(l, kit::icon_button(l, icons::COPY, l.text_secondary(), Some(om(options::Msg::CopyMcp(port)))), "Copiar URL"))
+                .spacing(ui::GAP)
+                .align_y(Alignment::Center);
+            mcp.push(option_row_fill(l, "Endereço", url.into()));
+            let action: Element<'_, Msg> = match (&self.cleanup.claude, o.registering, &o.registered) {
+                (None, _, _) => ui::caption(l, "claude.exe não encontrado").color(l.text_tertiary()).into(),
+                (Some(_), true, _) => ui::caption(l, "Registrando…").color(l.text_secondary()).into(),
+                (Some(exe), false, r) => {
+                    let b = iced::widget::button(container(ui::body(l, "Registrar").color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press(om(options::Msg::RegisterMcp(exe.clone(), port))).style(ui::button_accent(l));
+                    let note: Option<Element<'_, Msg>> = match r {
+                        Some(Ok(())) => Some(kit::status(l, l.accent, "Registrado")),
+                        Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
+                        None => None,
+                    };
+                    let mut row = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
+                    if let Some(n) = note {
+                        row = row.push(n);
+                    }
+                    row.push(b).into()
+                }
+            };
+            mcp.push(option_row(l, "Claude Code", action));
+        }
+        panels.push(kit::panel(l, kit::header(l, icons::PLUG, "MCP", meta, None), mcp));
         // WSL e terminais.
         let pick = |opts: Vec<String>, cur: &str, key: &'static str| -> Element<'_, Msg> {
             let selected = opts.iter().find(|p| p.as_str() == cur).cloned();

@@ -10,6 +10,9 @@ frog-devland-win.workspace = true
 frog-devland-config.workspace = true
 frog-devland-ui.workspace = true
 nilo.workspace = true
+tasks.workspace = true
+frog-devland-mcp.workspace = true
+serde_json = "1"
 
 [build-dependencies]
 # Ícone e versão no .exe (recurso do Windows, compilado pelo rc do MSVC).

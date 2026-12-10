@@ -24,6 +24,61 @@ pub enum Item {
     },
     /// Linha divisória.
     Separator,
+    /// Ação com marca (✓ quando `checked`).
+    Check {
+        /// Devolvido por [`popup`].
+        id: u32,
+        /// Texto.
+        label: String,
+        /// Marcado.
+        checked: bool,
+    },
+    /// Submenu.
+    Sub {
+        /// Texto.
+        label: String,
+        /// Itens.
+        items: Vec<Item>,
+    },
+}
+
+/// Acrescenta `items` a `menu` (submenus recursivos, até 3 níveis; o Windows destrói os filhos com o pai).
+///
+/// # Safety
+/// `menu` deve ser um menu vivo criado por esta thread.
+unsafe fn build(menu: windows::Win32::UI::WindowsAndMessaging::HMENU, items: &[Item], depth: u8) {
+    use windows::Win32::UI::WindowsAndMessaging::{MF_CHECKED, MF_POPUP};
+    for it in items {
+        // SAFETY: contrato da função; textos vivos durante `AppendMenuW` (o menu copia).
+        unsafe {
+            match it {
+                Item::Separator => {
+                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+                }
+                Item::Action { id, label, enabled } => {
+                    let t = HSTRING::from(label.as_str());
+                    let flags = if *enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
+                    let _ = AppendMenuW(menu, flags, *id as usize, &t);
+                }
+                Item::Check { id, label, checked } => {
+                    let t = HSTRING::from(label.as_str());
+                    let flags = if *checked { MF_STRING | MF_CHECKED } else { MF_STRING };
+                    let _ = AppendMenuW(menu, flags, *id as usize, &t);
+                }
+                Item::Sub { label, items } if depth < 3 => {
+                    if let Ok(sub) = CreatePopupMenu() {
+                        build(sub, items, depth + 1);
+                        let t = HSTRING::from(label.as_str());
+                        // Não anexado = o pai não o destrói: destrói aqui.
+                        if AppendMenuW(menu, MF_STRING | MF_POPUP, sub.0 as usize, &t).is_err() {
+                            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyMenu(sub);
+                        }
+                    }
+                }
+                Item::Sub { .. } => {}
+            }
+        }
+    }
 }
 
 type SetMode = unsafe extern "system" fn(i32) -> i32;
@@ -71,18 +126,7 @@ pub fn popup(items: &[Item], default: Option<u32>, dark: bool) -> Option<u32> {
             let _ = DestroyWindow(owner);
             return None;
         };
-        for it in items {
-            match it {
-                Item::Separator => {
-                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-                }
-                Item::Action { id, label, enabled } => {
-                    let t = HSTRING::from(label.as_str());
-                    let flags = if *enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
-                    let _ = AppendMenuW(menu, flags, *id as usize, &t);
-                }
-            }
-        }
+        build(menu, items, 0);
         if let Some(d) = default {
             let _ = SetMenuDefaultItem(menu, d, 0);
         }

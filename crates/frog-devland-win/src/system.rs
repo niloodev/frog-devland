@@ -63,3 +63,11 @@ pub fn program_files() -> Option<&'static Path> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| known(&windows::Win32::UI::Shell::FOLDERID_ProgramFiles)).as_deref()
 }
+
+/// Data local de hoje `(ano, mês, dia)` (`GetLocalTime`: fuso e horário de verão do Windows).
+pub fn today() -> (u16, u8, u8) {
+    use windows::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: consulta pura; devolve a struct por valor.
+    let t = unsafe { GetLocalTime() };
+    (t.wYear, t.wMonth as u8, t.wDay as u8)
+}

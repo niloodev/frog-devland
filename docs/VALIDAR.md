@@ -88,7 +88,7 @@ Deixei **Iniciar com o Windows** ligado (registro `HKCU\…\Run`, aponta para `t
   - [ ] Pastas pelo seletor do Windows (a do WSL só com ele ligado).
   - [ ] "Iniciar com o Windows" aparece em Configurações › Apps › Inicialização.
 - [ ] **Win+Shift+D** traz a ilha por cima de tudo; clicar em outra janela a devolve ao desktop. Com um jogo por cima depois disso, a coleta volta a pausar (o log mostra "coleta pausada").
-- [ ] **Largura**: puxar a borda esquerda alarga (não fica menor que 400 nem maior que 1600); a largura permanece depois de reiniciar.
+- ~~**Largura**: puxar a borda esquerda alarga (não fica menor que 400 nem maior que 1600); a largura permanece depois de reiniciar.~~ (substituído pela grade na I5)
 - [ ] **Notificações "Frog Devland"**:
   - [ ] container que parou fora da ilha (vários viram um aviso só);
   - [ ] emulador pronto;
@@ -274,3 +274,36 @@ Conferido por capturas do renderer (tela bloqueada): alinhamento em grade de 24/
 - Ainda não: tooltip no hover, estado real do Modo avião.
 - [ ] **Painel lateral recolhe/volta deslizando** com janela maximizada (mouse na borda, tirar o mouse, maximizar/restaurar). Antes ficava seco: o redesenho dele só chegava no fim da animação.
 - [ ] Idem com o painel na **borda esquerda** (a do 2º monitor) e o menu abrindo a partir dele: antes sumia seco (deslocamento para a esquerda não era desenhado).
+
+## I8: resize que empurra, Task Land Fluent (2026-12-10)
+Conferido por captura do renderer (escuro e claro): quadro esticado e painel aberto. A guia do arrasto só aparece no renderizador CPU (o padrão); na GPU não há guia (não é bug).
+- [x] **Resize**: puxar a borda esquerda da Dev para dentro da Task Land: durante o arrasto aparece a grade (contorno de destaque na área nova, a vizinha encolhida em contorno); ao soltar, as duas se reorganizam (vizinha com no mínimo 2 colunas). Encolher a Dev não mexe na Task Land.
+- [x] **Win+Shift+G**: redimensionar por cima da vizinha também empurra.
+- [x] **Quadro**: colunas ocupam a largura toda e vão até o fim da altura; muitos cartões rolam dentro da coluna; com muitas colunas o quadro rola na horizontal.
+- [x] **Hover**: cartão clareia o fundo e o contorno; "+ Nova tarefa" só acende o texto (sem caixa cinza).
+- [x] **Painel**: clicar num cartão abre à direita (o cartão fica com contorno de destaque), rola com a roda (também com a descrição em edição); ✕ ou Esc (com um campo aberto) fecha.
+- [x] **Topo**: "+ Nova tarefa" centrado no botão; emoji e nome do quadro na mesma linha; título, pesquisa e botão com a mesma altura.
+- [x] **Segure para excluir**: a barra vermelha enche enquanto segura; ao completar, a tarefa some e o painel fecha.
+- [x] **Resize sem piscar** (CPU): puxar a borda de uma ilha não pisca preto a cada passo.
+- [x] **Opções**: aba leve (sem o mini-mapa); rolar e alternar fica liso.
+- [x] **Rolagem**: roda do mouse rola suave (Dev, Opções, colunas, painel); sobre o fundo/cabeçalho do quadro (ou coluna sem rolagem) a roda move o quadro na horizontal.
+- [x] **Cartões**: contorno na cor da coluna (suave; cheio no hover; aberto = destaque); sem imagem de capa.
+- [x] **Fantasma**: arrastar na CPU não deixa rastro (sem sombra).
+- [x] **Arrastar cartão/coluna**: a linha de soltar acende no vão sem piscar e sem empurrar os cartões.
+
+## I5: grade, Task Land, MCP, destaque (2026-12-10)
+Sua config é migrada na 1ª execução (a Dev, que estava no 2º monitor em `top-left`, vai para `area = [9, 0, 3, 8]` lá, e a Task Land entra no mesmo monitor em `[0, 0, 9, 8]`). Conferido por captura do renderer: quadro com cartões (capa, etiquetas, prioridade, datas, checklist) e página da tarefa (propriedades, checklist, Markdown com imagem). MCP testado por curl (36 ferramentas, tarefa criada pelo MCP aparece e é gravada; Origin/Host estranhos = 403).
+- [ ] **Grade**: Dev e Task Land não se sobrepõem; puxar uma borda (qualquer uma que não encoste na borda da tela) e soltar: encaixa na célula mais próxima; por cima da vizinha, ~~recorta~~ empurra (I8).
+- [ ] **Win+Shift+G**: tela da grade semitransparente; arrastar uma ilha move, bordas/cantos redimensionam, conflito fica vermelho; Enter salva, Esc cancela.
+- ~~**Opções › Layout**: mini-mapa~~ (saiu na I8: a aba fica leve; resta a dica).
+- ~~**Task Land / quadro**: visual parecido com o Notion (colunas no mesmo cartão da Dev, pílulas, cartões com sombra), mesmo tema que a Dev no escuro **e no claro**.~~ (substituído na I8: visual Fluent)
+- [ ] Criar coluna/tarefa ("+ Nova …", Enter cria e reabre, Esc fecha); "+ Nova" no topo abre a tarefa com o título em edição.
+- [ ] Campos no lugar (nova tarefa, nome da coluna/quadro, título do painel): o texto não pula ao começar a editar; "Nova tarefa" aberta parece um cartão comum.
+- [ ] **Arrastar** cartão (mesma coluna e entre colunas) e coluna (pelo cabeçalho): linha de destaque no alvo, fantasma sob o cursor; clique simples abre a tarefa.
+- [ ] Menu do quadro (⌄): trocar, novo, renomear, ícone, excluir (confirmação no submenu). Filtro e pesquisa.
+- [ ] **Painel da tarefa** (era página cheia até a I8): título (clique edita), Status/Prioridade/Etiquetas (menus com ✓; "Nova etiqueta…"), Entrega (calendário + atalhos), checklist (marcar, editar, remover no hover), segurar 0,9 s exclui.
+- [ ] **Descrição**: clique edita (Markdown), Esc/Concluir renderiza; **Ctrl+V com um print** insere a imagem; links abrem no navegador.
+- [ ] Reiniciar: tudo volta igual (`%APPDATA%\frog-devland\tasks\tasks.json`).
+- [ ] **MCP**: Opções › MCP mostra "Ouvindo" e o endereço; **Registrar** e depois `claude mcp list` mostra `frog-devland`; pedir ao Claude para criar uma tarefa → aparece na ilha.
+- [ ] **Destaque**: com o destaque vermelho, nada fica verde na Dev (WSL ligado, containers rodando, serviços, portas, copiar).
+- [ ] RAM em idle com a Task Land aberta (`scripts/measure-idle.ps1`).

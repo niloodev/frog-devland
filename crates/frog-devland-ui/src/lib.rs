@@ -1,5 +1,8 @@
 ﻿//! Visual Windows 11 (Fluent) para as ilhas: [`Look`] = tema da config + cores do sistema → tokens
 //! (texto, cartões, botões, medidores). Toda cor/raio/tipografia de view sai daqui.
+pub mod follow;
+pub mod smooth;
+pub mod grid;
 pub mod icons;
 pub mod kit;
 
@@ -141,6 +144,11 @@ impl Look {
         if self.dark { hex(0xFFFFFF, 0.06) } else { hex(0x000000, 0.06) }
     }
 
+    /// Contorno de cartão com o mouse em cima (Fluent ControlStrokeSecondary).
+    pub fn card_stroke_hover(&self) -> Color {
+        if self.dark { hex(0xFFFFFF, 0.09) } else { hex(0x000000, 0.16) }
+    }
+
     /// Item selecionado do controle segmentado.
     pub fn card_selected(&self) -> Color {
         if self.dark { hex(0xFFFFFF, 0.10) } else { hex(0xFFFFFF, 1.0) }
@@ -163,6 +171,48 @@ impl Look {
     /// Fundo de botão de destaque desabilitado (Fluent AccentFillDisabled).
     pub fn accent_disabled(&self) -> Color {
         if self.dark { hex(0xFFFFFF, 0.158) } else { hex(0x000000, 0.217) }
+    }
+
+    /// Superfície flutuante (dica, menu, barra do modo layout): Fluent AcrylicInAppFill sólido.
+    pub fn flyout(&self) -> Color {
+        if self.dark { hex(0x2C2C2C, 1.0) } else { hex(0xF9F9F9, 1.0) }
+    }
+
+    /// Cartão elevado (cartão de tarefa sobre a coluna): sólido, com sombra ([`Look::shadow`]).
+    pub fn raised(&self) -> Color {
+        if self.dark { hex(0x2C2C2C, 1.0) } else { hex(0xFFFFFF, 1.0) }
+    }
+
+    /// Sombra de elevação: curta (cartão) ou longa (flyout).
+    pub fn shadow(&self, lifted: bool) -> iced::Shadow {
+        // Fluent: ~0,28 no escuro, ~0,14 no claro; levantado um pouco mais forte e mais difuso.
+        let (y, blur, a) = match (lifted, self.dark) {
+            (false, true) => (1.0, 2.0, 0.28),
+            (false, false) => (1.0, 2.0, 0.10),
+            (true, true) => (8.0, 24.0, 0.37),
+            (true, false) => (8.0, 24.0, 0.18),
+        };
+        iced::Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, a), offset: iced::Vector::new(0.0, y), blur_radius: blur }
+    }
+
+    /// Cor de texto/bolinha do tom `i` (paleta do Notion: cinza, marrom, laranja, amarelo, verde, azul,
+    /// roxo, rosa, vermelho; `i` fora = cinza).
+    pub fn tone(&self, i: usize) -> Color {
+        const LIGHT: [u32; 9] = [0x787774, 0x9F6B53, 0xD9730D, 0xCB912F, 0x448361, 0x337EA9, 0x9065B0, 0xC14C8A, 0xD44C47];
+        const DARK: [u32; 9] = [0x9B9B9B, 0xBA856F, 0xC77D48, 0xCA9849, 0x529E72, 0x5E87C9, 0x9D68D3, 0xD15796, 0xDF5452];
+        hex(if self.dark { DARK } else { LIGHT }[i.min(8)], 1.0)
+    }
+
+    /// Fundo de chip/pílula do tom `i` (texto do chip = [`Look::tone_text`]).
+    pub fn tone_tag(&self, i: usize) -> Color {
+        const LIGHT: [u32; 9] = [0xE3E2E0, 0xEEE0DA, 0xFADEC9, 0xFDECC8, 0xDBEDDB, 0xD3E5EF, 0xE8DEEE, 0xF5E0E9, 0xFFE2DD];
+        const DARK: [u32; 9] = [0x5A5A5A, 0x603B2C, 0x854C1D, 0x89632A, 0x2B593F, 0x28456C, 0x492F64, 0x69314C, 0x6E3630];
+        hex(if self.dark { DARK } else { LIGHT }[i.min(8)], 1.0)
+    }
+
+    /// Texto sobre [`Look::tone_tag`].
+    pub fn tone_text(&self) -> Color {
+        if self.dark { hex(0xFFFFFF, 0.86) } else { hex(0x32302C, 1.0) }
     }
 
     /// Contorno de controle.
@@ -226,6 +276,8 @@ pub const CAPTION: (f32, f32) = (12.0, 16.0);
 pub const BODY: (f32, f32) = (14.0, 20.0);
 /// Ver [`CAPTION`].
 pub const SUBTITLE: (f32, f32) = (20.0, 28.0);
+/// Título de página (Task Land: título da tarefa/quadro), semibold.
+pub const TITLE: (f32, f32) = (28.0, 36.0);
 
 fn styled<'a>(s: impl text::IntoFragment<'a>, (size, lh): (f32, f32), font: Font, c: Color) -> Text<'a> {
     text(s).size(size).line_height(text::LineHeight::Absolute(lh.into())).font(font).color(c)
@@ -249,6 +301,11 @@ pub fn strong<'a>(l: &Look, s: impl text::IntoFragment<'a>) -> Text<'a> {
 /// Subtítulo (20/28, semibold).
 pub fn subtitle<'a>(l: &Look, s: impl text::IntoFragment<'a>) -> Text<'a> {
     styled(s, SUBTITLE, FONT_STRONG, l.text())
+}
+
+/// Título de página (`TITLE`).
+pub fn title<'a>(l: &Look, s: impl text::IntoFragment<'a>) -> Text<'a> {
+    styled(s, TITLE, FONT_STRONG, l.text())
 }
 
 // Grade compacta (Fluent compact). Painel = cartão com margem `PANEL_INSET`; tudo dentro dele (cabeçalho,

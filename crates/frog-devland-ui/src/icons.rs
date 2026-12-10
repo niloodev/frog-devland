@@ -93,6 +93,40 @@ pub const WRENCH: Icon = Icon("\u{E90F}");
 pub const DELETE: Icon = Icon("\u{E74D}");
 /// Robô (Claude Code).
 pub const ROBOT: Icon = Icon("\u{E99A}");
+/// Lista de tarefas (ilha Task Land).
+pub const TASKS: Icon = Icon("\u{E9D5}");
+/// Mais (criar).
+pub const ADD: Icon = Icon("\u{E710}");
+/// Reticências (menu).
+pub const MORE: Icon = Icon("\u{E712}");
+/// Calendário (data de entrega).
+pub const CALENDAR: Icon = Icon("\u{E787}");
+/// Etiqueta.
+pub const TAG: Icon = Icon("\u{E8EC}");
+/// Bandeira (prioridade).
+pub const FLAG: Icon = Icon("\u{E7C1}");
+/// Lápis (editar).
+pub const EDIT: Icon = Icon("\u{E70F}");
+/// Foto (imagem).
+pub const IMAGE: Icon = Icon("\u{EB9F}");
+/// Caixa marcada.
+pub const CHECKBOX_ON: Icon = Icon("\u{E73D}");
+/// Caixa vazia.
+pub const CHECKBOX: Icon = Icon("\u{E739}");
+/// Funil (filtro).
+pub const FILTER: Icon = Icon("\u{E71C}");
+/// Texto (descrição).
+pub const TEXT: Icon = Icon("\u{E8D2}");
+/// Status (coluna).
+pub const STATUS: Icon = Icon("\u{E9F5}");
+/// Grade (layout das ilhas).
+pub const GRID: Icon = Icon("\u{F0E2}");
+/// Plugue (MCP).
+pub const PLUG: Icon = Icon("\u{E83E}");
+/// Seta à esquerda (mover).
+pub const ARROW_LEFT: Icon = Icon("\u{E72B}");
+/// Seta à direita (mover).
+pub const ARROW_RIGHT: Icon = Icon("\u{E72A}");
 
 static FAMILY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
@@ -108,6 +142,19 @@ pub fn init(windows_dir: Option<&std::path::Path>) -> &'static str {
 /// Família escolhida em [`init`] (sem `init`: Segoe Fluent Icons).
 fn family() -> &'static str {
     FAMILY.get().copied().unwrap_or("Segoe Fluent Icons")
+}
+
+/// Glifo sem cor própria: herda a cor de texto do botão em volta (estados de hover do estilo).
+pub fn glyph<'a>(i: Icon, side: f32) -> Text<'a> {
+    text(i.0)
+        .font(Font::with_name(family()))
+        .size(side)
+        .line_height(LineHeight::Absolute(side.into()))
+        .shaping(Shaping::Basic)
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center)
 }
 
 /// Glifo em `color`, centrado numa caixa `side`² (a fonte do Windows desenha em todo o em).

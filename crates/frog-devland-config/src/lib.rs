@@ -3,12 +3,14 @@
 
 mod color;
 pub mod edit;
+pub mod grid;
 mod island;
 mod nilo;
 mod theme;
 pub mod watch;
 
 pub use color::Rgba;
+pub use grid::Cells;
 pub use island::{Anchor, Island, MODULES, MonitorSel};
 pub use nilo::Nilo;
 pub use theme::{Accent, Backdrop, Mode, Renderer, Space, Theme};
@@ -31,6 +33,32 @@ pub struct Config {
     /// Ilha Dev.
     #[serde(default)]
     pub nilo: Nilo,
+    /// Servidor MCP local.
+    #[serde(default)]
+    pub mcp: Mcp,
+}
+
+/// `[mcp]`: servidor MCP local (HTTP em `127.0.0.1:<port>/mcp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mcp {
+    /// Liga o servidor.
+    pub enabled: bool,
+    /// Porta TCP (só loopback), 1024..=65535.
+    pub port: u16,
+}
+
+impl Default for Mcp {
+    fn default() -> Self {
+        Self { enabled: true, port: 7457 }
+    }
+}
+
+impl Config {
+    /// Alguma ilha ainda sem `area` (config de antes da grade): o app migra uma vez.
+    pub fn needs_migration(&self) -> bool {
+        self.islands.iter().any(Island::legacy)
+    }
 }
 
 /// Config + tema já validados (o que a UI consome).
@@ -124,6 +152,19 @@ fn validate_config(c: &Config, errs: &mut Vec<String>) {
         s.validate(errs);
         if !ids.insert(s.id.as_str()) {
             errs.push(format!("island '{}': id duplicado", s.id));
+        }
+    }
+    if c.mcp.port < 1024 {
+        errs.push("mcp.port deve ser 1024..=65535".into());
+    }
+    // Ilhas visíveis que podem dividir um monitor não podem dividir células.
+    let vis: Vec<&Island> = c.islands.iter().filter(|s| s.visible).collect();
+    for (i, a) in vis.iter().enumerate() {
+        for b in &vis[i + 1..] {
+            // Config antiga ainda sem `area`: a migração resolve (não recusa antes de migrar).
+            if !a.legacy() && !b.legacy() && a.shares_monitor(b) && a.cells().overlaps(b.cells()) {
+                errs.push(format!("island '{}' e '{}' se sobrepõem na grade (area)", a.id, b.id));
+            }
         }
     }
 }

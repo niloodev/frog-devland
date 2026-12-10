@@ -12,8 +12,12 @@ use std::path::PathBuf;
 pub struct Ctx {
     /// Pasta da config.
     pub dir: PathBuf,
-    /// `[[island]]` da Dev: id, monitor (`primary`/`secondary`/`all`), tamanho e âncora (`top-right`…).
-    pub island: Option<(String, &'static str, [u32; 2], &'static str)>,
+    /// `[[island]]` da Dev: id e monitor (`primary`/`secondary`/`all`).
+    pub island: Option<(String, &'static str)>,
+    /// Todas as ilhas (mapa da grade).
+    pub islands: Vec<frog_devland_config::Island>,
+    /// Servidor MCP: `None` = desligado; porta ouvindo ou o erro.
+    pub mcp: Option<Result<u16, String>>,
     /// `theme.toml`: `mode` e `backdrop`.
     pub mode: &'static str,
     /// Ver [`Ctx::mode`].
@@ -50,6 +54,12 @@ pub enum Msg {
     Picked(Folder, Option<PathBuf>),
     /// Abrir `config.toml` no Bloco de Notas.
     OpenConfig,
+    /// Registrar o MCP no Claude Code (`claude.exe`, porta).
+    RegisterMcp(PathBuf, u16),
+    /// Resultado do registro.
+    McpRegistered(Result<(), String>),
+    /// Copiar a URL do MCP.
+    CopyMcp(u16),
 }
 
 /// Estado da aba.
@@ -68,6 +78,10 @@ pub struct Options {
     pub saving: bool,
     /// Último erro (gravar config/registro).
     pub error: Option<String>,
+    /// Registro no Claude Code: em curso / resultado.
+    pub registering: bool,
+    /// Ver [`Options::registering`].
+    pub registered: Option<Result<(), String>>,
 }
 
 /// Perfis (`name`) de `settings.json` do Windows Terminal (estável ou Preview), visíveis. Puro na leitura.
@@ -163,6 +177,25 @@ fn read_profiles() -> Vec<String> {
     Vec::new()
 }
 
+/// URL do servidor MCP local.
+pub fn mcp_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
+/// `claude mcp remove` (se já existia, a porta pode ter mudado) + `claude mcp add --transport http --scope user`.
+fn register_mcp(exe: &std::path::Path, port: u16) -> Result<(), String> {
+    use frog_devland_win::launch::output_timeout;
+    let limit = Some(std::time::Duration::from_secs(60));
+    let _ = output_timeout(exe, &["mcp", "remove", "--scope", "user", "frog-devland"], 64 * 1024, limit);
+    let url = mcp_url(port);
+    let (ok, out, err) = output_timeout(exe, &["mcp", "add", "--transport", "http", "--scope", "user", "frog-devland", &url], 64 * 1024, limit).map_err(|e| e.to_string())?;
+    if ok {
+        return Ok(());
+    }
+    let msg = String::from_utf8_lossy(if err.is_empty() { &out } else { &err }).lines().find(|l| !l.trim().is_empty()).unwrap_or("falhou").chars().take(120).collect::<String>();
+    Err(msg)
+}
+
 fn load() -> Msg {
     let distros = frog_devland_win::registry::wsl_distros().into_iter().map(|d| d.name).collect();
     Msg::Loaded(frog_devland_win::registry::autostart_enabled(), distros, read_profiles())
@@ -180,6 +213,11 @@ pub fn linux_path(p: &std::path::Path, distro: &str) -> Option<String> {
 }
 
 impl Options {
+    /// Config nova: guarda o contexto.
+    pub fn set_ctx(&mut self, ctx: Ctx) {
+        self.ctx = ctx;
+    }
+
     /// Lê o sistema ao abrir a aba.
     pub fn ensure(&mut self) -> Task<Msg> {
         // Uma leitura por sessão (registro, distros, settings.json do WT); não a cada visita.
@@ -241,6 +279,16 @@ impl Options {
                 Some(lin) => return self.save(Change::NiloText("projects_wsl", lin)),
                 None => self.error = Some(format!("Escolha uma pasta dentro de \\\\wsl.localhost\\{}", cfg.distro)),
             },
+            Msg::RegisterMcp(exe, port) => {
+                self.registering = true;
+                self.registered = None;
+                return actions::bg(move || Msg::McpRegistered(register_mcp(&exe, port)));
+            }
+            Msg::McpRegistered(r) => {
+                self.registering = false;
+                self.registered = Some(r);
+            }
+            Msg::CopyMcp(port) => return iced::clipboard::write(mcp_url(port)),
             Msg::OpenConfig => {
                 if let Some(w) = frog_devland_win::system::windows_dir() {
                     actions::exe(w.join(r"System32\notepad.exe"), vec![self.ctx.dir.join("config.toml").to_string_lossy().into_owned()], "Bloco de Notas");

@@ -1,7 +1,8 @@
-//! `[[island]]`: onde cada ilha aparece. Ilhas vivem no desktop (atrás das janelas).
+//! `[[island]]`: onde cada ilha aparece (células da grade). Ilhas vivem no desktop (atrás das janelas).
+use crate::grid::{COLS, Cells, ROWS};
 use serde::Deserialize;
 
-/// Âncora na área de trabalho do monitor (9 posições).
+/// Âncora (legado, antes da grade: só para migrar configs antigas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Anchor {
@@ -27,21 +28,6 @@ pub enum Anchor {
 }
 
 impl Anchor {
-    /// Valor no `config.toml` (`top-right`…).
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::TopLeft => "top-left",
-            Self::Top => "top",
-            Self::TopRight => "top-right",
-            Self::Left => "left",
-            Self::Center => "center",
-            Self::Right => "right",
-            Self::BottomLeft => "bottom-left",
-            Self::Bottom => "bottom",
-            Self::BottomRight => "bottom-right",
-        }
-    }
-
     /// Alinhamento `(x, y)` em -1/0/1.
     pub fn align(self) -> (i8, i8) {
         match self {
@@ -71,8 +57,19 @@ pub enum MonitorSel {
     All,
 }
 
+impl MonitorSel {
+    /// Valor no `config.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::All => "all",
+        }
+    }
+}
+
 /// Módulos de ilha conhecidos.
-pub const MODULES: &[&str] = &["nilo"];
+pub const MODULES: &[&str] = &["nilo", "tasks"];
 
 /// Uma ilha declarada em `config.toml`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -80,14 +77,19 @@ pub const MODULES: &[&str] = &["nilo"];
 pub struct Island {
     /// Identificador único (`[a-z0-9_-]`, 1–32).
     pub id: String,
-    /// Âncora.
+    /// Células da grade `[col, linha, largura, altura]` (0-based; ver [`crate::grid`]). `None` = config
+    /// antiga: sai de `anchor`/`size` ([`Island::cells`]) até a migração gravar.
     #[serde(default)]
-    pub anchor: Anchor,
-    /// Deslocamento em DIPs a partir da âncora (além da margem `space.edge`).
+    pub area: Option<[u8; 4]>,
+    /// Legado (antes da grade): âncora.
     #[serde(default)]
-    pub offset: [i32; 2],
-    /// Largura × altura máxima (DIPs); a Dev encolhe até o conteúdo.
-    pub size: [u32; 2],
+    pub anchor: Option<Anchor>,
+    /// Legado: deslocamento (ignorado).
+    #[serde(default)]
+    pub offset: Option<[i32; 2]>,
+    /// Legado: largura × altura máxima (DIPs).
+    #[serde(default)]
+    pub size: Option<[u32; 2]>,
     /// Monitores.
     #[serde(default)]
     pub monitor: MonitorSel,
@@ -108,17 +110,48 @@ pub(crate) fn valid_id(s: &str) -> bool {
 }
 
 impl Island {
+    /// Células ocupadas. Config antiga: largura pela `size` numa tela nominal de 1920 DIPs (célula de
+    /// 160), altura toda, encostada no lado da `anchor`.
+    pub fn cells(&self) -> Cells {
+        if let Some(a) = self.area {
+            return Cells::from_arr(a);
+        }
+        let w = self.size.map_or(3, |s| ((s[0] as f32 / 160.0).round() as u8).clamp(1, COLS));
+        let x = match self.anchor.unwrap_or_default().align().0 {
+            -1 => 0,
+            0 => (COLS - w) / 2,
+            _ => COLS - w,
+        };
+        Cells { x, y: 0, w, h: ROWS }
+    }
+
+    /// Ainda no formato antigo (sem `area`).
+    pub fn legacy(&self) -> bool {
+        self.area.is_none()
+    }
+
+    /// Pode dividir monitor com `o` (`primary` × `secondary` ficam em monitores diferentes quando há dois).
+    pub fn shares_monitor(&self, o: &Self) -> bool {
+        !matches!((self.monitor, o.monitor), (MonitorSel::Primary, MonitorSel::Secondary) | (MonitorSel::Secondary, MonitorSel::Primary))
+    }
+
     pub(crate) fn validate(&self, errs: &mut Vec<String>) {
         let id = &self.id;
         if !valid_id(id) {
             errs.push(format!("island '{id}': id deve ser [a-z0-9_-], 1–32"));
         }
-        let [w, h] = self.size;
-        if !(48..=1600).contains(&w) || !(48..=1600).contains(&h) {
+        if let Some(a) = self.area
+            && !Cells::from_arr(a).valid()
+        {
+            errs.push(format!("island '{id}': area fora da grade {COLS}×{ROWS} ([col, linha, largura, altura], 0-based)"));
+        }
+        if let Some([w, h]) = self.size
+            && (!(48..=1600).contains(&w) || !(48..=1600).contains(&h))
+        {
             errs.push(format!("island '{id}': size fora de 48..1600"));
         }
         // `unsigned_abs`: `i32::MIN.abs()` estoura (em release vira negativo e passaria).
-        if self.offset.iter().any(|v| v.unsigned_abs() > 4000) {
+        if self.offset.is_some_and(|o| o.iter().any(|v| v.unsigned_abs() > 4000)) {
             errs.push(format!("island '{id}': offset fora de ±4000"));
         }
         if !MODULES.contains(&self.module.as_str()) {
@@ -131,17 +164,12 @@ impl Island {
 mod tests {
     use super::*;
 
-    /// `key()` (gravado pelas Opções) volta à mesma âncora pelo serde: os dois nomes não divergem.
     #[test]
-    fn anchor_key_round_trips() {
-        #[derive(Deserialize)]
-        struct W {
-            anchor: Anchor,
-        }
-        use Anchor::*;
-        for a in [TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight] {
-            let w: W = toml::from_str(&format!("anchor = \"{}\"", a.key())).unwrap();
-            assert_eq!(w.anchor, a);
-        }
+    fn legacy_converts_to_cells() {
+        let i: Island = toml::from_str("id = \"dev\"\nanchor = \"top-right\"\nsize = [400, 640]\nmodule = \"nilo\"").unwrap();
+        assert!(i.legacy());
+        assert_eq!(i.cells(), Cells { x: 9, y: 0, w: 3, h: 8 });
+        let j: Island = toml::from_str("id = \"t\"\narea = [0, 0, 9, 8]\nmodule = \"tasks\"").unwrap();
+        assert_eq!(j.cells(), Cells { x: 0, y: 0, w: 9, h: 8 });
     }
 }

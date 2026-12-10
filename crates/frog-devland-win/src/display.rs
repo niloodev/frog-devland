@@ -54,6 +54,8 @@ pub enum Event {
     Hotkey,
     /// O atalho já é de outro programa (não registrou).
     HotkeyTaken,
+    /// Atalho do modo layout (Win+Shift+G).
+    Layout,
 }
 
 /// Aparência atual do sistema; `None` se o WinRT não responder.
@@ -125,6 +127,8 @@ fn refresh_theme() {
 
 /// Id do atalho global.
 const HOTKEY_ID: i32 = 1;
+/// Win+Shift+G: modo layout (grade). Win+L trava a sessão mesmo com Shift.
+const LAYOUT_ID: i32 = 2;
 
 /// Timer de janela que agrupa rajadas de `WM_SETTINGCHANGE`.
 const SETTINGS_TIMER: usize = 1;
@@ -147,6 +151,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     match msg {
         WM_DISPLAYCHANGE => emit(Event::Displays),
         windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY if wp.0 == HOTKEY_ID as usize => emit(Event::Hotkey),
+        windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY if wp.0 == LAYOUT_ID as usize => emit(Event::Layout),
         // Rajadas (troca de tema manda várias): agrupa e relê uma vez no `WM_TIMER`.
         WM_SETTINGCHANGE => {
             // SAFETY: timer da própria janela (re-armar só reinicia o prazo).
@@ -222,6 +227,7 @@ fn run(sink: Sink, tid: &AtomicU32, ready: &std::sync::mpsc::SyncSender<()>) {
         if !hotkey {
             emit(Event::HotkeyTaken);
         }
+        let layout = RegisterHotKey(Some(hwnd), LAYOUT_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'G')).is_ok();
         refresh_theme();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -237,6 +243,9 @@ fn run(sink: Sink, tid: &AtomicU32, ready: &std::sync::mpsc::SyncSender<()>) {
         }
         if hotkey {
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_ID);
+        }
+        if layout {
+            let _ = UnregisterHotKey(Some(hwnd), LAYOUT_ID);
         }
         let _ = DestroyWindow(hwnd);
     }

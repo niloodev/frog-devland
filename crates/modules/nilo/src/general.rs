@@ -40,7 +40,7 @@ impl Nilo {
         let (dot, state) = match (self.wsl_op, w.running) {
             (WslOp::Stopping(_), _) => (l.caution(), "Desligando…"),
             (WslOp::Starting(_), false) => (l.caution(), "Ligando…"),
-            (_, true) => (l.success(), "Ligado"),
+            (_, true) => (l.accent, "Ligado"),
             _ => (l.text_tertiary(), "Desligado"),
         };
         // Estado no padrão único (bolinha + estado depois do título), igual ao Android Studio.
@@ -140,10 +140,10 @@ impl Nilo {
     fn port_row<'a>(&'a self, l: &Look, r: PortRow<'a>) -> Element<'a, Msg> {
         let port = r.port();
         // Quem: processo do Windows, container (Docker) ou repasse do WSL sem container conhecido.
-        let (who, target, tip, accent) = match r {
-            PortRow::Docker(_, c) => (format!("{} · Docker", c.name), Some(Target::Container(c.id.clone())), "Segure para parar o container", true),
-            PortRow::Win(p) if crate::is_wsl_port(p) => ("WSL".to_owned(), None, "", true),
-            PortRow::Win(p) => (p.name.trim_end_matches(".exe").to_owned(), Some(Target::Process(p.pid)), "Segure para encerrar o processo", false),
+        let (who, target, tip) = match r {
+            PortRow::Docker(_, c) => (format!("{} · Docker", c.name), Some(Target::Container(c.id.clone())), "Segure para parar o container"),
+            PortRow::Win(p) if crate::is_wsl_port(p) => ("WSL".to_owned(), None, ""),
+            PortRow::Win(p) => (p.name.trim_end_matches(".exe").to_owned(), Some(Target::Process(p.pid)), "Segure para encerrar o processo"),
         };
         let text = Row::new()
             .push(ui::strong(l, format!(":{port}")).width(56))
@@ -158,7 +158,7 @@ impl Nilo {
                 hold::icon(l, icons::STOP, tip, prog, Msg::HoldStart(t), Msg::HoldEnd)
             }
         };
-        let dot = container(ui::dot(if accent { l.accent } else { l.success() }, ui::DOT)).center(ui::LIST_LEAD);
+        let dot = container(ui::dot(l.accent, ui::DOT)).center(ui::LIST_LEAD);
         kit::line(Row::new().push(dot).push(text).push(open).push(kill).spacing(ui::PAD).align_y(Alignment::Center), ui::ROW_H_1)
     }
 
