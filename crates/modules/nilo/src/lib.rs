@@ -266,7 +266,7 @@ impl Nilo {
             self.distro_up = false;
             self.distro_check = None;
         }
-        let cleanup = self.cleanup.configure(&cfg.claude).map(Msg::Cleanup);
+        let cleanup = Task::batch([self.cleanup.configure(&cfg.claude).map(Msg::Cleanup), self.options.configure(&cfg.claude).map(Msg::Options)]);
         self.cfg = cfg.clone();
         self.title = format!("WSL · {}", cfg.distro);
         self.projects.fix_side(cfg);
@@ -399,7 +399,7 @@ impl Nilo {
                     Tab::Projects => self.projects.ensure(&self.cfg, ready).map(Msg::Projects),
                     // Desenvolvimento lê o lado WSL e o Windows (inclui os AVDs do Android).
                     Tab::Dev => Task::batch([self.dev.ensure(&self.cfg.distro, ready).map(Msg::Dev), self.android.ensure(&self.cfg).map(Msg::Android)]),
-                    Tab::Options => self.options.ensure().map(Msg::Options),
+                    Tab::Options => self.options.ensure(&self.cfg.claude).map(Msg::Options),
                     Tab::Cleanup => {
                         let docker = if ready { self.cleanup.ensure_docker(&self.cfg.distro).map(Msg::Cleanup) } else { Task::none() };
                         Task::batch([self.cleanup.ensure().map(Msg::Cleanup), self.android.ensure(&self.cfg).map(Msg::Android), self.cleanup_avds(), docker])

@@ -278,8 +278,9 @@ impl Nilo {
                 .spacing(ui::GAP)
                 .align_y(Alignment::Center);
             mcp.push(option_row_fill(l, "Endereço", url.into()));
-            let action: Element<'_, Msg> = match (&self.cleanup.claude, o.registering, &o.registered) {
-                (None, _, _) => ui::caption(l, "claude.exe não encontrado").color(l.text_tertiary()).into(),
+            let action: Element<'_, Msg> = match (&o.claude, o.registering, &o.registered) {
+                (None, _, _) if o.loading => one_line(ui::caption(l, "Procurando o claude.exe…").color(l.text_secondary())),
+                (None, _, _) => one_line(ui::caption(l, "claude.exe não encontrado").color(l.text_secondary())),
                 (Some(_), true, _) => ui::caption(l, "Registrando…").color(l.text_secondary()).into(),
                 (Some(exe), false, r) => {
                     let b = iced::widget::button(container(ui::body(l, "Registrar").color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press(om(options::Msg::RegisterMcp(exe.clone(), port))).style(ui::button_accent(l));

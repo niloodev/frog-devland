@@ -38,8 +38,10 @@ pub enum Folder {
 /// Mensagens da aba.
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// Leitura do sistema: iniciar com o Windows, distros, perfis do Windows Terminal.
-    Loaded(bool, Vec<String>, Vec<String>),
+    /// Leitura do sistema: iniciar com o Windows, distros, perfis do Windows Terminal, `claude.exe`.
+    Loaded(bool, Vec<String>, Vec<String>, Option<PathBuf>),
+    /// `claude.exe` procurado de novo (o `nilo.claude` da config mudou).
+    ClaudeFound(Option<PathBuf>),
     /// Liga/desliga iniciar com o Windows.
     Autostart(bool),
     /// Resultado de gravar o registro.
@@ -73,11 +75,15 @@ pub struct Options {
     pub distros: Vec<String>,
     /// Perfis do Windows Terminal.
     pub profiles: Vec<String>,
-    loading: bool,
+    /// Lendo o sistema (registro, distros, perfis, `claude.exe`).
+    pub(crate) loading: bool,
+    claude_cfg: String,
     /// Gravando.
     pub saving: bool,
     /// Último erro (gravar config/registro).
     pub error: Option<String>,
+    /// `claude.exe` (lido com o resto ao abrir a aba; `None` também enquanto lê).
+    pub claude: Option<PathBuf>,
     /// Registro no Claude Code: em curso / resultado.
     pub registering: bool,
     /// Ver [`Options::registering`].
@@ -196,9 +202,9 @@ fn register_mcp(exe: &std::path::Path, port: u16) -> Result<(), String> {
     Err(msg)
 }
 
-fn load() -> Msg {
+fn load(claude: &str) -> Msg {
     let distros = frog_devland_win::registry::wsl_distros().into_iter().map(|d| d.name).collect();
-    Msg::Loaded(frog_devland_win::registry::autostart_enabled(), distros, read_profiles())
+    Msg::Loaded(frog_devland_win::registry::autostart_enabled(), distros, read_profiles(), actions::claude_exe(claude))
 }
 
 /// Caminho Linux de uma pasta escolhida em `\\wsl.localhost\<distro>\…` (ou `\\wsl$\…`). Puro.
@@ -219,13 +225,29 @@ impl Options {
     }
 
     /// Lê o sistema ao abrir a aba.
-    pub fn ensure(&mut self) -> Task<Msg> {
-        // Uma leitura por sessão (registro, distros, settings.json do WT); não a cada visita.
+    /// `claude` = `nilo.claude` (vazio = busca de `actions::claude_exe`).
+    pub fn ensure(&mut self, claude: &str) -> Task<Msg> {
+        // Uma leitura por sessão (registro, distros, settings.json do WT, claude.exe); não a cada visita.
         if self.loading || self.autostart.is_some() {
             return Task::none();
         }
         self.loading = true;
-        actions::bg(load)
+        self.claude_cfg = claude.to_owned();
+        let cfg = claude.to_owned();
+        actions::bg(move || load(&cfg))
+    }
+
+    /// Config nova: se o `nilo.claude` mudou e a aba já leu, procura só o `claude.exe` de novo.
+    pub fn configure(&mut self, claude: &str) -> Task<Msg> {
+        if self.claude_cfg == claude {
+            return Task::none();
+        }
+        self.claude_cfg = claude.to_owned();
+        if self.autostart.is_none() {
+            return Task::none();
+        }
+        let cfg = claude.to_owned();
+        actions::bg(move || Msg::ClaudeFound(actions::claude_exe(&cfg)))
     }
 
     fn save(&mut self, c: Change) -> Task<Msg> {
@@ -238,8 +260,10 @@ impl Options {
     /// Aplica uma mensagem.
     pub fn update(&mut self, m: Msg, cfg: &frog_devland_config::Nilo, wsl_ready: bool) -> Task<Msg> {
         match m {
-            Msg::Loaded(a, d, p) => {
+            Msg::ClaudeFound(c) => self.claude = c,
+            Msg::Loaded(a, d, p, c) => {
                 self.loading = false;
+                self.claude = c;
                 self.autostart = Some(a);
                 self.distros = d;
                 self.profiles = p;

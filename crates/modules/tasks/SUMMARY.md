@@ -11,6 +11,7 @@
 | `Tasks::{update, view, subscription, set_visible, set_dark, set_width, store, data_dir, debug_open}` | contrato de módulo (`MODULES.md`) | `debug_open` só para o `debug-shot` |
 | `Tasks::apply_external` / `mcp::{tools, owns, call, image_name, append_image}` | MCP | `tasks_*` (ver `frog-devland-mcp`); imagens lidas/gravadas pelo app fora da UI (`read_png`, `store_png`) |
 | `io` | `load`, `save` (tmp + rename), `store_rgba`/`store_png` (PNG; MCP grava os bytes originais), `load_rgba` (descrição no painel ≤ 1600 px e ~3 Mpx), `delete_images` (também as `.thumb.png` antigas), `paste` | só `img\` com nome `[0-9a-f]{1,32}.png`; `symlink_metadata` (não segue link); PNG ≤ 32 MiB e ≤ 16 Mpx (recusado antes de alocar) |
+| `assets/tarefas/SKILL.md` | skill global `/tarefas` | cópia manual para `~/.claude/skills/tarefas` (o app não instala); o fluxo de colunas está na própria skill |
 
 ## Telas
 - **Quadro** (`board.rs`): visual em `docs/DESIGN.md` › Task Land; `col_width` divide a largura (260–480; menos que isso rola na horizontal), cada coluna rola na vertical; hover do cartão por `widget::hover` (sem mensagem); "+ Nova tarefa" (link) vira cartão no lugar.
