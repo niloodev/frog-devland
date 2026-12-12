@@ -50,7 +50,7 @@ impl Nilo {
             kit::line(kit::tip(l, hold::wide(l, icons::DELETE, label, p, Msg::HoldStart(t), Msg::HoldEnd), tip), ui::CONTROL_H + ui::GAP)
         };
         let busy_line = |label: &'static str| kit::line(kit::busy(l, label, self.phase(SPIN)), ui::CONTROL_H + ui::GAP);
-        let retry = || Some(action(l, icons::REFRESH, "Tentar", Some(Msg::Cleanup(cleanup::Msg::Refresh)), false).width(kit::BUTTON_W).into());
+        let retry = || Some(action(l, icons::REFRESH, "Tentar de novo", Some(Msg::Cleanup(cleanup::Msg::Refresh)), false).width(kit::BUTTON_WIDE_W).into());
 
         // Disco C:: livre × total (cor pelo nível, como a Memória) e o último ganho.
         let mut disk: Vec<Element<'_, Msg>> = Vec::new();
@@ -101,7 +101,7 @@ impl Nilo {
                     v.push(if job == Some(&Job::Prune) {
                         busy_line("Limpando o Docker…")
                     } else {
-                        hold_btn(Target::Prune, "Segure para limpar imagens soltas", "Imagens sem tag e cache de build (containers e volumes ficam)")
+                        hold_btn(Target::Prune, "Segure para limpar imagens soltas e build", "Imagens sem tag e cache de build (containers e volumes ficam)")
                     });
                     v
                 }
@@ -112,7 +112,7 @@ impl Nilo {
         // Emuladores: tamanho e wipe (só parados).
         let emus: Vec<Element<'_, Msg>> = match (self.android.env.as_ref(), &c.avds) {
             (Some(e), _) if !e.sdk && e.avds.as_ref().is_ok_and(Vec::is_empty) => {
-                vec![kit::notice(l, icons::WARNING, "Android SDK não encontrado", ui::caption(l, "Defina nilo.android_sdk na config.").into(), None)]
+                vec![kit::notice(l, icons::WARNING, "Android SDK não encontrado", ui::caption(l, "Informe a pasta em android_sdk.").into(), Some(crate::general::open_config(l)))]
             }
             (Some(crate::android::Env { avds: Err(err), .. }), _) => vec![kit::notice(l, icons::WARNING, "Não deu para ler os emuladores", ui::caption(l, err.as_str()).into(), None)],
             (Some(crate::android::Env { avds: Ok(list), .. }), _) if list.is_empty() => {
@@ -146,7 +146,7 @@ impl Nilo {
             // Ainda procurando o `claude.exe` (lido junto com o resto).
             kit::line(kit::skeleton(l, self.phase(SHINE), Length::Fill, ui::CONTROL_H), ui::CONTROL_H + ui::GAP)
         } else if c.claude.is_none() {
-            kit::notice(l, icons::WARNING, "claude.exe não encontrado", ui::caption(l, "Defina nilo.claude na config.").into(), None)
+            kit::notice(l, icons::WARNING, "claude.exe não encontrado", ui::caption(l, "Instale o Claude Code ou informe o caminho em claude.").into(), Some(crate::general::open_config(l)))
         } else if c.opening {
             busy_line("Abrindo o Claude Code…")
         } else {

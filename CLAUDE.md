@@ -9,8 +9,16 @@
 - `vendor/iced_wgpu` tem patch (`DEVLAND_PATCH.md`); reaplicar ao atualizar o iced.
 - Captura do renderer (vale com a tela bloqueada): `cargo build --release -p frog-devland --features debug-shot` + `DEVLAND_DEBUG_SHOT=<pasta>`.
 
+## Design com o Impeccable (toda mudança de UI)
+Skill `impeccable` (global, em `~/.claude/skills/impeccable`; se faltar, avise e siga com `docs/DESIGN.md`).
+- **Antes de editar**: carregue a skill no modo *Operate* e leia `reference/operate.md` e `reference/craft-floor.md`. Tela nova: `shape` primeiro. Ajuste: o comando do caso (`layout`, `typeset`, `clarify`, `quieter`, `harden`…).
+- **Quem manda**: pedido do usuário > `docs/DESIGN.md` (Fluent do Windows 11) > Impeccable. Padrão novo entra no `docs/DESIGN.md`. Decisão de UX: perguntar antes.
+- **App nativo (iced)**: não usar `detect`, `live`, `generate` nem `hooks` (só leem web). A evidência visual é a captura `debug-shot`, no escuro e no claro, sempre com uma cópia da config (`--config`).
+- **No fim**: `critique` nas telas alteradas, feita pelo `visual-reviewer`. P0 e P1 se resolvem na hora; P2 e P3 vão ao usuário.
+
 ## Workflow obrigatório por feature
 Feature só está concluída depois de:
 1. `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` verdes.
 2. Rodar **em paralelo** os 4 agentes sobre o diff: `security-reviewer`, `performance-reviewer`, `docs-reviewer`, `visual-reviewer` (`.claude/agents/`).
+   Com UI, passe ao `visual-reviewer` as telas alteradas, a pasta das capturas e o caminho absoluto da skill `impeccable`.
 3. Resolver os achados. Se houver UI, pedir a validação visual do usuário em execução (trabalho autônomo: acumular em `docs/VALIDAR.md`).

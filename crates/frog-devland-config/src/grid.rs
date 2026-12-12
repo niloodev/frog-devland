@@ -5,6 +5,8 @@
 pub const COLS: u8 = 12;
 /// Linhas da grade.
 pub const ROWS: u8 = 8;
+/// Células mínimas que uma vizinha empurrada mantém (largura e altura).
+pub const MIN_PUSHED: u8 = 2;
 
 /// Retângulo de células.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -40,38 +42,6 @@ impl Cells {
         let (ax2, ay2, bx2, by2) = (u16::from(self.x) + u16::from(self.w), u16::from(self.y) + u16::from(self.h), u16::from(o.x) + u16::from(o.w), u16::from(o.y) + u16::from(o.h));
         u16::from(self.x) < bx2 && u16::from(o.x) < ax2 && u16::from(self.y) < by2 && u16::from(o.y) < ay2
     }
-
-    /// Contém a célula `(cx, cy)`.
-    pub fn contains(self, cx: u8, cy: u8) -> bool {
-        (self.x..self.x.saturating_add(self.w)).contains(&cx) && (self.y..self.y.saturating_add(self.h)).contains(&cy)
-    }
-}
-
-/// Retângulo `(x, y, w, h)` das células `c` numa área `(w, h)` com `gap` na borda e entre células
-/// (mesma conta do posicionamento em px, aqui em DIPs para desenhar a grade). Puro.
-pub fn rect(area: (f32, f32), gap: f32, c: Cells) -> (f32, f32, f32, f32) {
-    let cw = ((area.0 - gap * (f32::from(COLS) + 1.0)) / f32::from(COLS)).max(1.0);
-    let ch = ((area.1 - gap * (f32::from(ROWS) + 1.0)) / f32::from(ROWS)).max(1.0);
-    let x = gap + f32::from(c.x) * (cw + gap);
-    let y = gap + f32::from(c.y) * (ch + gap);
-    (x, y, f32::from(c.w) * cw + f32::from(c.w.saturating_sub(1)) * gap, f32::from(c.h) * ch + f32::from(c.h.saturating_sub(1)) * gap)
-}
-
-/// Célula sob o ponto `(px, py)` (DIPs) na área `(w, h)`; fora da área, a da borda. Puro.
-pub fn cell_at(area: (f32, f32), p: (f32, f32)) -> (u8, u8) {
-    let cx = (p.0 / area.0.max(1.0) * f32::from(COLS)).floor().clamp(0.0, f32::from(COLS - 1)) as u8;
-    let cy = (p.1 / area.1.max(1.0) * f32::from(ROWS)).floor().clamp(0.0, f32::from(ROWS - 1)) as u8;
-    (cx, cy)
-}
-
-/// Células mais próximas de um retângulo `(x, y, w, h)` (DIPs) na área `(w, h)`. Puro.
-pub fn snap(area: (f32, f32), r: (f32, f32, f32, f32)) -> Cells {
-    let (fw, fh) = (area.0.max(1.0) / f32::from(COLS), area.1.max(1.0) / f32::from(ROWS));
-    let x0 = (r.0 / fw).round().clamp(0.0, f32::from(COLS - 1)) as u8;
-    let y0 = (r.1 / fh).round().clamp(0.0, f32::from(ROWS - 1)) as u8;
-    let x1 = ((r.0 + r.2) / fw).round().clamp(f32::from(x0) + 1.0, f32::from(COLS)) as u8;
-    let y1 = ((r.1 + r.3) / fh).round().clamp(f32::from(y0) + 1.0, f32::from(ROWS)) as u8;
-    Cells { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
 /// Maior retângulo dentro de `want` (preso a um dos 4 cantos) que não sobrepõe `others`. `None` se nem
@@ -208,17 +178,6 @@ mod tests {
         assert!(a.overlaps(Cells { x: 8, y: 7, w: 1, h: 1 }));
         assert!(!Cells { x: 10, y: 0, w: 3, h: 1 }.valid());
         assert!(!Cells { x: 0, y: 0, w: 0, h: 1 }.valid());
-        assert!(b.contains(11, 7) && !b.contains(8, 0));
-    }
-
-    #[test]
-    fn rect_and_snap_round_trip() {
-        let area = (1920.0, 1040.0);
-        let c = Cells { x: 9, y: 0, w: 3, h: 8 };
-        let r = rect(area, 16.0, c);
-        assert!((r.0 + r.2 - (1920.0 - 16.0)).abs() < 0.01, "encosta na margem direita");
-        assert_eq!(snap(area, r), c);
-        assert_eq!(cell_at(area, (1919.0, 1039.0)), (11, 7));
     }
 
     #[test]

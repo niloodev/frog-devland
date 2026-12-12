@@ -7,13 +7,19 @@ use frog_devland_config::edit::Change;
 use frog_devland_ui::icons::{self, Icon};
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::text::Wrapping;
-use iced::widget::{Row, Space, container, pick_list, toggler};
+use iced::widget::{Row, Space, container, toggler};
 use iced::{Alignment, Element, Length};
 
 /// Coluna do nome nas linhas de variável.
 const NAME_W: f32 = 128.0;
 /// Coluna do nome nas grades (ferramentas, informações do WSL) e na linha do disco.
 const TOOL_NAME_W: f32 = 88.0;
+/// Recuo das linhas de opção: o rótulo começa no x do título do cartão, como nas outras abas.
+const OPTION_INDENT: iced::Padding = iced::Padding { left: ui::LIST_LEAD + ui::PAD, ..iced::Padding::ZERO };
+/// Largura das listas de escolha nas Opções.
+const SELECT_W: f32 = 148.0;
+/// Coluna do valor "usado / total" nas barras do WSL.
+const USAGE_W: f32 = 108.0;
 /// Largura da janela (DIP) a partir da qual as grades têm 2 colunas.
 const GRID_2_COLS: f32 = 560.0;
 
@@ -35,6 +41,17 @@ fn kv<'a>(l: &Look, name: &'a str, name_w: f32, value: Element<'a, Msg>, trailin
     kit::line(r, ui::METRIC_H)
 }
 
+/// Linha "nome usado / total ▬▬" (memória e disco do WSL).
+pub(crate) fn usage_row<'a>(l: &Look, name: &'a str, used: u64, total: u64, color: iced::Color) -> Element<'a, Msg> {
+    let value = Row::new()
+        // Largura fixa: as barras de memória e disco começam no mesmo x.
+        .push(ui::body(l, format!("{} / {}", crate::gib_n(used), gib(total))).wrapping(Wrapping::None).width(USAGE_W))
+        .push(container(ui::meter(l, frac(used, total), color)).width(Length::Fill).center_y(ui::METRIC_H))
+        .spacing(ui::PAD)
+        .align_y(Alignment::Center);
+    kv(l, name, TOOL_NAME_W, value.into(), None)
+}
+
 /// Ferramentas encontradas em grade de 2 colunas (nome + versão), linhas de 28.
 fn tool_grid<'a>(l: &Look, tools: &'a [Tool], cols: usize) -> Vec<Element<'a, Msg>> {
     let found: Vec<(&str, &str)> = tools.iter().filter_map(|t| Some((t.name, t.version.as_deref()?))).collect();
@@ -47,7 +64,7 @@ fn tool_grid<'a>(l: &Look, tools: &'a [Tool], cols: usize) -> Vec<Element<'a, Ms
 /// Pares "nome valor" em grade de `cols` (1 ou 2) colunas, linhas de 28 (valor vazio = "instalado").
 fn pair_grid<'a>(l: &Look, pairs: Vec<(&'a str, &'a str)>, cols: usize) -> Vec<Element<'a, Msg>> {
     let cell = |&(name, value): &(&'a str, &'a str)| -> Element<'a, Msg> {
-        let v: Element<'a, Msg> = if value.is_empty() { one_line(ui::caption(l, "instalado")) } else { one_line(ui::body(l, value)) };
+        let v: Element<'a, Msg> = if value.is_empty() { one_line(ui::body(l, "instalado").color(l.text_secondary())) } else { one_line(ui::body(l, value)) };
         Row::new().push(container(ui::body(l, name).color(l.text_secondary()).wrapping(Wrapping::None)).width(TOOL_NAME_W).clip(true)).push(v).spacing(ui::PAD).align_y(Alignment::Center).width(Length::Fill).into()
     };
     pairs
@@ -65,14 +82,14 @@ fn pair_grid<'a>(l: &Look, pairs: Vec<(&'a str, &'a str)>, cols: usize) -> Vec<E
 /// Linha de opção com o controle ocupando o resto (caminho de pasta).
 fn option_row_fill<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Element<'a, Msg> {
     let r = Row::new().push(ui::body(l, label).wrapping(Wrapping::None)).push(container(control).width(Length::Fill)).spacing(ui::PAD).align_y(Alignment::Center);
-    kit::line(r, ui::ROW_H_1 + ui::SPACE_XS)
+    kit::line(container(r).padding(OPTION_INDENT), ui::ROW_H_1 + ui::SPACE_XS)
 }
 
 /// Linha de opção (32): rótulo à esquerda, controle à direita.
 fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Element<'a, Msg> {
     // Rótulo numa linha só (sem quebrar) e o controle encostado à direita: cabe na largura mínima.
     let r = Row::new().push(ui::body(l, label).wrapping(Wrapping::None)).push(Space::new().width(Length::Fill)).push(control).spacing(ui::GAP).align_y(Alignment::Center);
-    kit::line(r, ui::ROW_H_1 + ui::SPACE_XS)
+    kit::line(container(r).padding(OPTION_INDENT), ui::ROW_H_1 + ui::SPACE_XS)
 }
 
 fn copy_button<'a>(l: &Look, copied: bool, var: usize, part: Option<usize>) -> Element<'a, Msg> {
@@ -110,17 +127,20 @@ impl Nilo {
         // Distro: a linha de informações (limite de memória, WSL, kernel, rede) entra no painel WSL.
         // Em grade de 2 colunas (como as ferramentas): ocupa a largura toda em janela larga.
         let i = &d.info;
-        // Posições fixas (Limite|Rede, WSL|Kernel), "—" no que faltar; nada se não leu nenhuma.
+        // Posições fixas (Rede|WSL, Kernel|Limite), "—" no que faltar; nada se não leu nenhuma. O limite sai
+        // daqui quando já aparece na barra de memória.
         let none = i.memory.is_none() && i.networking.is_none() && i.version.is_none() && i.kernel.is_none();
         let extra = if none {
             Vec::new()
         } else {
-            let pairs = vec![
-                ("Limite", i.memory.as_deref().unwrap_or("—")),
+            let mut pairs = vec![
                 ("Rede", i.networking.as_deref().unwrap_or("—")),
                 ("WSL", i.version.as_deref().unwrap_or("—")),
                 ("Kernel", i.kernel.as_deref().map_or("—", |k| k.split('-').next().unwrap_or(k))),
             ];
+            if !(w.running && w.mem.is_some() && self.wsl_limit().is_some()) {
+                pairs.push(("Limite", i.memory.as_deref().unwrap_or("—")));
+            }
             pair_grid(l, pairs, self.grid_cols())
         };
         let distro = self.wsl_panel(l, w, extra);
@@ -130,19 +150,12 @@ impl Nilo {
             None => disk_rows.push(kit::notice(l, icons::INFO, "Disco não encontrado", ui::caption(l, "A distro não tem ext4.vhdx registrado.").into(), None)),
             Some(disk) => {
                 // Uma barra só: usado dentro da distro sobre o ocupado no Windows (como a Memória na Geral).
-                let used: Element<'_, Msg> = match d.used {
-                    Some(u) => Row::new()
-                        .push(ui::body(l, format!("{} / {}", crate::gib_n(u), gib(disk.alloc))).wrapping(Wrapping::None))
-                        .push(container(ui::meter(l, frac(u, disk.alloc), l.accent)).width(Length::Fill).center_y(ui::METRIC_H))
-                        .spacing(ui::PAD)
-                        .align_y(Alignment::Center)
-                        .into(),
-                    None if self.wsl_ready() => kit::skeleton(l, self.phase(SHINE), Length::Fill, 8.0),
-                    None => one_line(ui::body(l, gib(disk.alloc))),
-                };
                 // Sem o `df` (WSL desligado) mostra só o ocupado no Windows. Coluna do nome igual à da grade.
-                let label = if d.used.is_none() && !self.wsl_ready() { "No Windows" } else { "Em uso" };
-                disk_rows.push(kv(l, label, TOOL_NAME_W, used, None));
+                disk_rows.push(match d.used {
+                    Some(u) => kit::tip(l, usage_row(l, "Em uso", u, disk.alloc, l.accent), "Usado na distro / ocupado no Windows"),
+                    None if self.wsl_ready() => kv(l, "Em uso", TOOL_NAME_W, kit::skeleton(l, self.phase(SHINE), Length::Fill, 8.0), None),
+                    None => kv(l, "No Windows", TOOL_NAME_W, one_line(ui::body(l, gib(disk.alloc))), None),
+                });
                 // Compactar: esparso (sparseVhd) libera com fstrim e o WSL ligado; senão diskpart
                 // com o WSL parado.
                 let can = d.can_compact(self.wsl_gate());
@@ -260,8 +273,10 @@ impl Nilo {
             geral.push(option_row(l, "Monitor", kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
         }
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, "Geral", status, None), geral));
-        // Layout: redimensionar = puxar a borda da ilha; mover = Win+Shift+G (o mapa daqui saiu: pesava a aba).
-        panels.push(kit::panel(l, kit::header(l, icons::GRID, "Layout", None, None), vec![kit::line(ui::caption(l, "Borda da ilha redimensiona · Win+Shift+G move").color(l.text_secondary()), ui::ROW_H_1)]));
+        // Layout: só os gestos e atalhos (o mapa daqui saiu: pesava a aba).
+        let hint = |what: &'static str, how: &'static str| option_row(l, what, ui::caption(l, how).into());
+        let hints = vec![hint("Redimensionar", "Arraste a borda da ilha"), hint("Mover as ilhas", "Win+Shift+G"), hint("Trazer para a frente", "Win+Shift+D")];
+        panels.push(kit::panel(l, kit::header(l, icons::GRID, "Layout", None, None), hints));
         // MCP: servidor local (Claude Code e outros).
         let on = o.ctx.mcp.is_some();
         let meta = match &o.ctx.mcp {
@@ -298,22 +313,18 @@ impl Nilo {
             };
             mcp.push(option_row(l, "Claude Code", action));
         }
-        panels.push(kit::panel(l, kit::header(l, icons::PLUG, "MCP", meta, None), mcp));
+        panels.push(kit::panel(l, kit::header(l, icons::SERVER, "MCP", meta, None), mcp));
         // WSL e terminais.
         let pick = |opts: Vec<String>, cur: &str, key: &'static str| -> Element<'_, Msg> {
             let selected = opts.iter().find(|p| p.as_str() == cur).cloned();
-            pick_list(opts, selected, move |v: String| set(Change::NiloText(key, v))).text_size(ui::BODY.0).padding([4, 8]).width(Length::Fixed(160.0)).into()
+            kit::select(l, opts, selected, SELECT_W, move |v| set(Change::NiloText(key, v)))
         };
         let mut msys = vec!["(nenhum)".to_owned()];
         msys.extend(o.profiles.iter().cloned());
         let msys_cur = if self.cfg.msys_profile.is_empty() { "(nenhum)" } else { self.cfg.msys_profile.as_str() };
         let msys_pick: Element<'_, Msg> = {
             let selected = msys.iter().find(|p| p.as_str() == msys_cur).cloned();
-            pick_list(msys, selected, move |v: String| set(Change::NiloText("msys_profile", if v == "(nenhum)" { String::new() } else { v })))
-                .text_size(ui::BODY.0)
-                .padding([4, 8])
-                .width(Length::Fixed(160.0))
-                .into()
+            kit::select(l, msys, selected, SELECT_W, move |v| set(Change::NiloText("msys_profile", if v == "(nenhum)" { String::new() } else { v })))
         };
         let term = vec![
             option_row(l, "Distro do WSL", pick(o.distros.clone(), &self.cfg.distro, "distro")),

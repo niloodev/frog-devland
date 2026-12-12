@@ -83,12 +83,24 @@ impl Edit {
         }
     }
 
+    /// Máximo de caracteres (os limites do store: passar deles perderia o texto ao gravar).
+    fn max(&self) -> usize {
+        match self {
+            Edit::BoardName(_) | Edit::NewColumn(_) | Edit::ColumnName(..) | Edit::NewLabel(_) => store::limits::NAME,
+            Edit::NewTask(..) | Edit::Title(_) => store::limits::TITLE,
+            Edit::NewCheck(_) | Edit::Check(..) => store::limits::CHECK,
+        }
+    }
+
     fn set(&mut self, v: String) {
         match self {
             Edit::BoardName(s) | Edit::NewTask(_, s) | Edit::NewColumn(s) | Edit::ColumnName(_, s) | Edit::Title(s) | Edit::NewCheck(s) | Edit::Check(_, s) | Edit::NewLabel(s) => *s = v,
         }
     }
 }
+
+/// Título de uma tarefa criada antes de alguém escrever.
+const UNTITLED: &str = "Sem título";
 
 /// Filtros do quadro.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -128,8 +140,10 @@ pub enum Msg {
     Input(String),
     /// Enter no campo.
     Submit,
-    /// Esc / perdeu o teclado: fecha o campo (o título e itens confirmam).
+    /// Esc: cancela o arrasto ou fecha o campo ("novo …" descarta; os demais gravam), a pesquisa ou o painel.
     Escape,
+    /// Limpar a pesquisa e os filtros.
+    ClearAll,
     /// Pesquisa: começar, texto, limpar.
     SearchStart,
     /// Ver [`Msg::SearchStart`].
@@ -189,8 +203,8 @@ pub enum Msg {
 /// Qual menu nativo voltou.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-    /// Do quadro.
-    Board,
+    /// Do quadro (o que estava aberto ao abrir o menu).
+    Board(u64),
     /// De filtro.
     Filter,
     /// Da coluna.
@@ -201,6 +215,14 @@ pub enum Menu {
     Priority,
     /// Etiquetas.
     Labels,
+}
+
+/// Descrição em edição: a tarefa, o texto do editor ao abrir e a descrição gravada naquele momento.
+#[derive(Debug, Clone, Default)]
+struct BodyOf {
+    task: u64,
+    start: String,
+    saved: String,
 }
 
 /// O que está na tela.
@@ -223,12 +245,18 @@ pub struct Tasks {
     changed_at: Option<std::time::Instant>,
     view: Option<View>,
     edit: Option<Edit>,
+    /// Valor do campo ao abrir: igual ao fechar = nada a gravar (o MCP pode ter mudado nesse meio-tempo).
+    edit_from: String,
+    /// Criada pelo "Nova tarefa" do topo e ainda aberta: some ao fechar se continuar intocada.
+    draft: Option<u64>,
     searching: bool,
     query: String,
     filter: Filter,
     drag: drag::Drag,
     /// Descrição em edição.
     body: Option<text_editor::Content>,
+    /// De quem é a descrição em edição.
+    body_of: BodyOf,
     /// Descrição renderizada (parse no `update`, nunca no `view`).
     md: iced::widget::markdown::Content,
     /// Mês do calendário aberto.
@@ -331,6 +359,13 @@ impl Tasks {
 
     /// Aplica `op` e agenda a gravação. Erro vira aviso.
     fn apply(&mut self, op: Op) -> (Result<u64, String>, Task<Msg>) {
+        // Trocar de quadro fecha o painel antes (grava campos e descrição no quadro certo); vale para o MCP.
+        let leaves = match &op {
+            Op::CreateBoard { .. } | Op::DeleteBoard { .. } => true,
+            Op::SetActive { board } => self.store.as_ref().and_then(Store::active_board).is_some_and(|b| b.id != *board),
+            _ => false,
+        };
+        let back = if leaves && self.store.is_some() { self.update(Msg::Back) } else { Task::none() };
         let Some(s) = self.store.as_mut() else { return (Err("tarefas ainda carregando".into()), Task::none()) };
         // Imagens só da tarefa excluída (ou das tarefas da coluna/quadro excluídos) saem do disco depois.
         let before = deleted_images(s, &op);
@@ -342,9 +377,9 @@ impl Tasks {
         };
         let r = s.apply(op, now());
         if let Err(e) = &r {
-            return (r.clone(), self.fail(e.clone()));
+            return (r.clone(), Task::batch([back, self.fail(e.clone())]));
         }
-        let mut tasks = vec![self.schedule_save()];
+        let mut tasks = vec![back, self.schedule_save()];
         if images {
             self.failed.clear();
             tasks.push(self.sync_images());
@@ -449,10 +484,24 @@ impl Tasks {
         }
     }
 
-    /// Fecha o campo aberto; `submit` = Enter (cria/confirma). Título e itens confirmam também ao sair.
+    /// A tarefa do "Nova tarefa" do topo fechou: apaga se ninguém escreveu nem mudou nada nela.
+    fn drop_draft(&mut self) -> Task<Msg> {
+        let Some(id) = self.draft.take() else { return Task::none() };
+        let blank = self.store.as_ref().is_some_and(|s| {
+            s.task_pos(id).is_some_and(|(_, c, _)| c == 0)
+                && s.task(id).is_some_and(|t| t.title == UNTITLED && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
+        });
+        if blank { self.apply(Op::DeleteTask { task: id }).1 } else { Task::none() }
+    }
+
+    /// Fecha o campo aberto gravando o que há nele (Esc nos campos de "novo" descarta antes, em `update`);
+    /// `submit` = Enter: nos de tarefa e item, reabre outro.
     fn commit_edit(&mut self, submit: bool) -> Task<Msg> {
         let Some(e) = self.edit.take() else { return Task::none() };
         let v = e.value().trim().to_owned();
+        if matches!(e, Edit::BoardName(_) | Edit::ColumnName(..) | Edit::Title(_) | Edit::Check(..)) && v == self.edit_from.trim() {
+            return Task::none();
+        }
         let board = self.store.as_ref().and_then(Store::active_board).map(|b| b.id);
         let open = match self.view_now() {
             View::Task(id) => Some(id),
@@ -460,23 +509,29 @@ impl Tasks {
         };
         let op = match e {
             Edit::BoardName(_) if !v.is_empty() => board.map(|b| Op::UpdateBoard { board: b, name: Some(v), emoji: None }),
-            Edit::ColumnName(c, _) if !v.is_empty() => Some(Op::UpdateColumn { column: c, name: Some(v), tone: None }),
+            Edit::ColumnName(c, _) if !v.is_empty() => Some(Op::UpdateColumn { column: c, name: Some(v), tone: None, done: None }),
             Edit::Title(_) if !v.is_empty() => open.map(|t| Op::UpdateTask { task: t, title: Some(v), body: None, labels: None, priority: None, due: None }),
             Edit::Check(c, _) if !v.is_empty() => open.map(|t| Op::UpdateCheck { task: t, check: c, text: Some(v), done: None }),
-            Edit::NewTask(c, _) if submit && !v.is_empty() => {
+            Edit::NewTask(c, _) if !v.is_empty() => {
                 let (_, t) = self.apply(Op::CreateTask { column: c, title: v, body: None, index: None, labels: None, priority: None, due: None });
+                if !submit {
+                    return t;
+                }
                 // Enter cria e já abre outro campo na mesma coluna (como no Notion).
                 self.edit = Some(Edit::NewTask(c, String::new()));
                 return Task::batch([t, focus(ID_INPUT)]);
             }
-            Edit::NewColumn(_) if submit && !v.is_empty() => board.map(|b| Op::CreateColumn { board: b, name: v, tone: None, index: None }),
-            Edit::NewCheck(_) if submit && !v.is_empty() => {
+            Edit::NewColumn(_) if !v.is_empty() => board.map(|b| Op::CreateColumn { board: b, name: v, tone: None, index: None }),
+            Edit::NewCheck(_) if !v.is_empty() => {
                 let Some(t) = open else { return Task::none() };
                 let (_, task) = self.apply(Op::AddCheck { task: t, text: v });
+                if !submit {
+                    return task;
+                }
                 self.edit = Some(Edit::NewCheck(String::new()));
                 return Task::batch([task, focus(ID_INPUT)]);
             }
-            Edit::NewLabel(_) if submit && !v.is_empty() => {
+            Edit::NewLabel(_) if !v.is_empty() => {
                 let (Some(b), Some(t)) = (board, open) else { return Task::none() };
                 let n = self.store.as_ref().and_then(Store::active_board).map_or(0, |b| b.labels.len());
                 let tone = store::Tone::ALL[(n + 1) % store::Tone::ALL.len()];
@@ -502,14 +557,19 @@ impl Tasks {
     /// Fecha o editor da descrição gravando o texto.
     fn finish_body(&mut self) -> Task<Msg> {
         let Some(c) = self.body.take() else { return Task::none() };
-        let View::Task(id) = self.view_now() else { return Task::none() };
-        let text = c.text();
-        // O editor termina com "\n" a mais; sem mudança, não grava.
-        let text = text.strip_suffix('\n').unwrap_or(&text).to_owned();
-        if self.store.as_ref().and_then(|s| s.task(id)).is_some_and(|t| t.body == text) {
+        let BodyOf { task: id, start, saved } = std::mem::take(&mut self.body_of);
+        let text = editor_text(&c);
+        let Some(now) = self.store.as_ref().and_then(|s| s.task(id)).map(|t| t.body.clone()) else { return Task::none() };
+        // Sem mudança no editor, não grava (nem desfaz o que o MCP mudou enquanto ele estava aberto).
+        if text == start || text == now {
             return Task::none();
         }
-        self.apply(Op::UpdateTask { task: id, title: None, body: Some(text), labels: None, priority: None, due: None }).1
+        let (text, warn) = merge_body(text, &saved, &now);
+        let (r, t) = self.apply(Op::UpdateTask { task: id, title: None, body: Some(text), labels: None, priority: None, due: None });
+        if warn && r.is_ok() {
+            return Task::batch([t, self.fail("A descrição mudou enquanto você editava: as duas versões ficaram".into())]);
+        }
+        t
     }
 
     /// Aplica uma mensagem.
@@ -551,12 +611,14 @@ impl Tasks {
             Msg::StartEdit(e) => {
                 let t = self.commit_edit(false);
                 let b = self.finish_body();
+                self.edit_from = e.value().to_owned();
                 self.edit = Some(e);
                 return Task::batch([t, b, focus(ID_INPUT), select_all(ID_INPUT)]);
             }
             Msg::Input(v) => {
                 if let Some(e) = self.edit.as_mut() {
-                    e.set(v.chars().take(store::limits::TITLE).collect());
+                    let max = e.max();
+                    e.set(v.chars().take(max).collect());
                 }
             }
             Msg::Submit => return self.commit_edit(true),
@@ -572,6 +634,10 @@ impl Tasks {
                 if matches!(self.edit, Some(Edit::NewTask(..) | Edit::NewColumn(_) | Edit::NewCheck(_) | Edit::NewLabel(_))) {
                     self.edit = None;
                     return Task::none();
+                }
+                // Desistiu da tarefa nova sem escrever nada: fecha o painel (e a tarefa some).
+                if self.draft.is_some() && self.draft == self.open_id() && matches!(&self.edit, Some(Edit::Title(v)) if v.trim().is_empty()) {
+                    return self.update(Msg::Back);
                 }
                 if self.edit.is_some() {
                     return self.commit_edit(false);
@@ -601,32 +667,41 @@ impl Tasks {
                 self.query_lc.clear();
                 self.searching = false;
             }
+            Msg::ClearAll => {
+                self.filter = Filter::default();
+                return self.update(Msg::SearchClear);
+            }
             Msg::BoardMenu => return self.board_menu(),
             Msg::FilterMenu => return self.filter_menu(),
             Msg::ColumnMenu(c) => return self.column_menu(c),
             Msg::Picked(menu, id) => return self.picked(menu, id),
             Msg::NewTop => {
                 let Some(col) = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.first()).map(|c| c.id) else { return Task::none() };
-                let (r, t) = self.apply(Op::CreateTask { column: col, title: "Sem título".into(), body: None, index: Some(0), labels: None, priority: None, due: None });
+                let back = self.update(Msg::Back);
+                let (r, t) = self.apply(Op::CreateTask { column: col, title: UNTITLED.into(), body: None, index: Some(0), labels: None, priority: None, due: None });
                 if let Ok(id) = r {
                     let o = self.update(Msg::Open(id));
+                    self.draft = Some(id);
+                    self.edit_from.clear();
                     self.edit = Some(Edit::Title(String::new()));
-                    return Task::batch([t, o, focus(ID_INPUT)]);
+                    return Task::batch([back, t, o, focus(ID_INPUT)]);
                 }
-                return t;
+                return Task::batch([back, t]);
             }
             Msg::Drag(d) => return self.drag_msg(d),
             Msg::Open(id) => {
-                let t = self.commit_edit(false);
+                // Campo e descrição abertos são da tarefa que sai: gravam antes de trocar.
+                let t = Task::batch([self.commit_edit(false), self.finish_body()]);
+                let d = if self.draft == Some(id) { Task::none() } else { self.drop_draft() };
                 self.view = Some(View::Task(id));
                 self.cal = None;
                 self.hold = None;
                 self.reparse(id);
-                return Task::batch([t, self.sync_images()]);
+                return Task::batch([t, d, self.sync_images()]);
             }
             Msg::Back => {
                 let t = self.commit_edit(false);
-                let b = self.finish_body();
+                let b = Task::batch([self.finish_body(), self.drop_draft()]);
                 self.view = Some(View::Board);
                 self.cal = None;
                 self.hold = None;
@@ -656,16 +731,23 @@ impl Tasks {
             }
             Msg::BodyEdit => {
                 let t = self.commit_edit(false);
-                let text = self.open_task().map(|x| x.body.clone()).unwrap_or_default();
-                let mut c = text_editor::Content::with_text(&text);
+                let Some((task, saved)) = self.open_task().map(|x| (x.id, x.body.clone())) else { return t };
+                let mut c = text_editor::Content::with_text(&saved);
+                self.body_of = BodyOf { task, start: editor_text(&c), saved };
                 c.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
                 self.body = Some(c);
                 return Task::batch([t, focus(ID_BODY)]);
             }
             Msg::Body(a) => {
                 if let Some(c) = self.body.as_mut() {
-                    // Teto da descrição: não deixa crescer além (colar algo enorme é ignorado).
-                    let big = matches!(&a, text_editor::Action::Edit(text_editor::Edit::Paste(p)) if p.len() + c.text().len() > store::limits::BODY);
+                    // Teto da descrição: não deixa crescer além (senão o texto se perderia ao gravar).
+                    let grow = match &a {
+                        text_editor::Action::Edit(text_editor::Edit::Paste(p)) => p.len(),
+                        text_editor::Action::Edit(text_editor::Edit::Insert(ch)) => ch.len_utf8(),
+                        text_editor::Action::Edit(text_editor::Edit::Enter | text_editor::Edit::Indent) => 4,
+                        _ => 0,
+                    };
+                    let big = grow > 0 && grow + c.text().len() > store::limits::BODY;
                     if !big {
                         c.perform(a);
                     }
@@ -722,6 +804,7 @@ impl Tasks {
                 {
                     self.hold = None;
                     if let View::Task(id) = self.view_now() {
+                        self.draft = None;
                         let b = self.update(Msg::Back);
                         return Task::batch([self.apply(Op::DeleteTask { task: id }).1, b]);
                     }
@@ -809,6 +892,8 @@ impl Tasks {
         let col = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.first()).map(|c| c.id);
         // Cada passo começa sem arrasto (o simulado do passo 3 não fica pendurado).
         self.drag = drag::Drag::default();
+        // E sem gravar o campo do passo 2 (sair de um campo com texto cria a tarefa).
+        self.edit = None;
         // Passo 3: arrasto simulado (de preferência um cartão com capa) parado sobre a 2ª coluna.
         if n % 4 == 3 {
             let b = self.store.as_ref().and_then(Store::active_board);
@@ -831,5 +916,147 @@ impl Tasks {
             }
             _ => self.update(Msg::Back),
         }
+    }
+}
+
+/// Texto do editor sem o "\n" que ele acrescenta no fim.
+fn editor_text(c: &text_editor::Content) -> String {
+    let t = c.text();
+    t.strip_suffix('\n').unwrap_or(&t).to_owned()
+}
+
+/// Descrição a gravar: `text` do editor, sabendo que ele abriu com `saved` e o store agora tem `now`. Se só
+/// acrescentaram no fim (ex.: imagem pelo MCP), junta; se mudaram o resto, ficam as duas (`true` = avisar). Puro.
+fn merge_body(text: String, saved: &str, now: &str) -> (String, bool) {
+    if now == saved {
+        return (text, false);
+    }
+    match now.strip_prefix(saved) {
+        Some(added) => (text + added, false),
+        None => (format!("{text}\n\n---\n\n{now}"), true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tasks() -> (Tasks, u64) {
+        let s = Store::new();
+        let col = s.active_board().unwrap().columns[0].id;
+        (Tasks { store: Some(s), today: Date::parse("2026-12-12"), ..Tasks::default() }, col)
+    }
+
+    fn titles(t: &Tasks) -> Vec<String> {
+        t.store.as_ref().and_then(Store::active_board).unwrap().columns.iter().flat_map(|c| c.tasks.iter().map(|x| x.title.clone())).collect()
+    }
+
+    #[test]
+    fn click_outside_saves_and_esc_discards() {
+        let (mut t, col) = tasks();
+        let _ = t.update(Msg::StartEdit(Edit::NewTask(col, "Ligar".into())));
+        let _ = t.keyboard_lost();
+        assert_eq!(titles(&t), ["Ligar"]);
+        assert!(t.edit.is_none(), "clicar fora não reabre o campo");
+        let _ = t.update(Msg::StartEdit(Edit::NewTask(col, "Outra".into())));
+        let _ = t.update(Msg::Escape);
+        assert_eq!(titles(&t), ["Ligar"]);
+        let _ = t.update(Msg::StartEdit(Edit::NewTask(col, "Mais uma".into())));
+        let _ = t.update(Msg::Submit);
+        assert_eq!(titles(&t), ["Ligar", "Mais uma"]);
+        assert!(matches!(&t.edit, Some(Edit::NewTask(_, v)) if v.is_empty()), "Enter reabre");
+    }
+
+    fn body(t: &Tasks, id: u64) -> String {
+        t.store.as_ref().unwrap().task(id).unwrap().body.clone()
+    }
+
+    fn new_task(t: &mut Tasks, col: u64, title: &str, b: &str) -> u64 {
+        t.apply(Op::CreateTask { column: col, title: title.into(), body: Some(b.into()), index: None, labels: None, priority: None, due: None }).0.unwrap()
+    }
+
+    fn type_body(t: &mut Tasks, s: &str) {
+        let _ = t.update(Msg::Body(text_editor::Action::Edit(text_editor::Edit::Paste(std::sync::Arc::new(s.into())))));
+    }
+
+    fn set_body(id: u64, b: &str) -> Op {
+        Op::UpdateTask { task: id, title: None, body: Some(b.into()), labels: None, priority: None, due: None }
+    }
+
+    #[test]
+    fn body_stays_with_its_task() {
+        let (mut t, col) = tasks();
+        let (a, b) = (new_task(&mut t, col, "A", "corpo A"), new_task(&mut t, col, "B", "corpo B"));
+        let _ = t.update(Msg::Open(a));
+        let _ = t.update(Msg::BodyEdit);
+        type_body(&mut t, "!");
+        let _ = t.update(Msg::Open(b));
+        let _ = t.update(Msg::Back);
+        assert_eq!((body(&t, a).as_str(), body(&t, b).as_str()), ("corpo A!", "corpo B"));
+        // Rascunho só com descrição sobrevive a abrir outro cartão.
+        let _ = t.update(Msg::NewTop);
+        let d = t.open_id().unwrap();
+        let _ = t.update(Msg::BodyEdit);
+        type_body(&mut t, "nota");
+        let _ = t.update(Msg::Open(b));
+        assert_eq!(body(&t, d), "nota");
+    }
+
+    #[test]
+    fn outside_changes_are_kept() {
+        let (mut t, col) = tasks();
+        let a = new_task(&mut t, col, "A", "texto");
+        let _ = t.update(Msg::Open(a));
+        // Abrir e fechar sem digitar não desfaz o que mudou por fora.
+        let _ = t.update(Msg::BodyEdit);
+        let _ = t.apply_external(set_body(a, "novo"));
+        let _ = t.update(Msg::BodyDone);
+        assert_eq!(body(&t, a), "novo");
+        let _ = t.update(Msg::StartEdit(Edit::Title("A".into())));
+        let _ = t.apply_external(Op::UpdateTask { task: a, title: Some("B".into()), body: None, labels: None, priority: None, due: None });
+        let _ = t.keyboard_lost();
+        assert_eq!(titles(&t), ["B"]);
+        assert_eq!(merge_body("ab".into(), "a", "a"), ("ab".into(), false));
+        assert_eq!(merge_body("ab".into(), "a", "a+img"), ("ab+img".into(), false));
+        assert_eq!(merge_body("ab".into(), "a", "z"), ("ab\n\n---\n\nz".into(), true));
+    }
+
+    #[test]
+    fn switching_board_closes_the_task() {
+        let (mut t, col) = tasks();
+        let a = new_task(&mut t, col, "A", "x");
+        let first = t.store.as_ref().unwrap().active;
+        let _ = t.update(Msg::Open(a));
+        let _ = t.update(Msg::StartEdit(Edit::BoardName("Um".into())));
+        let _ = t.update(Msg::Input("Renomeado".into()));
+        let _ = t.apply_external(Op::CreateBoard { name: "Dois".into(), emoji: None });
+        assert!(t.view_now() == View::Board && t.edit.is_none());
+        let s = t.store.as_ref().unwrap();
+        assert_eq!(s.boards.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Renomeado", "Dois"]);
+        // "Confirmar exclusão" vale para o quadro do menu, não para o que o MCP abriu depois.
+        let _ = t.picked(Menu::Board(first), 3);
+        assert_eq!(t.store.as_ref().unwrap().boards.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Dois"]);
+    }
+
+    #[test]
+    fn blank_draft_goes_away() {
+        let (mut t, _) = tasks();
+        let _ = t.update(Msg::NewTop);
+        assert_eq!(titles(&t), ["Sem título"]);
+        let _ = t.update(Msg::Escape);
+        assert!(titles(&t).is_empty() && t.view_now() == View::Board, "Esc sem escrever");
+        let _ = t.update(Msg::NewTop);
+        let _ = t.update(Msg::NewTop);
+        assert_eq!(titles(&t).len(), 1, "a anterior, vazia, some");
+        // Perder o foco (menu nativo de prioridade) não apaga; com algo mudado, fica ao fechar.
+        let _ = t.keyboard_lost();
+        let id = t.open_id().unwrap();
+        let _ = t.apply(Op::UpdateTask { task: id, title: None, body: None, labels: None, priority: Some(Some(Priority::High)), due: None });
+        let _ = t.update(Msg::Back);
+        assert_eq!(titles(&t), ["Sem título"]);
+        let _ = t.update(Msg::NewTop);
+        let _ = t.update(Msg::Input("Escrita".into()));
+        let _ = t.update(Msg::Back);
+        assert_eq!(titles(&t), ["Escrita", "Sem título"]);
     }
 }

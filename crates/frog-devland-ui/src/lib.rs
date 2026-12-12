@@ -2,7 +2,6 @@
 //! (texto, cartões, botões, medidores). Toda cor/raio/tipografia de view sai daqui.
 pub mod follow;
 pub mod smooth;
-pub mod grid;
 pub mod icons;
 pub mod kit;
 
@@ -120,7 +119,7 @@ impl Look {
 
     /// Texto terciário (unidades, dicas).
     pub fn text_tertiary(&self) -> Color {
-        if self.dark { hex(0xFFFFFF, 0.545) } else { hex(0x000000, 0.447) }
+        if self.dark { hex(0xFFFFFF, 0.545) } else { hex(0x000000, 0.56) }
     }
 
     /// Fundo da janela: sólido sem material; com Mica/Acrylic, a mesma cor a `tint` (camada que
@@ -183,8 +182,12 @@ impl Look {
         if self.dark { hex(0x2C2C2C, 1.0) } else { hex(0xFFFFFF, 1.0) }
     }
 
-    /// Sombra de elevação: curta (cartão) ou longa (flyout).
+    /// Sombra de elevação: curta (cartão) ou longa (flyout). Nenhuma na CPU: o tiny-skia desenha a sombra
+    /// sem recorte (um cartão cortado na borda do quadro manchava o painel da tarefa); fica só o contorno.
     pub fn shadow(&self, lifted: bool) -> iced::Shadow {
+        if cpu_renderer() {
+            return iced::Shadow::default();
+        }
         // Fluent: ~0,28 no escuro, ~0,14 no claro; levantado um pouco mais forte e mais difuso.
         let (y, blur, a) = match (lifted, self.dark) {
             (false, true) => (1.0, 2.0, 0.28),

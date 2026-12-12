@@ -53,38 +53,51 @@ impl Nilo {
             (_, true, None) => ui::caption(l, "Em execução").into(),
             _ => ui::caption(l, "Ligue para usar o Docker e as pastas do WSL").into(),
         };
+        let mem = match (self.wsl_op, w.mem, self.wsl_limit()) {
+            (WslOp::Stopping(_), ..) => None,
+            (_, Some(m), Some(limit)) if w.running => Some(crate::views_dev::usage_row(l, "Memória", m, limit, l.level(frac(m, limit)))),
+            _ => None,
+        };
         let info = container(info).padding(iced::Padding { left: ui::LIST_LEAD + ui::PAD, ..iced::Padding::ZERO });
         let stopping = matches!(self.wsl_op, WslOp::Stopping(_));
         let first = if w.running {
-            action(l, icons::TERMINAL, self.cfg.terminal_profile.as_str(), (!stopping).then_some(Msg::Terminal), true)
+            // O perfil do Windows Terminal fica na dica.
+            kit::tip(l, action(l, icons::TERMINAL, "Abrir terminal", (!stopping).then_some(Msg::Terminal), true).width(Length::Fill), self.cfg.terminal_profile.as_str())
         } else {
-            action(l, icons::PLAY, "Ligar", (self.wsl_op == WslOp::Idle).then_some(Msg::StartWsl), true)
+            action(l, icons::PLAY, "Ligar", (self.wsl_op == WslOp::Idle).then_some(Msg::StartWsl), true).width(Length::Fill).into()
         };
-        let mut buttons = Row::new().push(first.width(Length::Fill)).spacing(ui::GAP).align_y(Alignment::Center);
+        let mut buttons = Row::new().push(first).spacing(ui::GAP).align_y(Alignment::Center);
         if w.running && !stopping {
             let p = hold::progress(self.hold.as_ref(), &Target::Wsl);
             buttons = buttons.push(hold::framed(l, icons::POWER, "Segure para desligar", p, Msg::HoldStart(Target::Wsl), Msg::HoldEnd));
         }
         // Informações (extra) antes dos botões; os botões ocupam a largura toda (como os Atalhos).
-        let mut body = vec![kit::line(info, 24.0)];
+        let mut body = vec![mem.unwrap_or_else(|| kit::line(info, 24.0))];
         body.extend(extra);
         body.push(kit::line(buttons, ui::CONTROL_H + ui::GAP));
         kit::panel(l, head, body)
     }
 
+    /// Limite de memória do WSL (`memory=` do `.wslconfig`), se legível.
+    pub(crate) fn wsl_limit(&self) -> Option<u64> {
+        self.dev.info.memory.as_deref().and_then(crate::dev::size_bytes)
+    }
+
     fn system_panel(&self, l: &Look, s: &Sample) -> Element<'_, Msg> {
         let head = kit::header(l, icons::ACTIVITY, "Sistema", None, None);
         let spark = |v: Vec<f32>| ui::sparkline(l, v, l.accent, ui::SPARK_H);
+        // O gráfico fica no destaque; a partir de 80% o valor leva a cor do nível (nas barras, é a barra).
+        let hot = |f: f32| (f >= 0.8).then(|| l.level(f));
         let (ru, rt) = s.ram;
         let ram_f = frac(ru, rt);
         let mut rows = vec![
-            metric(l, "CPU", None, pct(s.cpu), spark(self.cpu.ordered())),
+            metric(l, "CPU", None, pct(s.cpu), hot(s.cpu), spark(self.cpu.ordered())),
             match s.gpu {
-                Some(g) => metric(l, "GPU", s.gpu_temp.map(|t| format!("{t} °C")), pct(g), spark(self.gpu.ordered())),
+                Some(g) => metric(l, "GPU", s.gpu_temp.map(|t| format!("{t} °C")), pct(g), hot(g), spark(self.gpu.ordered())),
                 // Gráfico vazio (mesma altura): nada pula se a GPU aparecer depois.
-                None => metric(l, "GPU", None, "—".to_owned(), spark(Vec::new())),
+                None => metric(l, "GPU", None, "—".to_owned(), None, spark(Vec::new())),
             },
-            metric(l, "Memória", None, format!("{} / {}", gib_n(ru), gib(rt)), ui::meter(l, ram_f, l.level(ram_f))),
+            metric(l, "Memória", None, format!("{} / {}", gib_n(ru), gib(rt)), None, ui::meter(l, ram_f, l.level(ram_f))),
         ];
         if let Some((used, total)) = s.vram {
             let f = total.map_or(0.0, |t| frac(used, t));
@@ -92,7 +105,7 @@ impl Nilo {
                 Some(t) => format!("{} / {}", gib_n(used), gib(t)),
                 None => gib(used),
             };
-            rows.push(metric(l, "VRAM", None, value, ui::meter(l, f, l.level(f))));
+            rows.push(metric(l, "VRAM", None, value, None, ui::meter(l, f, l.level(f))));
         }
         kit::panel(l, head, rows)
     }
@@ -184,13 +197,18 @@ pub(crate) fn action<'a>(l: &Look, i: Icon, label: &'a str, m: Option<Msg>, acce
     if accent { b.style(ui::button_accent(l)) } else { b.style(ui::button_subtle(l, false)) }
 }
 
+/// Botão dos avisos que se resolvem no `config.toml`.
+pub(crate) fn open_config<'a>(l: &Look) -> Element<'a, Msg> {
+    action(l, icons::DOC, "Abrir config", Some(Msg::Options(crate::options::Msg::OpenConfig)), false).width(kit::BUTTON_WIDE_W).into()
+}
+
 /// Linha de métrica (28): rótulo secundário (+ extra terciário), valor alinhado à direita, gráfico/barra.
-fn metric<'a>(l: &Look, label: &'static str, extra: Option<String>, value: String, graph: Element<'a, Msg>) -> Element<'a, Msg> {
+fn metric<'a>(l: &Look, label: &'static str, extra: Option<String>, value: String, color: Option<iced::Color>, graph: Element<'a, Msg>) -> Element<'a, Msg> {
     let mut name = Row::new().push(ui::body(l, label).color(l.text_secondary())).spacing(ui::SPACE_XS + ui::SPACE_XXS).align_y(Alignment::Center);
     if let Some(x) = extra {
         name = name.push(ui::caption(l, x).color(l.text_tertiary()));
     }
-    let value = container(ui::body(l, value)).width(VALUE_W).align_right(VALUE_W);
+    let value = container(ui::body(l, value).color(color.unwrap_or(l.text()))).width(VALUE_W).align_right(VALUE_W);
     // Caixa à esquerda vazia: o rótulo começa no mesmo x do título "Sistema" e das linhas das outras abas.
     let row = Row::new().push(iced::widget::Space::new().width(ui::LIST_LEAD)).push(container(name).width(LABEL_W)).push(value).push(container(graph).width(Length::Fill).center_y(ui::SPARK_H)).spacing(ui::PAD).align_y(Alignment::Center);
     kit::line(row, ui::METRIC_H)

@@ -176,6 +176,21 @@ pub fn parse_wslconfig(s: &str) -> (Option<String>, Option<String>) {
     (mem, net)
 }
 
+/// Bytes de um tamanho do `.wslconfig` ("8GB", "8192MB" ou só o número em bytes; base 1024). Puro.
+pub fn size_bytes(s: &str) -> Option<u64> {
+    let s = s.trim();
+    let (n, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+    let shift = match unit.trim().to_ascii_uppercase().as_str() {
+        "" | "B" => 0,
+        "K" | "KB" => 10,
+        "M" | "MB" => 20,
+        "G" | "GB" => 30,
+        "T" | "TB" => 40,
+        _ => return None,
+    };
+    n.parse::<u64>().ok()?.checked_mul(1 << shift).filter(|b| *b > 0)
+}
+
 /// Bytes usados na saída de `df -B1 --output=used /` (2ª linha). Puro.
 pub fn parse_df(out: &str) -> Option<u64> {
     out.lines().nth(1)?.trim().parse().ok()
@@ -503,6 +518,10 @@ mod tests {
         assert_eq!((m.as_deref(), n.as_deref()), (Some("8GB"), Some("mirrored")));
         assert_eq!(parse_df("    Used\n41012345600\n"), Some(41_012_345_600));
         assert_eq!(parse_df("lixo"), None);
+        assert_eq!((size_bytes("8GB"), size_bytes("8192 MB"), size_bytes("1024")), (Some(8 << 30), Some(8 << 30), Some(1024)));
+        for s in ["", "GB", "0GB", "8 gatos", "-1GB", "99999999999999999TB"] {
+            assert_eq!(size_bytes(s), None, "{s}");
+        }
         assert!(local_vhdx(r"C:\Users\eu\AppData\Local\Packages\X\LocalState\ext4.vhdx"));
         assert!(!local_vhdx(r"\\srv\x\ext4.vhdx"));
         assert!(diskpart_script(r"C:\a\ext4.vhdx").starts_with("select vdisk file=\"C:\\a\\ext4.vhdx\""));

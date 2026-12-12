@@ -12,7 +12,7 @@ mod surfaces;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use frog_devland_config::{Cells, Island, Loaded, MonitorSel};
+use frog_devland_config::{Island, Loaded, MonitorSel};
 use frog_devland_ui::{self as ui, Look, SystemColors};
 use iced::futures::executor::ThreadPool;
 use iced::futures::{SinkExt, StreamExt};
@@ -70,20 +70,12 @@ enum Msg {
     DebugShot(usize),
     /// Depuração: ir para a aba `n` da Dev (a captura vem depois).
     DebugTab(usize),
-    /// Uma janela mudou de tamanho (largura repassada à Dev).
+    /// Uma janela mudou de tamanho (repassado ao módulo).
     Resized(window::Id, iced::Size),
-    /// Arrasto de borda de uma ilha: começo (guia), andamento (prévia), fim (encaixar e empurrar).
-    Size(frog_devland_win::style::SizeEvent),
-    /// Janela-guia do arrasto pronta (HWND).
-    GuideStyled(Result<isize, String>),
-    /// Células mais próximas depois do arrasto.
-    Snapped(window::Id, Option<Cells>),
+    /// Áreas novas (borda solta ou Salvar no modo layout).
+    Areas(layout::Areas),
     /// Resultado de gravar áreas (borda, modo layout, Opções).
     AreaSaved(Result<(), String>),
-    /// Modo layout.
-    Layout(layout::Msg),
-    /// Janela do modo layout pronta (HWND).
-    LayoutStyled(Result<isize, String>),
 }
 
 /// Janela viva de uma ilha (uma por monitor com `monitor = "all"`).
@@ -94,8 +86,6 @@ struct Live {
     styled: bool,
     /// HWND após o estilo (0 antes): vigiado para "coberta".
     hwnd: isize,
-    /// Altura aplicada (DIPs) pelo conteúdo (Dev); `None` = a das células.
-    height: Option<u32>,
 }
 
 impl Live {
@@ -123,14 +113,8 @@ struct App {
     front: Option<std::time::Instant>,
     /// Módulo com o teclado ligado agora (campo de texto aberto).
     kbd: Option<&'static str>,
-    /// Modo layout aberto.
-    layout: Option<layout::Layout>,
     /// Estado do servidor MCP (`None` = desligado/subindo).
     mcp: Option<Result<u16, String>>,
-    /// Ilha com uma borda sendo arrastada (a Dev não ajusta a altura enquanto isso).
-    sizing: Option<window::Id>,
-    /// Guia do arrasto (só no renderer de CPU: cor-chave).
-    guide: Option<layout::Guide>,
 }
 
 impl App {
@@ -179,16 +163,17 @@ impl App {
         }
         for ((_, device), island) in wanted {
             let (id, open) = window::open(surfaces::window_settings());
-            self.live.insert(id, Live { island, device, styled: false, hwnd: 0, height: None });
+            self.live.insert(id, Live { island, device, styled: false, hwnd: 0 });
             tasks.push(open.map(Msg::Opened));
         }
+        self.nilo.set_copies(self.live.values().filter(|l| l.island.module == "nilo").count());
         Task::batch(tasks)
     }
 
     fn restyle(&self, wid: window::Id) -> Task<Msg> {
         let Some(l) = self.live.get(&wid) else { return Task::none() };
         let layer = self.layer();
-        surfaces::style_task(wid, &l.island, l.height, l.device.clone(), &self.loaded.theme, &self.look, layer).map(move |r| Msg::Styled(wid, r))
+        surfaces::style_task(wid, &l.island, l.device.clone(), &self.loaded.theme, &self.look, layer).map(move |r| Msg::Styled(wid, r))
     }
 
     /// HWNDs das ilhas do módulo `m`.
@@ -220,29 +205,6 @@ impl App {
         // O Windows negou o foco: os campos fecham (sem modo teclado preso).
         self.nilo.keyboard_lost();
         self.tasks.keyboard_lost().map(Msg::Tasks)
-    }
-
-    /// Ajusta a altura das janelas da Dev ao conteúdo (só se mudou; antes do estilo, o `Styled` aplica).
-    fn fit_dev(&mut self) -> Option<Task<Msg>> {
-        // Reposicionar no meio de um arrasto desfaria o arrasto; a altura entra no próximo ajuste.
-        if self.sizing.is_some() {
-            return None;
-        }
-        let h = self.nilo.wanted_height()?;
-        let mut tasks = Vec::new();
-        for (wid, l) in self.live.iter_mut().filter(|(_, l)| l.island.module == "nilo") {
-            let new = surfaces::fit_height(h);
-            if l.height == Some(new) {
-                continue;
-            }
-            l.height = Some(new);
-            if l.styled {
-                let id = *wid;
-                tasks.push(surfaces::resize_task(id, &l.island, Some(new), l.device.clone(), &self.loaded.theme).map(Msg::Layered));
-            }
-        }
-        // Nada a fazer = nenhuma `Task` (um `batch` vazio ainda ocuparia o executor a cada quadro).
-        (!tasks.is_empty()).then(|| Task::batch(tasks))
     }
 
     /// O que a aba Opções precisa da config (fora do `[nilo]`).
@@ -289,51 +251,36 @@ impl App {
         Task::batch(self.live.iter().filter(|(_, x)| x.styled).map(|(id, _)| surfaces::layer_task(*id, l).map(Msg::Layered)).collect::<Vec<_>>())
     }
 
-    /// Fim de um arrasto de borda: encaixa nas células mais próximas empurrando as vizinhas
-    /// (`grid::push`; ou volta) e grava todas as áreas que mudaram.
-    fn snapped(&mut self, wid: window::Id, c: Option<Cells>) -> Task<Msg> {
-        let Some(l) = self.live.get(&wid) else { return Task::none() };
-        let me = l.island.clone();
-        // A Dev tem a altura do conteúdo: a altura arrastada não conta, ficam as linhas de antes.
-        let c = c.map(|c| if l.height.is_some() { Cells { y: me.cells().y, h: me.cells().h, ..c } } else { c });
-        let neighbors: Vec<Island> = self.loaded.config.islands.iter().filter(|s| s.visible && s.id != me.id && s.shares_monitor(&me)).cloned().collect();
-        let others: Vec<Cells> = neighbors.iter().map(Island::cells).collect();
-        let pushed = c.and_then(|c| frog_devland_config::grid::push(me.cells(), c, &others, frog_devland_ui::grid::MIN_PUSHED));
-        let Some((n, out)) = pushed.filter(|(n, _)| *n != me.cells()) else { return self.restyle(wid) };
-        let mut changed: Vec<(String, [u8; 4])> = vec![(me.id.clone(), n.arr())];
-        changed.extend(neighbors.iter().zip(out).filter(|(s, c)| s.cells() != *c).map(|(s, c)| (s.id.clone(), c.arr())));
-        // Já na memória (o hot-reload confirma depois): reposiciona todas as cópias agora.
+    /// Grava as áreas novas e põe as ilhas no lugar já (o hot-reload confirma depois).
+    fn set_areas(&mut self, changed: layout::Areas) -> Task<Msg> {
         for (id, a) in &changed {
             for s in self.loaded.config.islands.iter_mut().filter(|s| &s.id == id) {
                 s.area = Some(*a);
             }
         }
-        let ids: Vec<window::Id> = self.live.iter_mut().filter_map(|(wid, x)| {
-            let a = changed.iter().find(|(id, _)| *id == x.island.id)?.1;
-            x.island.area = Some(a);
-            Some(*wid)
-        }).collect();
+        let ids: Vec<window::Id> = self
+            .live
+            .iter_mut()
+            .filter_map(|(wid, x)| {
+                let a = changed.iter().find(|(id, _)| *id == x.island.id)?.1;
+                x.island.area = Some(a);
+                Some(*wid)
+            })
+            .collect();
+        self.sync_layout();
         let dir = self.dir.clone();
         let save = io(move || frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Areas(changed)), Msg::AreaSaved);
         Task::batch(ids.into_iter().map(|id| self.restyle(id)).chain([save]).collect::<Vec<_>>())
     }
 
-    /// Começo de um arrasto de borda: abre a guia no monitor da ilha (só na CPU: a cor-chave não vale no wgpu).
-    fn size_start(&mut self, raw: isize) -> Task<Msg> {
-        let Some((wid, l)) = self.live.iter().find(|(_, l)| l.hwnd == raw && l.hwnd != 0) else { return Task::none() };
-        let wid = *wid;
-        self.sizing = Some(wid);
-        if !ui::cpu_renderer() || self.guide.is_some() {
-            return Task::none();
-        }
-        let (device, id) = (l.device.clone(), l.island.id.clone());
-        let Some(work) = frog_devland_win::monitors::work_area(device.as_deref()) else { return Task::none() };
-        let items: Vec<ui::grid::GridItem> = self.wanted().into_iter().filter(|(_, d)| *d == device).map(|(s, _)| ui::grid::GridItem::from_island(&s)).collect();
-        let Some(me) = items.iter().position(|it| it.id == id) else { return Task::none() };
-        let (gw, open) = window::open(surfaces::window_settings());
-        self.guide = Some(layout::Guide { wid: gw, island: wid, work, items, me, preview: None, want: None, gap: f32::from(self.loaded.theme.space.edge) });
-        let dark = self.look.dark;
-        open.then(move |_| surfaces::guide_task(gw, device.clone(), dark)).map(Msg::GuideStyled)
+    /// Retrato das ilhas para o arrasto das bordas e o modo layout, que respondem sem passar pelo iced.
+    fn sync_layout(&self) {
+        layout::set_world(layout::World {
+            look: self.look,
+            grid: surfaces::grid(&self.loaded.theme),
+            islands: self.wanted(),
+            windows: self.live.values().filter(|l| l.hwnd != 0).map(|l| (l.hwnd, l.key())).collect(),
+        });
     }
 
     /// Responde um pedido do MCP (a UI é a dona do store e do estado da Dev).
@@ -366,17 +313,6 @@ impl App {
         t
     }
 
-    /// Abre/fecha o modo layout.
-    fn toggle_layout(&mut self) -> Task<Msg> {
-        if let Some(l) = self.layout.take() {
-            return Task::batch(l.windows.keys().map(|id| window::close(*id)).collect::<Vec<_>>());
-        }
-        let (l, opens) = layout::Layout::open(&self.wanted(), f32::from(self.loaded.theme.space.edge));
-        self.layout = Some(l);
-        let look = self.look;
-        Task::batch(opens.into_iter().map(move |(id, device, open)| open.then(move |_| surfaces::overlay_task(id, device.clone(), &look)).map(Msg::LayoutStyled)).collect::<Vec<_>>())
-    }
-
     fn restyle_all(&self) -> Task<Msg> {
         Task::batch(self.live.keys().map(|id| self.restyle(*id)).collect::<Vec<_>>())
     }
@@ -395,11 +331,14 @@ impl App {
         self.look = Look::new(&self.loaded.theme, self.sys);
         self.iced_theme = ui::base(&self.look);
         self.tasks.set_dark(self.look.dark);
+        self.sync_layout();
     }
 }
 
 fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
+        // O iced ignora `close` de janela ainda não criada: a ilha dispensada antes de nascer fecha aqui.
+        Msg::Opened(wid) if !app.live.contains_key(&wid) => window::close(wid),
         Msg::Opened(wid) => Task::batch([app.restyle(wid), debug::later(Msg::DebugShot(0))]),
         Msg::Styled(wid, r) => {
             let h = match r {
@@ -414,7 +353,6 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     0
                 }
             };
-            let mut fix = Task::none();
             if let Some(l) = app.live.get_mut(&wid) {
                 l.styled = true;
                 l.hwnd = h;
@@ -424,13 +362,10 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 {
                     frog_devland_win::style::set_noactivate(s, false);
                 }
-                // A medida pode ter chegado enquanto o estilo rodava: reaplica a altura atual.
-                if let Some(height) = l.height {
-                    fix = surfaces::resize_task(wid, &l.island, Some(height), l.device.clone(), &app.loaded.theme).map(Msg::Layered);
-                }
             }
             app.sync_watch();
-            fix
+            app.sync_layout();
+            Task::none()
         }
         Msg::Layered(r) => {
             if let Err(e) = r {
@@ -444,29 +379,17 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if theme_changed {
                 app.set_look();
             }
-            // Tema (material/escuro) mudou: o DWM de todas precisa ser reaplicado. Teto (`size[1]`) novo: reajusta a altura.
+            // Tema (material/escuro) mudou: o DWM de todas precisa ser reaplicado.
             let t = app.reconcile(theme_changed);
-            match app.fit_dev() {
-                Some(f) => Task::batch([t, f]),
-                None => t,
-            }
+            app.sync_layout();
+            t
         }
         // Config inválida: mantém a anterior (erros já foram para o log na thread do watcher).
         Msg::Reloaded(Err(_)) => Task::none(),
         Msg::Closed(wid) => {
             app.live.remove(&wid);
-            // Ilha fechada no meio de um arrasto: o `End` não vem mais; solta a guia e o ajuste da Dev.
-            let orphan = app.sizing == Some(wid) || app.guide.as_ref().is_some_and(|g| g.island == wid);
-            if orphan {
-                app.sizing = None;
-                if let Some(g) = app.guide.take() {
-                    return window::close(g.wid);
-                }
-            }
-            if let Some(l) = app.layout.as_mut() {
-                l.windows.remove(&wid);
-            }
             app.sync_watch();
+            app.sync_layout();
             Task::none()
         }
         Msg::Display(frog_devland_win::display::Event::Displays) => {
@@ -493,6 +416,10 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Display(frog_devland_win::display::Event::Screen(on)) => {
             let was = app.paused();
             app.screen = on;
+            if !on {
+                // Bloqueou com a grade aberta: o botão pode ser solto lá fora.
+                frog_devland_win::overlay::stop();
+            }
             log_pause(was, app.paused(), if on { "tela visível" } else { "tela apagada/bloqueada" });
             nilo::set_paused(app.paused());
             app.nilo.set_visible(!app.paused());
@@ -545,41 +472,13 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Resized(wid, size) => {
             match app.live.get(&wid).map(|l| l.island.module.as_str()) {
-                Some("nilo") => app.nilo.set_width(size.width),
+                Some("nilo") => app.nilo.set_size(size.width, size.height - 2.0 * ui::WIN_PAD),
                 Some("tasks") => app.tasks.set_width(size.width),
                 _ => {}
             }
             Task::none()
         }
-        Msg::Size(frog_devland_win::style::SizeEvent::Start(raw)) => app.size_start(raw),
-        Msg::Size(frog_devland_win::style::SizeEvent::Sizing(raw, r)) => {
-            let g = surfaces::grid(&app.loaded.theme);
-            if let Some(gd) = app.guide.as_mut()
-                && let Some(l) = app.live.get(&gd.island).filter(|l| l.hwnd == raw)
-            {
-                let (x, y, w, h) = frog_devland_win::monitors::snap_tuple(gd.work, g, r);
-                let old = gd.items[gd.me].cells;
-                // A Dev tem a altura do conteúdo: só as colunas contam.
-                let want = if l.height.is_some() { Cells { x, w, ..old } } else { Cells { x, y, w, h } };
-                gd.set_want(want);
-            }
-            Task::none()
-        }
-        Msg::Size(frog_devland_win::style::SizeEvent::End(raw)) => {
-            // Só o fim do arrasto da ilha que começou (outras janelas nossas também têm a subclass).
-            let Some((wid, l)) = app.live.iter().find(|(id, l)| l.hwnd == raw && l.hwnd != 0 && app.sizing == Some(**id)) else { return Task::none() };
-            let wid = *wid;
-            let snap = surfaces::snap_task(wid, &app.loaded.theme, l.device.clone()).map(move |c| Msg::Snapped(wid, c));
-            app.sizing = None;
-            let close = app.guide.take().map_or_else(Task::none, |g| window::close(g.wid));
-            Task::batch([close, snap])
-        }
-        Msg::GuideStyled(Ok(_)) => Task::none(),
-        Msg::GuideStyled(Err(e)) => {
-            applog::write("erro", &format!("guia do arrasto: {e}"));
-            app.guide.take().map_or_else(Task::none, |g| window::close(g.wid))
-        }
-        Msg::Snapped(wid, c) => app.snapped(wid, c),
+        Msg::Areas(a) => app.set_areas(a),
         Msg::AreaSaved(r) => {
             if let Err(e) = r {
                 applog::write("erro", &format!("grade: {e}"));
@@ -589,24 +488,11 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             Task::none()
         }
-        Msg::Display(frog_devland_win::display::Event::Layout) => app.toggle_layout(),
-        Msg::LayoutStyled(Ok(_)) => Task::none(),
-        Msg::LayoutStyled(Err(e)) => {
-            applog::write("erro", &format!("modo layout: {e}"));
-            // Só fecha se ainda estiver aberto (o erro de outro monitor não pode reabrir).
-            if app.layout.is_some() { app.toggle_layout() } else { Task::none() }
-        }
-        Msg::Layout(m) => {
-            let Some(l) = app.layout.as_mut() else { return Task::none() };
-            match l.update(m) {
-                layout::Outcome::None => Task::none(),
-                layout::Outcome::Close => app.toggle_layout(),
-                layout::Outcome::Save(v) => {
-                    let dir = app.dir.clone();
-                    let save = io(move || frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Areas(v)), Msg::AreaSaved);
-                    Task::batch([app.toggle_layout(), save])
-                }
+        Msg::Display(frog_devland_win::display::Event::Layout) => {
+            if let Err(e) = layout::toggle() {
+                applog::write("erro", &format!("modo layout: {e}"));
             }
+            Task::none()
         }
         Msg::Unfocused => {
             app.nilo.keyboard_lost();
@@ -623,11 +509,8 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Task::batch([t, app.sync_keyboard()])
         }
         Msg::Nilo(m) => {
-            let t = Task::batch([app.nilo.update(m).map(Msg::Nilo), app.sync_keyboard()]);
-            match app.fit_dev() {
-                Some(f) => Task::batch([t, f]),
-                None => t,
-            }
+            let t = app.nilo.update(m).map(Msg::Nilo);
+            Task::batch([t, app.sync_keyboard()])
         }
         Msg::DebugShot(n) => {
             let shots = debug::shots(n, app.live.keys().copied().collect());
@@ -646,12 +529,6 @@ fn log_pause(was: bool, now: bool, why: &str) {
 
 fn view(app: &App, wid: window::Id) -> Element<'_, Msg> {
     let l = &app.look;
-    if let Some(v) = app.layout.as_ref().and_then(|x| x.view(l, wid)) {
-        return v.map(Msg::Layout);
-    }
-    if let Some(g) = app.guide.as_ref().filter(|g| g.wid == wid) {
-        return g.view(l).map(Msg::Layout);
-    }
     let body: Element<'_, Msg> = match app.live.get(&wid) {
         Some(x) if x.island.module == "nilo" => app.nilo.view(l).map(Msg::Nilo),
         Some(x) if x.island.module == "tasks" => app.tasks.view(l).map(Msg::Tasks),
@@ -677,8 +554,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if app.kbd.is_some() { iced::event::listen_with(unfocused) } else { Subscription::none() },
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
         if app.loaded.config.mcp.enabled { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
-        if any { Subscription::run(sized_events) } else { Subscription::none() },
-        if app.layout.is_some() { iced::event::listen_with(layout_keys) } else { Subscription::none() },
+        if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
 }
 
@@ -831,10 +707,7 @@ fn main() -> iced::Result {
                 screen: true,
                 front: None,
                 kbd: None,
-                layout: None,
                 mcp: None,
-                sizing: None,
-                guide: None,
             };
             app.tasks.set_dark(app.look.dark);
             let task = app.reconcile(false);
@@ -852,51 +725,16 @@ fn main() -> iced::Result {
     .run()
 }
 
-
-/// Enter/Esc no modo layout.
-fn layout_keys(e: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Msg> {
-    use iced::keyboard::{Event as K, Key, key::Named};
-    match e {
-        iced::Event::Keyboard(K::KeyPressed { key: Key::Named(Named::Enter), .. }) => Some(Msg::Layout(layout::Msg::Save)),
-        iced::Event::Keyboard(K::KeyPressed { key: Key::Named(Named::Escape), .. }) => Some(Msg::Layout(layout::Msg::Cancel)),
-        _ => None,
-    }
-}
-
-/// Arrasto de borda (subclass da ilha) → `Msg::Size`. O ouvinte do Win32 é fixo; cada assinatura troca o
-/// canal para onde ele manda.
-fn sized_events() -> impl iced::futures::Stream<Item = Msg> {
-    type Sink = iced::futures::channel::mpsc::UnboundedSender<frog_devland_win::style::SizeEvent>;
-    static SINK: std::sync::Mutex<Option<Sink>> = std::sync::Mutex::new(None);
+/// Grade (borda solta, Salvar do modo layout) → `Msg::Areas`.
+fn area_events() -> impl iced::futures::Stream<Item = Msg> {
     iced::stream::channel(2, async |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
         let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
-        *SINK.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx);
-        frog_devland_win::style::on_size_event(|h| {
-            if let Some(tx) = SINK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-                let _ = tx.unbounded_send(h);
-            }
+        layout::listen(move |a| {
+            let _ = tx.unbounded_send(a);
         });
-        use frog_devland_win::style::SizeEvent;
-        // `WM_SIZING` chega a cada movimento do mouse: junta o que acumulou (fica o último retângulo) e
-        // descarta retângulos repetidos; `Start`/`End` passam na ordem.
-        let mut last = None;
-        while let Some(first) = rx.next().await {
-            let mut batch = vec![first];
-            while let Ok(e) = rx.try_recv() {
-                if let (Some(SizeEvent::Sizing(..)), SizeEvent::Sizing(..)) = (batch.last(), e) {
-                    batch.pop();
-                }
-                batch.push(e);
-            }
-            for e in batch {
-                match e {
-                    SizeEvent::Sizing(_, r) if last == Some(r) => continue,
-                    SizeEvent::Sizing(_, r) => last = Some(r),
-                    _ => last = None,
-                }
-                if out.send(Msg::Size(e)).await.is_err() {
-                    return;
-                }
+        while let Some(a) = rx.next().await {
+            if out.send(Msg::Areas(a)).await.is_err() {
+                return;
             }
         }
     })

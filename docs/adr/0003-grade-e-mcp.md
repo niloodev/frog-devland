@@ -4,9 +4,11 @@
 | Antes | Agora |
 |---|---|
 | `anchor` + `offset` + `size` por ilha; nada impedia duas ilhas no mesmo lugar | área de trabalho de cada monitor em **12 × 8** células; `area = [col, linha, largura, altura]`; ilhas que podem dividir monitor **não se sobrepõem** (validação) |
-| Só a borda de dentro alargava a Dev | bordas que não encostam na grade redimensionam e **encaixam** ao soltar (recortam até a vizinha); modo layout (Win+Shift+G) e mapa nas Opções |
+| Só a borda de dentro alargava a Dev | bordas que não encostam na grade redimensionam e **encaixam** ao soltar (desde a I8, empurrando a vizinha); modo layout (Win+Shift+G) |
 
-Config antiga é migrada uma vez no boot (`edit::Change::Migrate`: largura por `size[0]` / 160 DIPs, altura toda, lado da `anchor`; cria a ilha `tasks` no principal se couber). A Dev continua encolhendo a altura ao conteúdo dentro da área (topo fixo). Atalho Win+Shift+G porque Win+L trava a sessão mesmo com Shift.
+Config antiga é migrada uma vez no boot (`edit::Change::Migrate`: largura por `size[0]` / 160 DIPs, altura toda, lado da `anchor`; cria a ilha `tasks` no monitor da 1ª visível, se couber). A Dev encolhia a altura ao conteúdo; desde 2026-12-12 preenche as células, como as outras ilhas. Atalho Win+Shift+G porque Win+L trava a sessão mesmo com Shift.
+
+**Arrasto (2026-12-12).** Redimensionar pelo laço modal do Windows parava o iced até soltar (a guia só aparecia no fim). Agora o aperto na borda fica com o app: uma janela nativa transparente captura o mouse, mostra a grade e o destino, e as ilhas só mudam ao soltar. O modo layout usa a mesma janela.
 
 ## MCP
 Pedido do usuário: "servidor MCP local com acesso livre". Decisão: **Streamable HTTP** em `127.0.0.1:7457/mcp` (`[mcp] port`; 47821 estava reservada pelo sistema nesta máquina), respostas JSON (sem SSE), **sem token**.

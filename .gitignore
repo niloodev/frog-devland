@@ -8,3 +8,6 @@
 *.log
 Thumbs.db
 desktop.ini
+
+# Impeccable (histórico local das críticas)
+/.impeccable/

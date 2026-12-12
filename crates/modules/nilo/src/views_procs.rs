@@ -114,7 +114,7 @@ impl Nilo {
                         let prog = hold::progress(self.hold.as_ref(), &t);
                         hold::icon(l, icons::STOP, "Segure para parar", prog, Msg::HoldStart(t), Msg::HoldEnd)
                     }
-                    State::Stopped if !pending => kit::tip(l, kit::icon_button(l, icons::PLAY, l.accent, Some(Msg::Procs(procs::Msg::SvcStart(s.name.clone())))), "Iniciar"),
+                    State::Stopped if !pending => kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Procs(procs::Msg::SvcStart(s.name.clone())))), "Iniciar"),
                     _ => Space::new().width(kit::ICON_BUTTON).into(),
                 };
                 let row = Row::new()
@@ -164,7 +164,7 @@ impl Nilo {
     /// Apps só na bandeja (sem janela): clique abre, botão direito abre o menu.
     fn tray_panel(&self, l: &Look) -> Element<'_, Msg> {
         let p = &self.procs;
-        let head = kit::header(l, icons::CHEVRON_UP, "Bandeja", Self::count_meta(l, p.tray.len(), "app", "apps"), None);
+        let head = kit::header(l, icons::APPS, "Bandeja", Self::count_meta(l, p.tray.len(), "app", "apps"), None);
         let body: Vec<Element<'_, Msg>> = match (&p.apps, p.tray.is_empty()) {
             (None, _) => kit::skeleton_rows(l, self.phase(crate::SHINE), 2, ui::ROW_H_3),
             (Some(_), true) => vec![kit::notice(l, icons::INFO, "Nada só na bandeja", ui::caption(l, "Apps perto do relógio, sem janela aberta.").into(), None)],

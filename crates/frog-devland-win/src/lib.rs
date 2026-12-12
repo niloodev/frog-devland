@@ -13,6 +13,7 @@ pub mod launch;
 pub mod menu;
 pub mod monitors;
 pub mod notify;
+pub mod overlay;
 pub mod procs;
 pub mod registry;
 pub mod services;

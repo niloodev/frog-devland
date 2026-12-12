@@ -47,7 +47,7 @@ impl Tasks {
             items.push(Item::Separator);
             items.push(Item::Sub { label: format!("Excluir quadro ({n} tarefas)"), items: vec![act(3, "Confirmar exclusão")] });
         }
-        show(Menu::Board, items, self.dark)
+        show(Menu::Board(active.unwrap_or_default()), items, self.dark)
     }
 
     pub(crate) fn filter_menu(&mut self) -> Task<Msg> {
@@ -76,6 +76,7 @@ impl Tasks {
         let mut items = vec![
             act(1, "Renomear"),
             Item::Sub { label: "Cor".into(), items: tones(100) },
+            check(6, "Coluna de concluídas", s.boards[b].columns[c].is_done()),
             act(5, "Nova tarefa"),
             Item::Separator,
             Item::Action { id: 2, label: "Mover para a esquerda".into(), enabled: c > 0 },
@@ -126,22 +127,35 @@ impl Tasks {
             return Task::none();
         }
         let Some(s) = self.store.as_ref() else { return Task::none() };
-        let Some(board) = s.active_board() else { return Task::none() };
+        let Some(active) = s.active_board() else { return Task::none() };
+        // O quadro de quando o menu abriu: o MCP pode ter trocado o aberto enquanto isso.
+        let board = match menu {
+            Menu::Board(id) => match s.board_index(id) {
+                Some(i) => &s.boards[i],
+                None => return Task::none(),
+            },
+            _ => active,
+        };
         let (bid, labels): (u64, Vec<u64>) = (board.id, board.labels.iter().map(|l| l.id).collect());
         let cols: Vec<u64> = board.columns.iter().map(|c| c.id).collect();
         let open = match self.view_now() {
             View::Task(t) => Some(t),
             View::Board => None,
         };
+        // Painel fechado (quadro trocado) com um menu dele ainda na tela: nada a fazer.
+        if open.is_none() && matches!(menu, Menu::Status | Menu::Priority | Menu::Labels) {
+            return Task::none();
+        }
         let op = match (menu, id) {
-            (Menu::Board, 1) => Some(Op::CreateBoard { name: "Novo quadro".into(), emoji: Some("🚀".into()) }),
-            (Menu::Board, 2) => {
+            (Menu::Board(_), 1) => Some(Op::CreateBoard { name: "Novo quadro".into(), emoji: Some("🚀".into()) }),
+            (Menu::Board(_), 2) if bid != active.id => None,
+            (Menu::Board(_), 2) => {
                 let name = board.name.clone();
                 return self.update(Msg::StartEdit(Edit::BoardName(name)));
             }
-            (Menu::Board, 3) => Some(Op::DeleteBoard { board: bid }),
-            (Menu::Board, i @ 1000..2000) => s.boards.get((i - 1000) as usize).map(|b| Op::SetActive { board: b.id }),
-            (Menu::Board, i @ 2000..3000) => EMOJIS.get((i - 2000) as usize).map(|e| Op::UpdateBoard { board: bid, name: None, emoji: Some((*e).into()) }),
+            (Menu::Board(_), 3) => Some(Op::DeleteBoard { board: bid }),
+            (Menu::Board(_), i @ 1000..2000) => s.boards.get((i - 1000) as usize).map(|b| Op::SetActive { board: b.id }),
+            (Menu::Board(_), i @ 2000..3000) => EMOJIS.get((i - 2000) as usize).map(|e| Op::UpdateBoard { board: bid, name: None, emoji: Some((*e).into()) }),
             (Menu::Filter, 3) => {
                 self.filter.late = !self.filter.late;
                 None
@@ -169,7 +183,8 @@ impl Tasks {
             (Menu::Column(c), 5) => return self.update(Msg::StartEdit(Edit::NewTask(c, String::new()))),
             (Menu::Column(c), 2 | 3) => s.column_pos(c).map(|(_, i)| Op::MoveColumn { column: c, index: if id == 2 { i.saturating_sub(1) } else { i + 1 } }),
             (Menu::Column(c), 4) => Some(Op::DeleteColumn { column: c }),
-            (Menu::Column(c), i @ 100..109) => Some(Op::UpdateColumn { column: c, name: None, tone: Tone::ALL.get((i - 100) as usize).copied() }),
+            (Menu::Column(c), 6) => s.column_pos(c).map(|(b, i)| Op::UpdateColumn { column: c, name: None, tone: None, done: Some(!s.boards[b].columns[i].is_done()) }),
+            (Menu::Column(c), i @ 100..109) => Some(Op::UpdateColumn { column: c, name: None, tone: Tone::ALL.get((i - 100) as usize).copied(), done: None }),
             (Menu::Status, i @ 1000..2000) => match (open, cols.get((i - 1000) as usize)) {
                 (Some(t), Some(col)) => Some(Op::MoveTask { task: t, column: *col, index: 0 }),
                 _ => None,

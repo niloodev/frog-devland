@@ -126,7 +126,7 @@ pub struct Docker {
 }
 
 impl Docker {
-    /// Containers ativos (para o selo da aba).
+    /// Containers ativos (cabeçalho da aba e bolinha do trilho).
     pub fn count(&self) -> Option<usize> {
         match &self.state {
             State::Ready(v) => Some(v.iter().filter(|c| c.running()).count()),
@@ -266,8 +266,18 @@ fn list(wsl: &std::path::Path, distro: &str) -> Result<Vec<Container>, Error> {
     // Todos os rodando + no máximo `MAX_STOPPED` parados (sobras de CI/compose não incham a lista).
     let mut stopped = 0;
     v.retain(|c| c.running() || { stopped += 1; stopped <= MAX_STOPPED });
-    v.sort_by(|a, b| (a.project.is_empty(), &a.project, &a.name).cmp(&(b.project.is_empty(), &b.project, &b.name)));
+    order(&mut v);
     Ok(v)
+}
+
+/// Projetos com algo rodando primeiro, depois os parados, cada grupo em A–Z; sem projeto por último. Dentro
+/// do projeto só A–Z: a linha não pula quando um container para. Puro.
+fn order(v: &mut [Container]) {
+    let up: std::collections::BTreeSet<String> = v.iter().filter(|c| c.running()).map(|c| c.project.clone()).collect();
+    v.sort_by(|a, b| {
+        let key = |c: &Container| (c.project.is_empty(), !up.contains(&c.project));
+        key(a).cmp(&key(b)).then_with(|| (&a.project, &a.name).cmp(&(&b.project, &b.name)))
+    });
 }
 
 /// Mata o `docker events` quando a assinatura cai (WSL desligou, ilha fechou, nova geração).
@@ -398,6 +408,14 @@ mod tests {
         let c = parse_line(&format!("{id}|db|postgres|running|Up 1 minute||<no value>")).unwrap();
         assert!(c.project.is_empty() && c.ports.is_empty());
         assert!(parse_line("lixo").is_none());
+    }
+
+    #[test]
+    fn active_projects_first() {
+        let c = |name: &str, state: &str, project: &str| parse_line(&format!("{}|{name}|img|{state}|x||{project}", "c".repeat(64))).unwrap();
+        let mut v = vec![c("solto", "running", ""), c("a2", "exited", "alfa"), c("b2", "running", "beta"), c("b1", "exited", "beta"), c("a1", "exited", "alfa")];
+        order(&mut v);
+        assert_eq!(v.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["b1", "b2", "a1", "a2", "solto"]);
     }
 
     #[test]

@@ -1,5 +1,24 @@
 # Validação visual (acumulada)
 
+## I8.3: tela cinza no resize e hierarquia visual (2026-12-12)
+Arrasto refeito (o laço modal do Windows parava o app): conferido com mouse real (grade na tela em 34 ms, com o botão apertado) e validado pelo usuário. Mensagens simuladas não bastam para testar isto.
+- [x] **Clicar na borda sem arrastar** (rápido e devagar, várias vezes): nada fica na tela.
+- [x] **Arrasto de borda**: a grade aparece na hora com o destino destacado, as ilhas só mudam ao soltar e caem no lugar mostrado; Esc ou botão direito cancela; a Dev preenche as células e a borda de baixo vale.
+- [ ] **Checklist com texto longo**: quebra alinhado, a caixa fica na 1ª linha.
+- [x] **Win+Shift+G**: mesmo visual; mover, redimensionar, Enter salva, Esc cancela; duas vezes rápido não deixa nada na tela.
+- [ ] **Task Land**: cliente em legenda acima do título; "Feito" discreta, sem data vermelha/amarela; total ao lado do nome do quadro (sem a aba "Quadro").
+- [ ] **Menu ··· da coluna › Coluna de concluídas**: marca e desmarca; renomear "Feito" não desmarca.
+- [ ] **Painel**: status só no cabeçalho (⌄ abre o menu); "Segure para excluir" só fica vermelho enquanto segura.
+- [ ] **Docker**: projetos com algo rodando no topo; ▷ neutro; ⏹ é um quadrado cheio (também em Portas, Processos e Serviços); no trilho, só a bolinha.
+- [ ] **Desenvolvimento › WSL**: barra de memória sobre o limite do `.wslconfig`; botão "Abrir terminal" (a dica mostra o perfil).
+- [ ] **Opções › Layout**: os três gestos/atalhos.
+- [ ] **Ilha estreita** (~400 a 600): "Nova tarefa", filtro, excluir e ✕ continuam visíveis, também com o painel aberto.
+- [ ] **Task Land, campos novos**: digitar e clicar fora cria; Esc descarta; "Nova tarefa" do topo fechada sem escrever some.
+- [ ] **Descrição**: editar a de uma tarefa e clicar direto em outro cartão: cada uma fica com o seu texto.
+- [ ] **Pesquisa sem resultado**: aviso "Nada encontrado" com "Limpar".
+- [ ] **Tema claro**: nenhuma mancha cinza sobre o painel da tarefa; "Parado" e "Vazio" legíveis; listas das Opções no estilo do Windows 11.
+- [ ] **Hover** em ⏹, ⏻, lixeira e "Segure para…"; CPU/GPU ≥ 80% com o valor colorido.
+
 ## I4.6: aba Processos (2026-12-08)
 - [ ] Trilho na ordem **Geral, Desenvolvimento, Projetos, Docker, Processos, Limpeza, ⚙ Opções**. No topo da aba, seletor de sub-abas em texto com a pílula de destaque embaixo do ativo (estilo SelectorBar do Win11).
 - [ ] **Apps › Janelas**: linhas mais altas (48) com ícone 24; as mesmas janelas da barra do Windows, com o ícone de cada uma, título e `.exe` (· minimizada). Abrir/fechar um app atualiza a lista; a ordem não muda ao trocar de janela.
@@ -39,7 +58,7 @@
 - [ ] **Disco C:**: livre/total batem com o Explorer; a barra muda de cor com o disco cheio.
 - [ ] **Caches**: tamanhos ≈ Propriedades das pastas (só o que tem, sem previsão do que sai; Temp e despejos apagam só o que tem +1 dia); valores alinhados numa coluna em todos os painéis. Docker mostra só o tamanho de cada tipo.
 - [ ] Segurar **limpar os caches**: "Limpando os caches…", os tamanhos caem, o livre do C: sobe e aparece "Última limpeza: hoje · caches · +X". `~\.cache` não é tocado.
-- [ ] **Docker** com o WSL ligado: números batem com `docker system df`; erro tem "Tentar"; segurar limpa imagens soltas e cache de build (containers e volumes intactos). WSL desligado: aviso com "Ligar", nada liga sozinho.
+- [ ] **Docker** com o WSL ligado: números batem com `docker system df`; erro tem "Tentar de novo"; segurar limpa imagens soltas e cache de build (containers e volumes intactos). WSL desligado: aviso com "Ligar", nada liga sozinho.
 - [ ] **Emuladores**: tamanho de cada AVD bate com a pasta `.avd`. Wipe (destrutivo, só se quiser): emulador fechado → segurar apaga os dados ("Apagando…" na linha); ligado → lixeira desabilitada com a dica.
 - [ ] **Claude Code**: "Limpar com o Claude" abre a aba "Limpeza" no Windows Terminal em `%LOCALAPPDATA%\frog-devland\claude`, rodando `/limpeza-pc`; o Claude lê `%APPDATA%\frog-devland\limpeza\NOTAS.md` (histórico desta máquina) e o atualiza no fim.
 - [ ] Ao clicar: "Abrindo o Claude Code…" e o botão some até o Terminal abrir (2 cliques não abrem 2 abas). Erro aparece no próprio painel do Claude. Sem `claude.exe` (ou `nilo.claude` inválido): aviso "claude.exe não encontrado" no painel.
@@ -50,7 +69,7 @@
 ## I4.3: Desenvolvimento em sub-abas WSL | Windows (2026-12-07)
 - [ ] **Trilho**: Geral, Desenvolvimento, Docker, Projetos e ⚙ Opções, todos juntos (o Android saiu do trilho).
 - [ ] **Desenvolvimento › WSL**:
-  - [ ] Cartão da distro: estado; Limite, Rede, WSL e Kernel em grade de 2 colunas; botões (terminal/Ligar e ⏻) na largura toda.
+  - [ ] Cartão da distro: estado; Rede (Limite só sem a barra de memória, I8.3), WSL e Kernel em grade de 2 colunas; botões (terminal/Ligar e ⏻) na largura toda.
   - [ ] **Disco**: barra "Em uso" (df) sobre o ocupado no Windows, que bate com o "Tamanho em disco" do ext4.vhdx; WSL desligado mostra "No Windows"; meta "esparso" se sparseVhd; sem texto de "recuperável".
   - [ ] **Compactar**, disco esparso: com o WSL ligado e sem UAC, "Liberando o espaço livre…" e depois o ocupado cai na barra (sem texto de resultado). Durante a liberação, o ⏻ do WSL fica bloqueado.
   - [ ] **Largura**: abaixo de 560 px as grades (infos e Ferramentas) têm 1 coluna e nada fica cortado; a 1600 px os cartões ocupam a largura toda (nada preso à esquerda).
@@ -101,7 +120,7 @@ A sua config agora tem `size = [400, 640]` (640 é o teto).
   - 4 ícones; a dica com o nome aparece à direita depois de 0,5 s.
   - O indicador rosa desliza ao trocar de aba, e o item ativo muda de tom ao passar o mouse.
   - O Docker mostra o número de containers ativos, ou um ponto cinza com o WSL desligado. O Android mostra um ponto verde com emulador ligado.
-- [ ] **Altura**: a ilha cresce e encolhe ao trocar de aba e quando chegam ou saem itens, sempre com o topo fixo. Acima de 640 o conteúdo rola. Não aparece barra de rolagem sem necessidade (inclusive em 125% e 150%).
+- ~~**Altura**: a ilha cresce e encolhe ao trocar de aba e quando chegam ou saem itens, sempre com o topo fixo. Acima de 640 o conteúdo rola. Não aparece barra de rolagem sem necessidade (inclusive em 125% e 150%).~~ (substituído na I8.3: preenche as células)
 - [ ] **Padrão**: em todas as abas, o texto do título do cartão e o das linhas começam no mesmo x. Os ícones da direita (↻, ▷, ⏹, ›) ficam na mesma coluna, e o espaço embaixo do último item é igual em todos os cartões.
 - [ ] **Geral**:
   - [ ] O ⏻ fica com contorno ao lado de Ubuntu e MSYS; segurá-lo enche de vermelho.
@@ -119,7 +138,7 @@ A sua config agora tem `size = [400, 640]` (640 é o teto).
 
 ## I4: Dev v2, abas Geral · Docker · Android · Projetos (2026-12-07)
 A sua config ganhou `size = [400, 560]`, `msys_profile`, `projects` e `projects_wsl`. Não liguei o WSL nem testei nada no seu Docker ou nos seus emuladores.
-- [ ] **Abas**: o indicador rosa desliza ao trocar; o hover da aba aparece; o selo "Docker ③" mostra quantos containers estão ativos (ponto cinza com o WSL desligado); "Android ●" fica verde com um emulador ligado.
+- [ ] **Abas**: o indicador rosa desliza ao trocar; o hover da aba aparece; o selo do Docker é só uma bolinha (I8.3; cinza com o WSL desligado); "Android ●" fica verde com um emulador ligado.
 - [ ] **Geral**: com o WSL desligado aparecem **Ligar** e **MSYS** (MSYS abre o Oh My Zsh no Windows Terminal). Com ele ligado: **Ubuntu** e **MSYS**, e "Segure para desligar" embaixo. Ao desligar, o botão esmaece e a barra corre.
 - [ ] **WSL desligado** nas abas Docker e Projetos › WSL: cartão "WSL desligado" com **Ligar WSL**. Ao clicar, mostra "Ligando o WSL…" com barra; quando sobe, a lista carrega sozinha.
 - [ ] **Docker** (com o WSL ligado):
@@ -276,7 +295,7 @@ Conferido por capturas do renderer (tela bloqueada): alinhamento em grade de 24/
 - [ ] Idem com o painel na **borda esquerda** (a do 2º monitor) e o menu abrindo a partir dele: antes sumia seco (deslocamento para a esquerda não era desenhado).
 
 ## I8: resize que empurra, Task Land Fluent (2026-12-10)
-Conferido por captura do renderer (escuro e claro): quadro esticado e painel aberto. A guia do arrasto só aparece no renderizador CPU (o padrão); na GPU não há guia (não é bug).
+Conferido por captura do renderer (escuro e claro): quadro esticado e painel aberto. (Até a I8.3 a guia do arrasto só aparecia na CPU.)
 - [x] **Resize**: puxar a borda esquerda da Dev para dentro da Task Land: durante o arrasto aparece a grade (contorno de destaque na área nova, a vizinha encolhida em contorno); ao soltar, as duas se reorganizam (vizinha com no mínimo 2 colunas). Encolher a Dev não mexe na Task Land.
 - [x] **Win+Shift+G**: redimensionar por cima da vizinha também empurra.
 - [x] **Quadro**: colunas ocupam a largura toda e vão até o fim da altura; muitos cartões rolam dentro da coluna; com muitas colunas o quadro rola na horizontal.
@@ -295,13 +314,13 @@ Conferido por captura do renderer (escuro e claro): quadro esticado e painel abe
 Sua config é migrada na 1ª execução (a Dev, que estava no 2º monitor em `top-left`, vai para `area = [9, 0, 3, 8]` lá, e a Task Land entra no mesmo monitor em `[0, 0, 9, 8]`). Conferido por captura do renderer: quadro com cartões (capa, etiquetas, prioridade, datas, checklist) e página da tarefa (propriedades, checklist, Markdown com imagem). MCP testado por curl (36 ferramentas, tarefa criada pelo MCP aparece e é gravada; Origin/Host estranhos = 403).
 - [ ] **Grade**: Dev e Task Land não se sobrepõem; puxar uma borda (qualquer uma que não encoste na borda da tela) e soltar: encaixa na célula mais próxima; por cima da vizinha, ~~recorta~~ empurra (I8).
 - [ ] **Win+Shift+G**: tela da grade semitransparente; arrastar uma ilha move, bordas/cantos redimensionam, conflito fica vermelho; Enter salva, Esc cancela.
-- ~~**Opções › Layout**: mini-mapa~~ (saiu na I8: a aba fica leve; resta a dica).
+- ~~**Opções › Layout**: mini-mapa~~ (saiu na I8: a aba fica leve; restam as dicas, I8.3).
 - ~~**Task Land / quadro**: visual parecido com o Notion (colunas no mesmo cartão da Dev, pílulas, cartões com sombra), mesmo tema que a Dev no escuro **e no claro**.~~ (substituído na I8: visual Fluent)
 - [ ] Criar coluna/tarefa ("+ Nova …", Enter cria e reabre, Esc fecha); "+ Nova" no topo abre a tarefa com o título em edição.
 - [ ] Campos no lugar (nova tarefa, nome da coluna/quadro, título do painel): o texto não pula ao começar a editar; "Nova tarefa" aberta parece um cartão comum.
 - [ ] **Arrastar** cartão (mesma coluna e entre colunas) e coluna (pelo cabeçalho): linha de destaque no alvo, fantasma sob o cursor; clique simples abre a tarefa.
 - [ ] Menu do quadro (⌄): trocar, novo, renomear, ícone, excluir (confirmação no submenu). Filtro e pesquisa.
-- [ ] **Painel da tarefa** (era página cheia até a I8): título (clique edita), Status/Prioridade/Etiquetas (menus com ✓; "Nova etiqueta…"), Entrega (calendário + atalhos), checklist (marcar, editar, remover no hover), segurar 0,9 s exclui.
+- [ ] **Painel da tarefa** (era página cheia até a I8): título (clique edita), status no cabeçalho (I8.3), Prioridade/Etiquetas (menus com ✓; "Nova etiqueta…"), Entrega (calendário + atalhos), checklist (marcar, editar, remover no hover), segurar 0,9 s exclui.
 - [ ] **Descrição**: clique edita (Markdown), Esc/Concluir renderiza; **Ctrl+V com um print** insere a imagem; links abrem no navegador.
 - [ ] Reiniciar: tudo volta igual (`%APPDATA%\frog-devland\tasks\tasks.json`).
 - [ ] **MCP**: Opções › MCP mostra "Ouvindo" e o endereço; **Registrar** e depois `claude mcp list` mostra `frog-devland`; pedir ao Claude para criar uma tarefa → aparece na ilha.

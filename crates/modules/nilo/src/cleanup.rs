@@ -107,7 +107,7 @@ pub fn clear(root: &Path, min_age: Option<Duration>) {
 pub struct DfRow {
     /// Tipo, em português.
     pub kind: &'static str,
-    /// Tamanho ("2.4GB").
+    /// Tamanho ("2,4 GB").
     pub size: String,
 }
 
@@ -122,7 +122,19 @@ pub fn parse_df_line(l: &str) -> Option<DfRow> {
         _ => return None,
     };
     let clean = |s: &str| s.trim().chars().filter(|c| !c.is_control()).take(32).collect::<String>();
-    Some(DfRow { kind, size: clean(it.next()?) })
+    Some(DfRow { kind, size: pretty_size(&clean(it.next()?)) })
+}
+
+/// Tamanho do Docker ("22.01GB") no formato das outras listas ("22,0 GB"); a unidade (base 1000) fica a do
+/// Docker. Fora do padrão: como veio. Puro.
+fn pretty_size(s: &str) -> String {
+    let at = s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len());
+    let (n, unit) = s.split_at(at);
+    match (n.parse::<f64>(), unit) {
+        (Ok(n), "B") => format!("{n:.0} B"),
+        (Ok(n), "kB" | "KB" | "MB" | "GB" | "TB") => format!("{n:.1} {unit}").replace('.', ","),
+        _ => s.to_owned(),
+    }
 }
 
 /// Uma limpeza feita: quando (s desde 1970), o quê e quanto o C: ganhou.
@@ -698,7 +710,8 @@ mod tests {
     #[test]
     fn parses_docker_df() {
         let r = parse_df_line("Images|2.4GB\r").unwrap();
-        assert_eq!((r.kind, r.size.as_str()), ("Imagens", "2.4GB"));
+        assert_eq!((r.kind, r.size.as_str()), ("Imagens", "2,4 GB"));
+        assert_eq!(["22.01GB", "3.38MB", "0B", "n/d", ""].map(pretty_size), ["22,0 GB", "3,4 MB", "0 B", "n/d", ""]);
         assert_eq!(parse_df_line("Build Cache|0B").unwrap().kind, "Cache de build");
         assert!(parse_df_line("lixo").is_none());
     }

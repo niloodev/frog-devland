@@ -1,4 +1,4 @@
-//! Ilha Dev (`module = "nilo"`): trilho com Geral, Desenvolvimento, Projetos, Docker, Processos, Limpeza e Opções; altura pelo conteúdo.
+//! Ilha Dev (`module = "nilo"`): trilho com Geral, Desenvolvimento, Projetos, Docker, Processos, Limpeza e Opções; preenche as células da ilha.
 //! Coleta na thread `devland-nilo` a cada [`TICK`] (exceção de timer, ADR 0002); Docker por eventos;
 //! Android e pastas sob demanda; ações em threads curtas, sem shell. Animações só enquanto há algo animando.
 mod actions;
@@ -92,8 +92,8 @@ pub enum Msg {
     StartWsl,
     /// A distro configurada está rodando?
     Distro(bool),
-    /// Altura natural do conteúdo da aba (DIPs): a ilha se ajusta (o app redimensiona a janela).
-    Measured(f32),
+    /// Altura medida dos painéis e o esticão daquele quadro (DIPs): o que sobrar na ilha vai para o último painel.
+    Measured(f32, f32),
     /// Começou a segurar "desligar/parar".
     HoldStart(Target),
     /// Soltou/saiu antes de completar: cancela.
@@ -206,6 +206,10 @@ pub struct Nilo {
     content_h: Option<f32>,
     /// DIPs a mais no último painel para ele terminar junto com o trilho (conteúdo mais baixo que o trilho).
     stretch: f32,
+    /// Altura disponível para os painéis (DIP).
+    avail: f32,
+    /// Janelas que mostram a Dev.
+    copies: usize,
     /// Largura da janela (DIP; 0 = desconhecida): grades viram 1 coluna em janela estreita.
     width: f32,
 }
@@ -240,6 +244,8 @@ impl Default for Nilo {
             checking: false,
             content_h: None,
             stretch: 0.0,
+            avail: 0.0,
+            copies: 1,
             width: 0.0,
         }
     }
@@ -286,9 +292,23 @@ impl Nilo {
         self.wsl().running && self.distro_up && !matches!(self.wsl_op, WslOp::Stopping(_))
     }
 
-    /// Largura atual da janela (DIP).
-    pub fn set_width(&mut self, w: f32) {
+    /// Tamanho atual da área da ilha (DIP): largura da janela e altura disponível para os painéis.
+    pub fn set_size(&mut self, w: f32, h: f32) {
         self.width = w;
+        self.avail = h;
+        self.fill();
+    }
+
+    /// Quantas janelas mostram a Dev (`monitor = "all"`).
+    pub fn set_copies(&mut self, n: usize) {
+        self.copies = n;
+        self.fill();
+    }
+
+    /// O último painel estica até o fim da ilha (no mínimo, até a base do trilho).
+    /// Com a Dev em mais de um monitor não estica: o estado é um só e as medidas das janelas brigariam.
+    fn fill(&mut self) {
+        self.stretch = self.content_h.filter(|_| self.copies <= 1).map_or(0.0, |h| (self.avail.max(rail_total()) - h).max(0.0));
     }
 
     /// Ilha visível ou não (coberta, tela apagada): invisível, nada anima e o vigia do Docker cai.
@@ -409,11 +429,10 @@ impl Nilo {
                 };
             }
             Msg::Tab(_) => {}
-            Msg::Measured(h) => {
-                // A medida inclui o esticão atual do último painel: tira-o para ter a altura natural (sem laço).
-                let natural = (h - self.stretch).max(0.0);
-                self.content_h = Some(natural);
-                self.stretch = (rail_total() - natural).max(0.0);
+            Msg::Measured(h, stretch) => {
+                // A medida inclui o esticão do último painel naquele quadro: tira-o para ter a altura natural.
+                self.content_h = Some((h - stretch).max(0.0));
+                self.fill();
             }
             Msg::Terminal => actions::terminal(&self.cfg.terminal_profile, None),
             Msg::Msys => {
@@ -714,10 +733,11 @@ impl Nilo {
     pub fn view(&self, l: &Look) -> Element<'_, Msg> {
         let docker = match (self.wsl_ready(), self.docker.count()) {
             (false, _) => Badge::Dot(l.text_tertiary()),
-            (true, Some(n)) if n > 0 => Badge::Count(n as u32),
+            // Só a bolinha: o número tapava o ícone e já está no cabeçalho da aba ("5 ativos").
+            (true, Some(n)) if n > 0 => Badge::Dot(l.accent),
             _ => Badge::None,
         };
-        // Desenvolvimento: ponto verde com o WSL ou um emulador ligado.
+        // Desenvolvimento: ponto de destaque com o WSL ou um emulador ligado.
         let dev = if self.wsl().running || self.android.on() > 0 { Badge::Dot(l.accent) } else { Badge::None };
         let items = [
             (icons::HOME, "Geral", Badge::None),
@@ -738,16 +758,11 @@ impl Nilo {
             Tab::Cleanup => self.cleanup_view(l),
             Tab::Processes => self.procs_view(l),
         };
-        // A coluna mede a própria altura natural (dentro da rolagem, sem teto) e a ilha se ajusta a ela.
+        // A coluna mede a própria altura (dentro da rolagem, sem teto): o que sobrar na ilha vai para o esticão.
+        let stretch = self.stretch;
         let col = Column::with_children(panels).spacing(ui::GAP).width(Length::Fill);
-        let body = kit::scroll(l, sensor(col).on_resize(|s: iced::Size| Msg::Measured(s.height)));
+        let body = kit::scroll(l, sensor(col).on_resize(move |s: iced::Size| Msg::Measured(s.height, stretch)));
         Row::new().push(rail).push(body).spacing(ui::GAP).height(Length::Fill).into()
-    }
-
-    /// Altura que a ilha quer (DIPs, sem a margem da janela): a do conteúdo, no mínimo a do trilho.
-    /// `None` até a 1ª medida.
-    pub fn wanted_height(&self) -> Option<f32> {
-        self.content_h.map(|h| h.max(rail_total()))
     }
 }
 
@@ -1035,17 +1050,24 @@ mod tests {
     }
 
     #[test]
-    fn stretch_fills_to_rail_without_loop() {
+    fn stretch_fills_the_island_without_loop() {
         let mut n = Nilo::default();
         let r = rail_total();
-        let _ = n.update(Msg::Measured(r - 60.0));
-        assert_eq!(n.stretch, 60.0);
-        // Próxima medida já inclui o esticão: a altura natural não muda, o esticão fica estável.
-        let _ = n.update(Msg::Measured(r));
-        assert_eq!(n.stretch, 60.0);
-        assert_eq!(n.wanted_height(), Some(r));
-        // Conteúdo maior que o trilho: sem esticão.
-        let _ = n.update(Msg::Measured(r + 100.0));
+        let _ = n.update(Msg::Measured(r - 60.0, 0.0));
+        assert_eq!(n.stretch, 60.0, "no mínimo, a base do trilho");
+        n.set_size(600.0, r + 200.0);
+        assert_eq!(n.stretch, 260.0, "até o fim da ilha");
+        // Medida de antes de a ilha crescer, ainda na fila: desconta o esticão daquele quadro.
+        let _ = n.update(Msg::Measured(r, 60.0));
+        let _ = n.update(Msg::Measured(r + 200.0, 260.0));
+        assert_eq!(n.stretch, 260.0, "estável");
+        // Duas janelas: nenhuma estica.
+        n.set_copies(2);
+        assert_eq!(n.stretch, 0.0);
+        n.set_copies(1);
+        assert_eq!(n.stretch, 260.0);
+        // Conteúdo maior que a ilha: sem esticão (rola).
+        let _ = n.update(Msg::Measured(r + 900.0, 260.0));
         assert_eq!(n.stretch, 0.0);
     }
 

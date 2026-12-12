@@ -286,9 +286,19 @@ pub struct Column {
     /// Cor.
     #[serde(default)]
     pub tone: Tone,
+    /// Coluna de concluídas (`None` = pelo nome, ver [`Column::is_done`]).
+    #[serde(default)]
+    pub done: Option<bool>,
     /// Tarefas, em ordem.
     #[serde(default)]
     pub tasks: Vec<Task>,
+}
+
+impl Column {
+    /// Guarda tarefas concluídas (nunca atrasadas): escolha do usuário ou, sem ela, o nome "Feito".
+    pub fn is_done(&self) -> bool {
+        self.done.unwrap_or_else(|| self.name.eq_ignore_ascii_case("feito"))
+    }
 }
 
 /// Quadro.
@@ -356,8 +366,8 @@ pub enum Op {
     SetActive { board: u64 },
     /// Nova coluna (`index` = posição; fim por padrão).
     CreateColumn { board: u64, name: String, #[serde(default)] tone: Option<Tone>, #[serde(default)] index: Option<usize> },
-    /// Renomear/cor.
-    UpdateColumn { column: u64, #[serde(default)] name: Option<String>, #[serde(default)] tone: Option<Tone> },
+    /// Renomear/cor/coluna de concluídas.
+    UpdateColumn { column: u64, #[serde(default)] name: Option<String>, #[serde(default)] tone: Option<Tone>, #[serde(default)] done: Option<bool> },
     /// Mover coluna para `index` (no mesmo quadro).
     MoveColumn { column: u64, index: usize },
     /// Excluir coluna e suas tarefas.
@@ -546,7 +556,7 @@ impl Store {
                 let mut b = Board { id, name: n, emoji: e.as_deref().map(emoji).unwrap_or_default(), columns: Vec::new(), labels: Vec::new() };
                 for (n, tone) in [("A fazer", Tone::Gray), ("Fazendo", Tone::Blue), ("Feito", Tone::Green)] {
                     let cid = self.id();
-                    b.columns.push(Column { id: cid, name: n.into(), tone, tasks: Vec::new() });
+                    b.columns.push(Column { id: cid, name: n.into(), tone, done: None, tasks: Vec::new() });
                 }
                 self.boards.push(b);
                 self.active = id;
@@ -587,16 +597,25 @@ impl Store {
                 let id = self.id();
                 let cols = &mut self.boards[i].columns;
                 let at = index.unwrap_or(cols.len()).min(cols.len());
-                cols.insert(at, Column { id, name: n, tone: tone.unwrap_or_default(), tasks: Vec::new() });
+                cols.insert(at, Column { id, name: n, tone: tone.unwrap_or_default(), done: None, tasks: Vec::new() });
                 Ok(id)
             }
-            Op::UpdateColumn { column, name: n, tone } => {
+            Op::UpdateColumn { column, name: n, tone, done } => {
                 let (b, c) = self.column_pos(column).ok_or("coluna não encontrada")?;
+                let col = &mut self.boards[b].columns[c];
                 if let Some(n) = n {
-                    self.boards[b].columns[c].name = name(&n, limits::NAME, "nome")?;
+                    let n = name(&n, limits::NAME, "nome")?;
+                    // "Feito" renomeada continua sendo a de concluídas.
+                    if col.is_done() {
+                        col.done = Some(true);
+                    }
+                    col.name = n;
                 }
                 if let Some(t) = tone {
-                    self.boards[b].columns[c].tone = t;
+                    col.tone = t;
+                }
+                if done.is_some() {
+                    col.done = done;
                 }
                 Ok(column)
             }
@@ -778,6 +797,18 @@ pub fn image_refs(md: &str) -> Vec<String> {
     out
 }
 
+/// Maior prefixo aceito como cliente/projeto em [`split_title`] (caracteres).
+const CLIENT_MAX: usize = 24;
+
+/// "Cliente - Tarefa" → (`Some("Cliente")`, "Tarefa"): corta no 1º " - " se há texto dos dois lados e o
+/// prefixo é curto; senão o título inteiro. Só exibição (o título salvo não muda). Puro.
+pub fn split_title(t: &str) -> (Option<&str>, &str) {
+    match t.split_once(" - ").map(|(a, b)| (a.trim(), b.trim())) {
+        Some((a, b)) if !a.is_empty() && !b.is_empty() && a.chars().count() <= CLIENT_MAX => (Some(a), b),
+        _ => (None, t),
+    }
+}
+
 /// Nome de arquivo de imagem aceito (`[0-9a-f]{1,32}.png`): sem barras nem `..`.
 pub fn valid_image_name(n: &str) -> bool {
     n.strip_suffix(".png").is_some_and(|h| (1..=32).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
@@ -844,6 +875,32 @@ mod tests {
         let s = Store::new();
         let back: Store = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn done_column() {
+        let mut s = Store::new();
+        let cols: Vec<u64> = s.active_board().unwrap().columns.iter().map(|c| c.id).collect();
+        let done = |s: &Store| s.active_board().unwrap().columns.iter().map(Column::is_done).collect::<Vec<_>>();
+        assert_eq!(done(&s), [false, false, true], "\"Feito\" já vem marcada");
+        let up = |column, name: Option<&str>, done| Op::UpdateColumn { column, name: name.map(Into::into), tone: None, done };
+        s.apply(up(cols[2], Some("Entregue"), None), 0).unwrap();
+        s.apply(up(cols[0], None, Some(true)), 0).unwrap();
+        assert_eq!(done(&s), [true, false, true], "renomear não desmarca");
+        s.apply(up(cols[2], None, Some(false)), 0).unwrap();
+        assert_eq!(done(&s), [true, false, false]);
+        // Arquivo de antes do campo.
+        let c: Column = serde_json::from_str(r#"{"id":1,"name":"FEITO","tone":"green","tasks":[]}"#).unwrap();
+        assert!(c.done.is_none() && c.is_done());
+    }
+
+    #[test]
+    fn client_prefix() {
+        assert_eq!(split_title("Acme - Melhoria de Layout"), (Some("Acme"), "Melhoria de Layout"));
+        assert_eq!(split_title("Acme - App - iOS"), (Some("Acme"), "App - iOS"), "só o 1º traço");
+        for t in ["Sem cliente", " - só depois", "só antes - ", "pós-venda", "Um prefixo comprido demais para ser cliente - x"] {
+            assert_eq!(split_title(t), (None, t));
+        }
     }
 
     #[test]

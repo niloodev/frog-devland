@@ -73,7 +73,7 @@ unsafe extern "system" fn always_active(
         WM_NCPAINT, WM_WINDOWPOSCHANGING,
     };
     // SAFETY: repasse ao próximo proc da cadeia com argumentos recebidos do sistema; o HDC de
-    // WM_ERASEBKGND, o WINDOWPOS de WM_WINDOWPOSCHANGING e o RECT de WM_SIZING são válidos durante a mensagem. As propriedades
+    // WM_ERASEBKGND, e o WINDOWPOS de WM_WINDOWPOSCHANGING são válidos durante a mensagem. As propriedades
     // da janela (`GetPropW`/`RemovePropW`) só guardam inteiro/marcador, nunca desreferenciados; saem em
     // WM_NCDESTROY.
     unsafe {
@@ -133,25 +133,17 @@ unsafe extern "system" fn always_active(
                 };
                 LRESULT(hit as isize)
             }
-            // Arrasto de borda: começo (o app mostra a guia), andamento (prévia) e fim (encaixa na grade).
-            windows::Win32::UI::WindowsAndMessaging::WM_ENTERSIZEMOVE => {
-                if let Some(f) = SIZE_SINK.get() {
-                    f(SizeEvent::Start(h.0 as isize));
+            // Borda apertada: o arrasto é nosso (`on_edge_press`). Entregue ao Windows, ele entraria no laço modal
+            // dele e o app ficaria parado até soltar. O 2º aperto rápido chega como duplo clique: é outro arrasto.
+            windows::Win32::UI::WindowsAndMessaging::WM_NCLBUTTONDOWN | windows::Win32::UI::WindowsAndMessaging::WM_NCLBUTTONDBLCLK => {
+                let edges = hit_edges(wp.0);
+                if edges == 0 {
+                    return DefSubclassProc(h, msg, wp, lp);
                 }
-                DefSubclassProc(h, msg, wp, lp)
-            }
-            // lParam de WM_SIZING aponta para o RECT (tela) proposto, válido durante a mensagem; só lido.
-            windows::Win32::UI::WindowsAndMessaging::WM_SIZING => {
-                if let (Some(f), Some(r)) = (SIZE_SINK.get(), (lp.0 as *const RECT).as_ref()) {
-                    f(SizeEvent::Sizing(h.0 as isize, (r.left, r.top, r.right, r.bottom)));
+                if let Some(f) = EDGE_SINK.get() {
+                    f(h.0 as isize, edges, (i32::from(lp.0 as u16 as i16), i32::from((lp.0 >> 16) as u16 as i16)));
                 }
-                DefSubclassProc(h, msg, wp, lp)
-            }
-            windows::Win32::UI::WindowsAndMessaging::WM_EXITSIZEMOVE => {
-                if let Some(f) = SIZE_SINK.get() {
-                    f(SizeEvent::End(h.0 as isize));
-                }
-                DefSubclassProc(h, msg, wp, lp)
+                LRESULT(0)
             }
             WM_NCDESTROY => {
                 use windows::Win32::UI::WindowsAndMessaging::RemovePropW;
@@ -179,23 +171,29 @@ pub const EDGE_TOP: usize = 4;
 /// Borda de baixo.
 pub const EDGE_BOTTOM: usize = 8;
 
-/// Arrasto de uma borda de ilha (`HWND` bruto).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SizeEvent {
-    /// Começou (`WM_ENTERSIZEMOVE`).
-    Start(isize),
-    /// Retângulo proposto em px de tela `(esq., topo, dir., base)` (`WM_SIZING`, a cada movimento).
-    Sizing(isize, (i32, i32, i32, i32)),
-    /// Terminou (`WM_EXITSIZEMOVE`).
-    End(isize),
+type EdgeSink = Box<dyn Fn(isize, usize, (i32, i32)) + Send + Sync>;
+static EDGE_SINK: std::sync::OnceLock<EdgeSink> = std::sync::OnceLock::new();
+
+/// Quem conduz o arrasto de uma borda: `f(hwnd, bordas EDGE_*, ponto na tela)`, chamado na thread da janela
+/// com o botão ainda apertado. Só o 1º vale.
+pub fn on_edge_press(f: impl Fn(isize, usize, (i32, i32)) + Send + Sync + 'static) {
+    let _ = EDGE_SINK.set(Box::new(f));
 }
 
-type SizeSink = Box<dyn Fn(SizeEvent) + Send + Sync>;
-static SIZE_SINK: std::sync::OnceLock<SizeSink> = std::sync::OnceLock::new();
-
-/// Quem ouve os arrastos de borda, chamado na thread da janela. Só o 1º vale.
-pub fn on_size_event(f: impl Fn(SizeEvent) + Send + Sync + 'static) {
-    let _ = SIZE_SINK.set(Box::new(f));
+/// wParam de WM_NCLBUTTONDOWN (`HT*`) → máscara `EDGE_*` (0 = não é borda). Puro.
+fn hit_edges(ht: usize) -> usize {
+    use windows::Win32::UI::WindowsAndMessaging::{HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT};
+    match ht as u32 {
+        HTLEFT => EDGE_LEFT,
+        HTRIGHT => EDGE_RIGHT,
+        HTTOP => EDGE_TOP,
+        HTBOTTOM => EDGE_BOTTOM,
+        HTTOPLEFT => EDGE_TOP | EDGE_LEFT,
+        HTTOPRIGHT => EDGE_TOP | EDGE_RIGHT,
+        HTBOTTOMLEFT => EDGE_BOTTOM | EDGE_LEFT,
+        HTBOTTOMRIGHT => EDGE_BOTTOM | EDGE_RIGHT,
+        _ => 0,
+    }
 }
 
 /// Bordas que redimensionam (máscara `EDGE_*`; 0 = nenhuma).
@@ -209,30 +207,6 @@ pub fn set_resize_edges(h: SurfaceHwnd, mask: usize) {
         } else {
             let _ = SetPropW(h.hwnd(), RESIZE_EDGES_PROP, Some(windows::Win32::Foundation::HANDLE(mask as *mut _)));
         }
-    }
-}
-
-/// Janela semitransparente por inteiro (`WS_EX_LAYERED` + alfa constante; vale também na CPU).
-pub fn set_alpha(h: SurfaceHwnd, alpha: u8) {
-    use windows::Win32::Foundation::COLORREF;
-    use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes, WS_EX_LAYERED};
-    // SAFETY: HWND validado (vivo, nosso); só o estilo estendido e o alfa da própria janela.
-    unsafe {
-        let _ = patch_long(h.hwnd(), GWL_EXSTYLE, 0, WS_EX_LAYERED.0);
-        let _ = SetLayeredWindowAttributes(h.hwnd(), COLORREF(0), alpha, LWA_ALPHA);
-    }
-}
-
-/// Janela-guia: a cor `rgb` vira transparente (`LWA_COLORKEY`, vale também na CPU) e os cliques
-/// atravessam (`WS_EX_TRANSPARENT`).
-pub fn set_color_key(h: SurfaceHwnd, rgb: (u8, u8, u8)) {
-    use windows::Win32::Foundation::COLORREF;
-    use windows::Win32::UI::WindowsAndMessaging::{LWA_COLORKEY, SetLayeredWindowAttributes, WS_EX_LAYERED, WS_EX_TRANSPARENT};
-    let key = COLORREF(u32::from(rgb.0) | (u32::from(rgb.1) << 8) | (u32::from(rgb.2) << 16));
-    // SAFETY: HWND validado (vivo, nosso); só o estilo estendido e a cor-chave da própria janela.
-    unsafe {
-        let _ = patch_long(h.hwnd(), GWL_EXSTYLE, 0, (WS_EX_LAYERED | WS_EX_TRANSPARENT).0);
-        let _ = SetLayeredWindowAttributes(h.hwnd(), key, 0, LWA_COLORKEY);
     }
 }
 

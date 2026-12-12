@@ -3,11 +3,11 @@
 # Ilhas vivem no desktop (atrás das janelas); "mostrar área de trabalho" (Win+D) traz para cima.
 
 # area = [coluna, linha, largura, altura] na grade 12×8 da área de trabalho (0-based); ilhas não se sobrepõem.
-#   Arrume com Win+Shift+G (modo layout), puxando as bordas ou em Opções › Layout.
+#   Arrume puxando as bordas ou com Win+Shift+G (modo layout).
 # monitor = "primary" (padrão) | "secondary" (1º monitor não principal; com um só, o principal) | "all" (uma cópia por monitor)
 [[island]]
 id = "dev"
-area = [9, 0, 3, 8]          # Dev: 3 colunas à direita, altura toda (encolhe ao conteúdo)
+area = [9, 0, 3, 8]          # Dev: 3 colunas à direita, altura toda
 monitor = "primary"
 module = "nilo"
 

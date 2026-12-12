@@ -1,7 +1,7 @@
-//! Quadro (Fluent, igual à Dev): barra do topo, pivot "Quadro" e colunas que dividem a largura da ilha e
+//! Quadro (Fluent, igual à Dev): barra do topo e colunas que dividem a largura da ilha e
 //! vão até o fim da altura (cada uma rola sozinha). Arrastar com fantasma sob o cursor e linha de destaque.
 use crate::drag::{self, Grab, Target};
-use crate::store::{Board, Column, Priority, Store, Task, Tone};
+use crate::store::{Board, Column, Priority, Store, Task, Tone, split_title};
 use crate::{Edit, ID_INPUT, ID_SEARCH, Msg, Tasks};
 use frog_devland_ui::icons::{self, Icon};
 use frog_devland_ui::{self as ui, Look, kit};
@@ -16,11 +16,13 @@ const COL_MAX: f32 = 480.0;
 const COL_GAP: f32 = 12.0;
 /// Trilho "+ Nova coluna" no fim.
 const ADD_RAIL_W: f32 = 40.0;
-/// Altura da barra do topo e do pivot (o cabeçalho do painel soma as duas: os fios se alinham).
+/// Altura da barra do topo (o cabeçalho do painel usa a mesma: os fios se alinham).
 pub const TOP_H: f32 = 52.0;
-/// Ver [`TOP_H`].
-pub const PIVOT_H: f32 = 35.0;
-/// Margem lateral do conteúdo da ilha (título, pivot e colunas alinham nela).
+/// Abaixo desta largura a barra do topo fica compacta.
+const TOP_NARROW: f32 = 640.0;
+/// Largura da pesquisa.
+const SEARCH_W: f32 = 220.0;
+/// Margem lateral do conteúdo da ilha (título e colunas alinham nela).
 pub const SIDE: f32 = 16.0;
 /// Recuo do texto dentro do cartão (o "+ Nova tarefa" alinha com ele).
 const CARD_PAD_X: f32 = 12.0;
@@ -113,8 +115,8 @@ pub fn contains_ci(hay: &str, needle: &str) -> bool {
     })
 }
 
-/// Tarefa visível com a pesquisa/filtro atuais.
-pub fn visible(t: &Tasks, task: &Task, today: crate::store::Date) -> bool {
+/// Tarefa da coluna `c` visível com a pesquisa/filtro atuais.
+pub fn visible(t: &Tasks, c: &Column, task: &Task, today: crate::store::Date) -> bool {
     let q = t.query_lc.as_str();
     if !q.is_empty() && !contains_ci(&task.title, q) && !contains_ci(&task.body, q) {
         return false;
@@ -122,7 +124,7 @@ pub fn visible(t: &Tasks, task: &Task, today: crate::store::Date) -> bool {
     let f = &t.filter;
     (f.labels.is_empty() || task.labels.iter().any(|l| f.labels.contains(l)))
         && (f.priorities.is_empty() || task.priority.is_some_and(|p| f.priorities.contains(&p)))
-        && (!f.late || task.late(today))
+        && (!f.late || (!c.is_done() && task.late(today)))
 }
 
 /// Esqueleto enquanto lê o arquivo.
@@ -131,7 +133,7 @@ pub fn loading<'a>(l: &Look) -> Element<'a, Msg> {
         let rows = kit::skeleton_rows(l, 0.0, 2 + i % 2, ui::ROW_H_3);
         container(Col::with_children(rows).spacing(ui::GAP)).width(Length::Fill).padding(8).into()
     });
-    container(Row::with_children(cols.collect::<Vec<_>>()).spacing(COL_GAP)).padding(Padding { top: 96.0, right: SIDE, bottom: 0.0, left: SIDE }).into()
+    container(Row::with_children(cols.collect::<Vec<_>>()).spacing(COL_GAP)).padding(Padding { top: TOP_H + ui::PAD, right: SIDE, bottom: 0.0, left: SIDE }).into()
 }
 
 /// Ícone de prioridade.
@@ -148,6 +150,8 @@ struct CardState {
     lifted: bool,
     /// Aberto no painel.
     selected: bool,
+    /// Numa coluna de concluídas: título e data discretos, sem alerta de prazo.
+    done: bool,
     /// Cor do status (tom da coluna): contorno suave em repouso, cheio no hover.
     tone: Color,
 }
@@ -156,8 +160,14 @@ struct CardState {
 /// cima (`widget::hover`): sem mensagem nem `update` a cada cartão cruzado.
 fn card<'a>(t: &'a Tasks, l: &Look, b: &'a Board, task: &'a Task, w: f32, st: CardState) -> Element<'a, Msg> {
     let today = t.today();
-    let mut body = Col::new().spacing(6).width(Length::Fill);
-    body = body.push(ui::strong(l, task.title.as_str()).wrapping(text::Wrapping::WordOrGlyph));
+    let mut body = Col::new().spacing(ui::SPACE_XS).width(Length::Fill);
+    // "Cliente - Tarefa": o cliente vira legenda (só exibição) e a tarefa fica com o peso.
+    let (client, title) = split_title(&task.title);
+    let title = if st.done { ui::body(l, title).color(l.text_secondary()) } else { ui::strong(l, title) }.wrapping(text::Wrapping::WordOrGlyph);
+    body = body.push(match client {
+        Some(c) => Col::new().push(ui::caption(l, c)).push(title).into(),
+        None => Element::from(title),
+    });
     let mut props: Vec<Element<'a, Msg>> = Vec::new();
     for lid in &task.labels {
         if let Some(lb) = b.label(*lid) {
@@ -168,21 +178,22 @@ fn card<'a>(t: &'a Tasks, l: &Look, b: &'a Board, task: &'a Task, w: f32, st: Ca
         props.push(priority_meta(l, p));
     }
     if let Some(d) = task.due {
-        let c = if d < today { l.critical() } else if d == today { l.caution() } else { l.text_secondary() };
+        let c = if st.done || d > today { l.text_secondary() } else if d == today { l.caution() } else { l.critical() };
         props.push(meta(l, icons::CALENDAR, d.short(today), c));
     }
     let (done, total) = task.progress();
     if total > 0 {
-        let c = if done == total { l.accent } else { l.text_secondary() };
-        props.push(meta(l, icons::CHECKBOX_ON, format!("{done}/{total}"), c));
+        let c = if done == total && !st.done { l.accent } else { l.text_secondary() };
+        let box_ = if done == total { icons::CHECKBOX_ON } else { icons::CHECKBOX };
+        props.push(meta(l, box_, format!("{done}/{total}"), c));
     }
-    if !task.body.trim().is_empty() && props.is_empty() {
-        props.push(icons::icon(icons::TEXT, ui::ICON_SM, l.text_tertiary()).into());
+    if !task.body.trim().is_empty() {
+        props.push(icons::icon(icons::DOC, ui::ICON_SM, l.text_secondary()).into());
     }
     if !props.is_empty() {
-        body = body.push(Row::with_children(props).spacing(6).align_y(Alignment::Center).wrap().vertical_spacing(6));
+        body = body.push(Row::with_children(props).spacing(ui::GAP).align_y(Alignment::Center).wrap().vertical_spacing(ui::SPACE_XS));
     }
-    let col = container(body).padding([10.0, CARD_PAD_X]);
+    let col = container(body).padding([ui::GAP, CARD_PAD_X]);
     // Escuro: cartão claro translúcido sobre a coluna rebaixada; claro: branco sólido com sombra curta
     // (o branco translúcido sumiria sobre a coluna branca).
     // Fantasma sem sombra: o tiny-skia só redesenha a caixa + 1 px e a sombra deixava rastro ao mover.
@@ -221,11 +232,13 @@ fn zones<'a>(base: Element<'a, Msg>, before: Target, after: Target, horizontal: 
     Stack::new().push(base).push(overlay).into()
 }
 
-fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, c: &'a Column, w: f32) -> Element<'a, Msg> {
-    let today = t.today();
+/// Tarefas visíveis de uma coluna, com o índice na coluna.
+type Shown<'a> = Vec<(usize, &'a Task)>;
+
+fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, tasks: Shown<'a>, w: f32) -> Element<'a, Msg> {
+    let c = &b.columns[ci];
     let dragging = t.drag.task();
     let open = t.open_id();
-    let tasks: Vec<(usize, &Task)> = c.tasks.iter().enumerate().filter(|(_, x)| visible(t, x, today)).collect();
     // Cabeçalho: status + contagem; ações no hover. Arrastar pelo cabeçalho move a coluna.
     let name: Element<'a, Msg> = match &t.edit {
         Some(Edit::ColumnName(id, v)) if *id == c.id => Row::new()
@@ -266,7 +279,7 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, c: &'a Colum
             // O 1º vão tem a altura da linha e ocupa a folga de 3 px do topo: começar o arrasto não desloca nada.
             list = list.push(slot(l, target == Some(*i), false, if n == 0 { 3.0 } else { ui::GAP }));
         }
-        let st = CardState { lifted: false, selected: open == Some(task.id), tone };
+        let st = CardState { lifted: false, selected: open == Some(task.id), done: c.is_done(), tone };
         let mut el = card(t, l, b, task, card_w, st);
         if dragging == Some(task.id) {
             // O original fica apagado no lugar.
@@ -288,7 +301,7 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, c: &'a Colum
             // Igual a um cartão novo: só o cursor indica a edição.
             let ([bg, ..], stroke) = (l.control_fill(), l.card_stroke());
             container(input(l, v, "Digite um título…", ui::BODY, true))
-                .padding([10.0, CARD_PAD_X])
+                .padding([ui::GAP, CARD_PAD_X])
                 .width(card_w)
                 .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, ..Default::default() })
                 .into()
@@ -311,8 +324,10 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, c: &'a Colum
     if t.drag.column().is_some() { zones(el, Target::Column { index: ci }, Target::Column { index: ci + 1 }, true) } else { el }
 }
 
-/// Barra do topo: quadro (menu), pesquisa, filtro e "Nova tarefa".
-fn top_bar<'a>(t: &'a Tasks, l: &Look, b: &'a Board) -> Element<'a, Msg> {
+/// Barra do topo: quadro (menu), total (`n` visíveis), pesquisa, filtro e "Nova tarefa".
+/// Em largura `w` menor que [`TOP_NARROW`], pesquisa menor, sem total e "Nova tarefa" só com o ícone.
+fn top_bar<'a>(t: &'a Tasks, l: &Look, b: &'a Board, n: usize, w: f32) -> Element<'a, Msg> {
+    let narrow = w < TOP_NARROW;
     let emoji = if b.emoji.is_empty() { "📋" } else { b.emoji.as_str() };
     // Emoji numa caixa fixa centrada: a fonte de emoji tem métricas próprias e subia em relação ao nome.
     // (4 px no topo descem o emoji ~2 px: o centro dele fica no centro das maiúsculas do nome).
@@ -326,19 +341,25 @@ fn top_bar<'a>(t: &'a Tasks, l: &Look, b: &'a Board) -> Element<'a, Msg> {
             .style(kit::row_style(l))
             .into(),
     };
-    let search = kit::search_box(l, &t.query, "Pesquisar", t.searching, ID_SEARCH, Msg::SearchStart, Msg::SearchInput, Msg::Escape, Msg::SearchClear, 220.0);
+    let search = kit::search_box(l, &t.query, "Pesquisar", t.searching, ID_SEARCH, Msg::SearchStart, Msg::SearchInput, Msg::Escape, Msg::SearchClear, if narrow { (w * 0.3).clamp(64.0, SEARCH_W) } else { SEARCH_W });
     let filter_c = if t.filter.active() { l.accent } else { l.text_secondary() };
     let filter = kit::tip(l, kit::icon_button(l, icons::FILTER, filter_c, Some(Msg::FilterMenu)), "Filtrar");
-    let label = Row::new().push(icons::icon(icons::ADD, ui::ICON_SM, l.on_accent)).push(ui::body(l, "Nova tarefa").color(l.on_accent)).spacing(6).align_y(Alignment::Center);
-    let new = button(container(label).center_y(Length::Fill))
-        .padding([0.0, ui::PAD])
-        .height(ui::CONTROL_H)
-        .on_press(Msg::NewTop)
-        .style(ui::button_accent(l));
+    let plus = icons::icon(icons::ADD, ui::ICON_SM, l.on_accent);
+    let new: Element<'a, Msg> = if narrow {
+        let b = button(container(plus).center(Length::Fill)).padding(0).width(ui::CONTROL_H).height(ui::CONTROL_H).on_press(Msg::NewTop).style(ui::button_accent(l));
+        kit::tip(l, b, "Nova tarefa")
+    } else {
+        let label = Row::new().push(plus).push(ui::body(l, "Nova tarefa").color(l.on_accent).wrapping(text::Wrapping::None)).spacing(6).align_y(Alignment::Center);
+        button(container(label).center_y(Length::Fill)).padding([0.0, ui::PAD]).height(ui::CONTROL_H).on_press(Msg::NewTop).style(ui::button_accent(l)).into()
+    };
+    let s = if n == 1 { "" } else { "s" };
+    let total = if t.filtering() { format!("{n} tarefa{s} no filtro") } else { format!("{n} tarefa{s}") };
     // O botão do título tem 8 de recuo interno: a margem fica SIDE − 8 para o texto alinhar com as colunas.
+    let total = (!narrow).then(|| ui::caption(l, total).wrapping(text::Wrapping::None));
+    // Nome e total cedem (cortam) antes das ações.
+    let name = Row::new().push(title).push(total).spacing(ui::GAP).align_y(Alignment::Center);
     Row::new()
-        .push(title)
-        .push(Space::new().width(Length::Fill))
+        .push(container(name).width(Length::Fill).clip(true))
         .push(search)
         .push(filter)
         .push(new)
@@ -349,26 +370,11 @@ fn top_bar<'a>(t: &'a Tasks, l: &Look, b: &'a Board) -> Element<'a, Msg> {
         .into()
 }
 
-/// Pivot "Quadro" (Fluent SelectorBar: traço curto no destaque sob o item) + total.
-fn tabs<'a>(t: &'a Tasks, l: &Look, b: &'a Board) -> Element<'a, Msg> {
-    let today = t.today();
-    let n = b.columns.iter().flat_map(|c| c.tasks.iter()).filter(|x| visible(t, x, today)).count();
-    let accent = l.accent;
-    let mark = container(Space::new().width(16).height(3)).style(move |_| container::Style { background: Some(Background::Color(accent)), border: Border { radius: 2.0.into(), ..Border::default() }, ..Default::default() });
-    let tab = Col::new()
-        .push(Row::new().push(icons::icon(icons::TASKS, ui::ICON_SM, l.text())).push(ui::body(l, "Quadro").font(ui::FONT_STRONG).color(l.text())).spacing(6).align_y(Alignment::Center).height(32))
-        .push(mark)
-        .align_x(Alignment::Center)
-        .width(Length::Shrink);
-    let total = if t.filtering() { format!("{n} tarefas · filtrado") } else { format!("{n} tarefas") };
-    Row::new()
-        .push(tab)
-        .push(Space::new().width(Length::Fill))
-        .push(ui::caption(l, total).color(l.text_tertiary()))
-        .align_y(Alignment::Center)
-        .height(PIVOT_H)
-        .padding(Padding { top: 0.0, right: SIDE, bottom: 0.0, left: SIDE })
-        .into()
+/// Aviso de pesquisa/filtro sem resultado (senão as colunas zeradas parecem um quadro vazio).
+fn no_match<'a>(l: &Look) -> Element<'a, Msg> {
+    let clear = button(container(ui::body(l, "Limpar")).center(Length::Fill)).padding(0).width(kit::BUTTON_W).height(ui::CONTROL_H).on_press(Msg::ClearAll).style(ui::button_subtle(l, false));
+    let n = kit::notice(l, icons::SEARCH, "Nada encontrado", ui::caption(l, "Nenhuma tarefa passa na pesquisa ou no filtro.").into(), Some(clear.into()));
+    container(n).padding(Padding { top: 0.0, right: SIDE - ui::ROW_PAD, bottom: ui::GAP, left: SIDE - ui::ROW_PAD }).into()
 }
 
 /// Trilho "+ Nova coluna" no fim (ou o campo, numa coluna em criação).
@@ -400,13 +406,17 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, w: f32) -> Element<'a, Msg
         Some(Target::Column { index }) if col_drag => Some(index),
         _ => None,
     };
+    // Uma varredura só por `view` (a pesquisa lê as descrições inteiras).
+    let today = t.today();
+    let shown: Vec<Shown<'a>> = b.columns.iter().map(|c| c.tasks.iter().enumerate().filter(|(_, x)| visible(t, c, x, today)).collect()).collect();
+    let n: usize = shown.iter().map(Vec::len).sum();
     let mut row = Row::new().height(Length::Fill);
     // Arrastando coluna, há vão também antes da 1ª (tirado da margem): as colunas não se movem.
-    for (ci, c) in b.columns.iter().enumerate() {
+    for (ci, tasks) in shown.into_iter().enumerate() {
         if ci > 0 || col_drag {
             row = row.push(slot(l, target == Some(ci), true, COL_GAP));
         }
-        row = row.push(column_view(t, l, b, ci, c, col_w));
+        row = row.push(column_view(t, l, b, ci, tasks, col_w));
     }
     row = row.push(slot(l, target == Some(b.columns.len()), true, COL_GAP));
     row = row.push(add_column(t, l));
@@ -420,10 +430,10 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, w: f32) -> Element<'a, Msg
     let stroke = l.card_stroke();
     let rule = container(Space::new().width(Length::Fill).height(1)).style(move |_| container::Style { background: Some(Background::Color(stroke)), ..Default::default() });
     Col::new()
-        .push(top_bar(t, l, b))
-        .push(tabs(t, l, b))
+        .push(top_bar(t, l, b, n, w))
         .push(rule)
         .push(Space::new().height(ui::PAD))
+        .push((t.filtering() && n == 0).then(|| no_match(l)))
         .push(board)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -441,7 +451,7 @@ pub fn overlay<'a>(t: &'a Tasks, l: &Look, b: &'a Board, content: Element<'a, Ms
     {
         let w = col_width(t.board_width(), b.columns.len()) - 12.0;
         let tone = l.tone(tone_i(c.tone));
-        layers.push(ui::follow::follow(card(t, l, b, task, w, CardState { lifted: true, selected: false, tone }), grab, pos).into());
+        layers.push(ui::follow::follow(card(t, l, b, task, w, CardState { lifted: true, selected: false, done: c.is_done(), tone }), grab, pos).into());
     }
     if let Some(id) = t.drag.column()
         && let Some(c) = b.columns.iter().find(|c| c.id == id)

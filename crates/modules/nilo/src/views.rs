@@ -51,7 +51,7 @@ impl Nilo {
         })
         .map(|s| kit::meta(l, s));
         let head = kit::header(l, icons::APPS, "Containers", meta, ready.then(|| refresh(l, Some(Msg::Docker(docker::Msg::Retry)))));
-        let retry = || Some(action(l, icons::REFRESH, "Tentar", Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_W).into());
+        let retry = || Some(action(l, icons::REFRESH, "Tentar de novo", Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_WIDE_W).into());
         let body: Vec<Element<'_, Msg>> = if !ready {
             vec![self.wsl_notice(l, "Ligue para ver os containers.")]
         } else {
@@ -60,7 +60,7 @@ impl Nilo {
                 State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, "Docker não encontrado", ui::caption(l, "Instale o Docker na distro.").into(), retry())],
                 State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, "Docker parado", ui::caption(l, "O serviço não está rodando.").into(), retry())],
                 State::Failed(docker::Error::Other(e)) => vec![kit::notice(l, icons::WARNING, "Não deu para listar", ui::caption(l, e.as_str()).into(), retry())],
-                State::Ready(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, "Nenhum container ativo", ui::caption(l, "Eles aparecem aqui assim que subirem.").into(), None)],
+                State::Ready(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, "Nenhum container", ui::caption(l, "Eles aparecem aqui quando forem criados.").into(), None)],
                 State::Ready(v) => self.containers(l, v.as_slice()),
             }
         };
@@ -97,7 +97,7 @@ impl Nilo {
         // Mesmas 2 colunas da direita das linhas (ação, seta): ▷ e ⏹ caem sob os ▷/⏹ dos containers.
         let mut cols: Vec<Element<'a, Msg>> = Vec::new();
         if !project.is_empty() && up < v.len() {
-            cols.push(kit::tip(l, kit::icon_button(l, icons::PLAY, l.accent, Some(Msg::Docker(docker::Msg::StartProject(project.to_owned())))), "Subir o projeto"));
+            cols.push(kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Docker(docker::Msg::StartProject(project.to_owned())))), "Subir o projeto"));
         }
         if !project.is_empty() && up > 0 {
             let t = Target::Project(project.to_owned());
@@ -137,7 +137,7 @@ impl Nilo {
         r = r.push(if stopping {
             Element::from(Space::new().width(kit::ICON_BUTTON))
         } else if !running {
-            kit::tip(l, kit::icon_button(l, icons::PLAY, l.accent, Some(Msg::Docker(docker::Msg::Act(docker::Action::Start, c.id.clone())))), "Iniciar")
+            kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Docker(docker::Msg::Act(docker::Action::Start, c.id.clone())))), "Iniciar")
         } else {
             let t = Target::Container(c.id.clone());
             let p = hold::progress(self.hold.as_ref(), &t);
@@ -192,7 +192,7 @@ impl Nilo {
         let head = kit::header(l, icons::DEVICES, "Emuladores", meta, env.is_none_or(|e| e.sdk).then(|| refresh(l, Some(Msg::Android(android::Msg::Refresh)))));
         let body: Vec<Element<'_, Msg>> = match env {
             None => kit::skeleton_rows(l, self.phase(SHINE), 2, ui::ROW_H_2),
-            Some(e) if !e.sdk => vec![kit::notice(l, icons::WARNING, "Android SDK não encontrado", ui::caption(l, "Defina nilo.android_sdk na config.").into(), None)],
+            Some(e) if !e.sdk => vec![kit::notice(l, icons::WARNING, "Android SDK não encontrado", ui::caption(l, "Informe a pasta em android_sdk.").into(), Some(crate::general::open_config(l)))],
             Some(android::Env { avds: Err(err), .. }) => vec![kit::notice(l, icons::WARNING, "Não deu para ler os emuladores", ui::caption(l, err.as_str()).into(), None)],
             Some(android::Env { avds: Ok(v), .. }) if v.is_empty() && a.running.is_empty() => {
                 vec![kit::notice(l, icons::INFO, "Nenhum emulador", ui::caption(l, "Crie um no Device Manager do Studio.").into(), None)]
@@ -226,7 +226,7 @@ impl Nilo {
                 None => "Ligado".to_owned(),
             })
             .into(),
-            (None, false) => ui::caption(l, detail.map_or_else(|| "Parado".to_owned(), |d| format!("Parado · {d}"))).into(),
+            (None, false) => ui::caption(l, detail.map_or_else(|| "Parado".to_owned(), |d| format!("Parado · {d}"))).color(l.text_tertiary()).into(),
         };
         let act: Element<'a, Msg> = match (busy, running.and_then(|r| r.serial.clone())) {
             (None, Some(serial)) if on => {
@@ -234,7 +234,7 @@ impl Nilo {
                 let p = hold::progress(self.hold.as_ref(), &t);
                 hold::icon(l, icons::POWER, "Segure para desligar", p, Msg::HoldStart(t), Msg::HoldEnd)
             }
-            (None, _) if !on => kit::tip(l, kit::icon_button(l, icons::PLAY, l.accent, Some(Msg::Android(android::Msg::Start(name.to_owned())))), "Ligar"),
+            (None, _) if !on => kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Android(android::Msg::Start(name.to_owned())))), "Ligar"),
             _ => Space::new().width(kit::ICON_BUTTON).into(),
         };
         // Bolinha de estado (como nos containers): o ícone de celular fica só no trilho.
@@ -248,7 +248,7 @@ impl Nilo {
         let (win, wsl) = (projects::has(&self.cfg, Side::Windows), projects::has(&self.cfg, Side::Wsl));
         if !win && !wsl {
             let head = kit::header(l, icons::LIBRARY, "Projetos", None, None);
-            return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, "Nenhuma pasta configurada", ui::caption(l, "Defina nilo.projects na config.").into(), None)], self.stretch)];
+            return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, "Nenhuma pasta configurada", ui::caption(l, "Escolha em Opções › Pastas.").into(), Some(action(l, icons::SETTINGS, "Opções", Some(Msg::Tab(crate::Tab::Options)), false).width(kit::BUTTON_W).into()))], self.stretch)];
         }
         let usable = p.side == Side::Windows || self.wsl_ready();
         let pm = |m: projects::Msg| Msg::Projects(m);

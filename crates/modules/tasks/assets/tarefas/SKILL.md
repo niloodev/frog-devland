@@ -29,10 +29,15 @@ Skill do Frog Devland. As tarefas vivem na ilha Task Land e são lidas e alterad
 | Feito | concluída | **não** (só o usuário) |
 
 - Movimentos permitidos à IA: criar em A fazer ou Backlog; A fazer → Backlog; Backlog → Fazendo; Fazendo → Em validação; Backlog/Fazendo → A fazer quando faltar informação; qualquer coluna → Bloqueado; Bloqueado → a coluna de onde veio (anotada em `## Impedimento`), quando o impedimento sair.
-- Nunca: mover para Aguardando deploy ou Feito, excluir (tarefa, coluna, quadro, etiqueta), renomear colunas ou quadros. Só com pedido explícito do usuário na conversa.
+- Nunca: mover para Aguardando deploy ou Feito, excluir (tarefa, coluna, quadro, etiqueta), renomear colunas ou quadros, marcar ou desmarcar a coluna de concluídas. Só com pedido explícito do usuário na conversa.
 - Ao **mover** para uma coluna, vá para o topo (`tasks_move_task { task, column, index: 0 }`). Ao **criar**, não passe `index` (entra no fim), na ordem de execução.
 
 ## 3. Convenções
+- **Uma tarefa = uma demanda inteira.** Uma demanda é o que o usuário pediu como um todo: no código, a mesma branch e o mesmo PR. Ela vira **uma** tarefa, mesmo que seja grande.
+  - As partes da demanda (back e front, migração, docs, revisão, deploy) são **etapas do checklist**, nunca tarefas separadas.
+  - Não divida uma demanda em várias tarefas que dependem umas das outras. A ordem entre as partes é a ordem do checklist.
+  - Tarefa separada só para outra demanda: outro objetivo, outra branch ou PR, ou outro tipo de trabalho (ex.: "testar em staging" depois de "desenvolver").
+  - A demanda mudou de rumo no meio (outra solução, partes descartadas): atualize a mesma tarefa (título, contexto, checklist). Não crie outra ao lado.
 - **Título:** `Projeto - verbo + objeto` (ex.: `Emendas - Corrigir filtro de repasses`).
   - O projeto vem do pedido ou do repositório atual.
   - Na dúvida, veja os prefixos já usados no quadro ou pergunte.
@@ -58,8 +63,8 @@ Skill do Frog Devland. As tarefas vivem na ilha Task Land e são lidas e alterad
 
 ## 4. Modo planejar
 1. Entenda o objetivo. Leia o código do repositório se ajudar a fatiar.
-2. Quebre em tarefas pequenas, cada uma entregável e validável sozinha.
-3. Mais de 3 tarefas: mostre a lista proposta (título, coluna, critérios) e espere o ok antes de criar.
+2. Cada demanda vira **uma** tarefa (seção 3). Fatie a demanda em etapas pequenas e verificáveis no checklist. Não crie uma tarefa por etapa.
+3. Pedido com várias demandas e mais de 3 tarefas: mostre a lista proposta (título, coluna, critérios) e espere o ok antes de criar.
 4. Destino de cada tarefa:
    - **Backlog**, quando há contexto e critérios suficientes para alguém começar sem perguntar;
    - **A fazer**, quando não há; a descrição leva `## Perguntas em aberto`.

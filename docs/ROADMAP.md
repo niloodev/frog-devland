@@ -21,5 +21,6 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | I5.4 | Destaque padronizado: estado ativo usa a cor de destaque (sem verde fixo) | com destaque vermelho, nada fica verde na Dev | ✅ (validar) |
 | I8.1 | Resize empurra a vizinha (`grid::push`, mín. 2 células) nas bordas e no modo layout; guia da grade durante o arrasto (cor-chave, CPU) | puxar a borda da Dev para dentro da Task Land encolhe a Task Land | ✅ (validar) |
 | I8.2 | Task Land no visual Fluent da Dev: colunas dividem a largura e rolam sozinhas, cartões com hover, links "+ …" sem caixa, tarefa em painel lateral | ilha esticada sem espaço vazio; painel rola | ✅ (validar) |
+| I8.3 | Arrasto de borda e modo layout numa janela nativa da grade (sem o laço modal do Windows); Dev preenche as células; hierarquia visual (concluídas discretas, cliente em legenda, ativos primeiro); descrição de tarefa não vai mais para outra | a grade aparece com o botão apertado e a ilha cai no lugar mostrado | ✅ (validar) |
 | I6 | Autostart (HKCU Run), na aba Opções | aparece em Configurações › Apps › Inicialização | ✅ (validar) |
 | I7 | Menu de opções para customizar as ilhas (monitor etc.); corrigir `monitor = "all"`: o estado é um só (o "segurar" e a aba mudam em todas as cópias) | pedido do usuário | ◐ menu feito (I4.2); falta o estado por cópia em `all` |

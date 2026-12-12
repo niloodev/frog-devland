@@ -1,5 +1,5 @@
 //! Painel da tarefa (à direita do quadro): cabeçalho fixo (status, excluir,
-//! fechar) e, rolando, título grande, propriedades (status, prioridade, etiquetas, entrega, criada),
+//! fechar) e, rolando, título grande, propriedades (prioridade, etiquetas, entrega, criada),
 //! checklist e descrição em Markdown (clique edita).
 use crate::board::{chip, input, status};
 use crate::store::{Board, Date, Store, Task, days_in_month};
@@ -13,6 +13,10 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Padding, mouse
 const LABEL_W: f32 = 136.0;
 /// Margem interna do painel.
 const PAD_X: f32 = 24.0;
+/// Largura de um dia no calendário.
+const DAY_W: f32 = 36.0;
+/// Abaixo desta largura o "segure para excluir" vira só o ícone.
+const HEAD_NARROW: f32 = 400.0;
 /// Id da rolagem do painel.
 pub const ID_PANEL: &str = "tasks-panel";
 
@@ -31,8 +35,8 @@ fn empty<'a>(l: &Look) -> Element<'a, Msg> {
 fn prop<'a>(l: &Look, i: Icon, label: &'a str, value: Element<'a, Msg>, m: Option<Msg>) -> Element<'a, Msg> {
     let lab = Row::new().push(icons::icon(i, ui::ICON, l.text_tertiary())).push(ui::body(l, label).color(l.text_secondary())).spacing(ui::GAP).align_y(Alignment::Center).width(LABEL_W);
     let val: Element<'a, Msg> = match m {
-        Some(m) => button(container(value).center_y(Length::Fill)).width(Length::Fill).height(34).padding([0, 8]).on_press(m).style(kit::row_style(l)).into(),
-        None => container(value).center_y(34).padding([0, 8]).into(),
+        Some(m) => button(container(value).center_y(Length::Fill)).width(Length::Fill).height(ui::ROW_H_1).padding([0, 8]).on_press(m).style(kit::row_style(l)).into(),
+        None => container(value).center_y(ui::ROW_H_1).padding([0, 8]).into(),
     };
     Row::new().push(container(lab).padding([0, 4])).push(val).align_y(Alignment::Center).into()
 }
@@ -46,7 +50,7 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
     let mut grid = Col::new().spacing(2);
     let mut week = Row::new().spacing(2);
     for w in ["D", "S", "T", "Q", "Q", "S", "S"] {
-        week = week.push(container(ui::caption(l, w).color(l.text_tertiary())).center_x(34).height(20));
+        week = week.push(container(ui::caption(l, w).color(l.text_tertiary())).center_x(DAY_W).height(20));
     }
     grid = grid.push(week);
     let (accent, on_accent, txt) = (l.accent, l.on_accent, l.text());
@@ -60,7 +64,7 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
             let fg = if sel { on_accent } else { txt };
             let [hover, _] = l.subtle_fill();
             button(container(ui::caption(l, day.to_string()).color(fg)).center(Length::Fill))
-                .width(34)
+                .width(DAY_W)
                 .height(28)
                 .padding(0)
                 .on_press(Msg::DuePick(Some(d)))
@@ -72,7 +76,7 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
                 })
                 .into()
         } else {
-            Space::new().width(34).height(28).into()
+            Space::new().width(DAY_W).height(28).into()
         };
         week = week.push(el);
         if cell % 7 == 6 {
@@ -86,8 +90,8 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
     let head = Row::new()
         .push(ui::strong(l, format!("{} {y}", MONTHS[usize::from(m - 1)])))
         .push(Space::new().width(Length::Fill))
-        .push(kit::icon_button(l, icons::CHEVRON_UP, l.text_secondary(), Some(Msg::DueMonth(-1))))
-        .push(kit::icon_button(l, icons::CHEVRON_DOWN, l.text_secondary(), Some(Msg::DueMonth(1))))
+        .push(kit::tip(l, kit::icon_button(l, icons::CHEVRON_UP, l.text_secondary(), Some(Msg::DueMonth(-1))), "Mês anterior"))
+        .push(kit::tip(l, kit::icon_button(l, icons::CHEVRON_DOWN, l.text_secondary(), Some(Msg::DueMonth(1))), "Próximo mês"))
         .align_y(Alignment::Center);
     // Próxima segunda (0 = domingo).
     let delta = (8 - i64::from(today.weekday())) % 7;
@@ -102,18 +106,17 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
     let (bg, stroke, shadow) = (l.flyout(), l.stroke(), l.shadow(true));
     let card = container(Col::new().push(head).push(grid).push(quick).spacing(ui::GAP))
         .padding(12)
-        .width(2.0 * 12.0 + 7.0 * 34.0 + 6.0 * 2.0)
+        .width(2.0 * ui::PAD + 7.0 * DAY_W + 6.0 * 2.0)
         .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, shadow, ..Default::default() });
     container(card).padding(Padding { top: 4.0, right: 0.0, bottom: 8.0, left: LABEL_W + 4.0 }).into()
 }
 
 fn props<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, task: &'a Task) -> Element<'a, Msg> {
     let today = t.today();
-    let col = &b.columns[ci];
     let mut rows = Col::new();
-    rows = rows.push(prop(l, icons::STATUS, "Status", status(l, col.tone, col.name.as_str()), Some(Msg::StatusMenu)));
     let pr: Element<'a, Msg> = match task.priority {
-        Some(p) => Row::new().push(icons::icon(icons::FLAG, ui::ICON_SM, l.tone(crate::board::tone_i(p.tone())))).push(chip(l, p.tone(), p.label())).spacing(6).align_y(Alignment::Center).into(),
+        // Só o chip: a bandeira já está no rótulo da linha.
+        Some(p) => chip(l, p.tone(), p.label()),
         None => empty(l),
     };
     rows = rows.push(prop(l, icons::FLAG, "Prioridade", pr, Some(Msg::PriorityMenu)));
@@ -126,7 +129,7 @@ fn props<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, task: &'a Task) ->
     }
     let due: Element<'a, Msg> = match task.due {
         Some(d) => {
-            let (c, extra) = if d < today { (l.critical(), " · atrasada") } else if d == today { (l.caution(), " · hoje") } else { (l.text(), "") };
+            let (c, extra) = if b.columns[ci].is_done() { (l.text(), "") } else if d < today { (l.critical(), " · atrasada") } else if d == today { (l.caution(), " · hoje") } else { (l.text(), "") };
             ui::body(l, format!("{}{extra}", long(d))).color(c).into()
         }
         None => empty(l),
@@ -140,9 +143,12 @@ fn props<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, task: &'a Task) ->
     rows.into()
 }
 
+/// Respiro vertical de um item: com uma linha de texto, dá `ROW_H_1`.
+const CHECK_PAD_Y: f32 = (ui::ROW_H_1 - ui::BODY.1) / 2.0;
+
 fn checklist<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
     let (done, total) = task.progress();
-    let mut head = Row::new().push(icons::icon(icons::CHECKBOX_ON, ui::ICON, l.text_secondary())).push(ui::strong(l, "Checklist")).spacing(ui::GAP).align_y(Alignment::Center);
+    let mut head = Row::new().push(icons::icon(icons::TASKS, ui::ICON, l.text_secondary())).push(ui::strong(l, "Checklist")).spacing(ui::GAP).align_y(Alignment::Center);
     if total > 0 {
         head = head.push(ui::caption(l, format!("{done}/{total}")).color(l.text_tertiary())).push(Space::new().width(Length::Fill)).push(container(kit::bar(l, done as f32 / total as f32, l.accent)).width(140));
     }
@@ -152,16 +158,17 @@ fn checklist<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
         let toggle = kit::icon_button(l, icon, ic, Some(Msg::Apply(crate::store::Op::UpdateCheck { task: task.id, check: c.id, text: None, done: Some(!c.done) })));
         let label: Element<'a, Msg> = match &t.edit {
             Some(Edit::Check(id, v)) if *id == c.id => container(input(l, v, "Item", ui::BODY, false)).padding([0, 8]).center_y(ui::ROW_H_1).width(Length::Fill).into(),
-            _ => button(container(ui::body(l, c.text.as_str()).color(if c.done { l.text_tertiary() } else { l.text() })).center_y(Length::Fill))
+            // Texto longo quebra e a linha cresce (uma linha = `ROW_H_1`); à direita, o espaço do ✕.
+            _ => button(ui::body(l, c.text.as_str()).color(if c.done { l.text_tertiary() } else { l.text() }).wrapping(text::Wrapping::WordOrGlyph))
                 .width(Length::Fill)
-                .height(ui::ROW_H_1)
-                .padding([0, 8])
+                .padding(Padding { top: CHECK_PAD_Y, right: kit::ICON_BUTTON, bottom: CHECK_PAD_Y, left: ui::ROW_PAD })
                 .on_press(Msg::StartEdit(Edit::Check(c.id, c.text.clone())))
                 .style(kit::row_style(l))
                 .into(),
         };
         let del = Row::new().push(Space::new().width(Length::Fill)).push(kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_tertiary(), Some(Msg::Apply(crate::store::Op::DeleteCheck { task: task.id, check: c.id }))), "Remover item")).align_y(Alignment::Center).height(ui::ROW_H_1);
-        col = col.push(Row::new().push(toggle).push(iced::widget::hover(label, del)).spacing(ui::SPACE_XS).align_y(Alignment::Center));
+        // Caixa e ✕ na altura da 1ª linha.
+        col = col.push(Row::new().push(container(toggle).center_y(ui::ROW_H_1)).push(iced::widget::hover(label, del)).spacing(ui::SPACE_XS));
     }
     let add: Element<'a, Msg> = match &t.edit {
         Some(Edit::NewCheck(v)) => Row::new()
@@ -190,7 +197,7 @@ fn checklist<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
 
 fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
     let editing = t.body.is_some();
-    let mut head = Row::new().push(icons::icon(icons::TEXT, ui::ICON, l.text_secondary())).push(ui::strong(l, "Descrição")).spacing(ui::GAP).align_y(Alignment::Center).push(Space::new().width(Length::Fill));
+    let mut head = Row::new().push(icons::icon(icons::DOC, ui::ICON, l.text_secondary())).push(ui::strong(l, "Descrição")).spacing(ui::GAP).align_y(Alignment::Center).push(Space::new().width(Length::Fill));
     if editing {
         head = head.push(ui::caption(l, "Markdown · Ctrl+V cola imagem · Esc conclui").color(l.text_tertiary()));
         head = head.push(button(container(ui::body(l, "Concluir").color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press(Msg::BodyDone).style(ui::button_accent(l)));
@@ -227,13 +234,18 @@ fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
 }
 
 /// Botão "segure para excluir" (preenche em 0,9 s).
-fn hold_delete<'a>(t: &'a Tasks, l: &Look) -> Element<'a, Msg> {
+/// `narrow` = só o ícone, com o rótulo na dica.
+fn hold_delete<'a>(t: &'a Tasks, l: &Look, narrow: bool) -> Element<'a, Msg> {
     let frac = t.hold.map_or(0.0, |s| s.elapsed().as_secs_f32() / HOLD.as_secs_f32());
     let c = l.critical();
-    let face = Row::new().push(icons::icon(icons::DELETE, ui::ICON_SM, c)).push(ui::caption(l, "Segure para excluir").color(c)).spacing(6).align_y(Alignment::Center);
+    // Neutro em repouso (como os "segure para…" da Dev): vermelho só enquanto segura.
+    let fg = if t.hold.is_some() { c } else { l.text() };
+    let label = (!narrow).then(|| ui::caption(l, "Segure para excluir").color(fg).wrapping(text::Wrapping::None));
+    let face = Row::new().push(icons::icon(icons::DELETE, ui::ICON_SM, fg)).push(label).spacing(6).align_y(Alignment::Center);
     let inner = Stack::new().push(ui::fill_progress(frac, c)).push(container(face).center(Length::Fill));
-    let el = container(inner).width(150).height(ui::CONTROL_H).style(ui::control_surface(l, t.hold.is_some()));
-    mouse_area(el).on_press(Msg::HoldStart).on_release(Msg::HoldEnd).on_exit(Msg::HoldEnd).interaction(mouse::Interaction::Pointer).into()
+    let el = container(inner).width(if narrow { ui::CONTROL_H } else { 150.0 }).height(ui::CONTROL_H).style(ui::control_surface(l, t.hold.is_some()));
+    let el = mouse_area(kit::hover_veil(l, el)).on_press(Msg::HoldStart).on_release(Msg::HoldEnd).on_exit(Msg::HoldEnd).interaction(mouse::Interaction::Pointer);
+    if narrow { kit::tip(l, el, "Segure para excluir") } else { el.into() }
 }
 
 /// O painel da tarefa `id`, largura `w`.
@@ -242,17 +254,18 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, id: u64, w: f32) -> Elemen
     let b = &s.boards[bi];
     let col = &b.columns[ci];
     // Cabeçalho fixo: onde a tarefa está (abre o menu de status), excluir e fechar.
-    let where_ = button(status(l, col.tone, col.name.as_str())).padding([4, 8]).on_press(Msg::StatusMenu).style(kit::row_style(l));
+    let chevron = icons::icon(icons::CHEVRON_DOWN, ui::ICON_SM, l.text_secondary());
+    let where_ = button(Row::new().push(status(l, col.tone, col.name.as_str())).push(chevron).spacing(ui::GAP).align_y(Alignment::Center)).padding([4, 8]).on_press(Msg::StatusMenu).style(kit::row_style(l));
     let close = kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::Back)), "Fechar");
     let head = Row::new()
-        .push(where_)
-        .push(Space::new().width(Length::Fill))
-        .push(hold_delete(t, l))
+        // Nome de coluna longo corta; excluir e fechar nunca saem da tela.
+        .push(container(where_).width(Length::Fill).clip(true))
+        .push(hold_delete(t, l, w < HEAD_NARROW))
         .push(close)
         .spacing(ui::GAP)
         .align_y(Alignment::Center)
-        // Mesma altura da barra do topo + pivot do quadro: o fio de baixo continua o do quadro.
-        .height(crate::board::TOP_H + crate::board::PIVOT_H)
+        // Mesma altura da barra do topo do quadro: o fio de baixo continua o do quadro.
+        .height(crate::board::TOP_H)
         .padding(Padding { top: 0.0, right: PAD_X - ui::ROW_PAD, bottom: 0.0, left: PAD_X - ui::ROW_PAD });
     let title: Element<'a, Msg> = match &t.edit {
         // Mesmo recuo do botão: o título não pula ao editar.

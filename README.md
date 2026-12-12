@@ -18,7 +18,7 @@
 
 - A **Dev island** that lives on the desktop (it doesn't replace the taskbar), with a side rail of tabs:
   - **General**: CPU / GPU / memory, and listening ports (including Docker's) with hold-to-stop.
-  - **Development**: WSL (state, memory limit, virtual disk usage and compaction, distro tools) and Windows (shortcuts, Android Studio and emulators, tool versions, environment variables).
+  - **Development**: WSL (state, memory use vs. limit, virtual disk usage and compaction, distro tools) and Windows (shortcuts, Android Studio and emulators, tool versions, environment variables).
   - **Docker**: containers grouped by compose project, start / restart / logs / hold-to-stop, driven by `docker events` (no polling).
   - **Projects**: Windows and WSL project folders with git branch and recents.
   - **Cleanup**: C: drive space, known caches, Docker images, Android emulator wipe, and a one-click **Claude Code** session with a bundled `limpeza-pc` skill for the parts that need judgment.

@@ -115,14 +115,10 @@ pub const CHECKBOX_ON: Icon = Icon("\u{E73D}");
 pub const CHECKBOX: Icon = Icon("\u{E739}");
 /// Funil (filtro).
 pub const FILTER: Icon = Icon("\u{E71C}");
-/// Texto (descrição).
-pub const TEXT: Icon = Icon("\u{E8D2}");
-/// Status (coluna).
-pub const STATUS: Icon = Icon("\u{E9F5}");
 /// Grade (layout das ilhas).
 pub const GRID: Icon = Icon("\u{F0E2}");
-/// Plugue (MCP).
-pub const PLUG: Icon = Icon("\u{E83E}");
+/// Servidor (MCP).
+pub const SERVER: Icon = Icon("\u{E968}");
 /// Seta à esquerda (mover).
 pub const ARROW_LEFT: Icon = Icon("\u{E72B}");
 /// Seta à direita (mover).

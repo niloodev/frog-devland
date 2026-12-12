@@ -37,7 +37,7 @@ pub fn tools() -> Vec<Value> {
         t("tasks_delete_board", "Exclui o quadro e todas as tarefas dele (o último quadro não pode).", obj(json!({ "board": id("id") }), &["board"])),
         t("tasks_open_board", "Abre o quadro na ilha.", obj(json!({ "board": id("id") }), &["board"])),
         t("tasks_create_column", "Cria uma coluna (fim por padrão).", obj(json!({ "board": id("id do quadro"), "name": s("nome"), "tone": tone, "index": id("posição (0 = primeira)") }), &["board", "name"])),
-        t("tasks_update_column", "Renomeia/muda a cor da coluna.", obj(json!({ "column": id("id"), "name": s("nome"), "tone": tone }), &["column"])),
+        t("tasks_update_column", "Renomeia/muda a cor da coluna ou marca como a de concluídas.", obj(json!({ "column": id("id"), "name": s("nome"), "tone": tone, "done": { "type": "boolean", "description": "tarefas daqui estão concluídas (nunca atrasadas)" } }), &["column"])),
         t("tasks_move_column", "Move a coluna para a posição `index` no quadro.", obj(json!({ "column": id("id"), "index": id("posição final (0 = primeira)") }), &["column", "index"])),
         t("tasks_delete_column", "Exclui a coluna e as tarefas dela.", obj(json!({ "column": id("id") }), &["column"])),
         t(
@@ -91,9 +91,10 @@ pub fn owns(tool: &str) -> bool {
     tool.starts_with("tasks_")
 }
 
-fn summary(t: &Item, today: crate::store::Date) -> Value {
+/// `done_col`: a tarefa está numa coluna de concluídas (nunca atrasada).
+fn summary(t: &Item, today: crate::store::Date, done_col: bool) -> Value {
     let (done, total) = t.progress();
-    json!({ "id": t.id, "title": t.title, "labels": t.labels, "priority": t.priority, "due": t.due, "late": t.late(today), "checklist": format!("{done}/{total}"), "has_description": !t.body.trim().is_empty() })
+    json!({ "id": t.id, "title": t.title, "labels": t.labels, "priority": t.priority, "due": t.due, "late": !done_col && t.late(today), "checklist": format!("{done}/{total}"), "has_description": !t.body.trim().is_empty() })
 }
 
 fn board_json(s: &Store, i: usize, today: crate::store::Date) -> Value {
@@ -101,7 +102,7 @@ fn board_json(s: &Store, i: usize, today: crate::store::Date) -> Value {
     json!({
         "id": b.id, "name": b.name, "emoji": b.emoji, "active": s.active_board().map(|x| x.id) == Some(b.id),
         "labels": b.labels,
-        "columns": b.columns.iter().map(|c| json!({ "id": c.id, "name": c.name, "tone": c.tone, "tasks": c.tasks.iter().map(|t| summary(t, today)).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+        "columns": b.columns.iter().map(|c| json!({ "id": c.id, "name": c.name, "tone": c.tone, "done": c.is_done(), "tasks": c.tasks.iter().map(|t| summary(t, today, c.is_done())).collect::<Vec<_>>() })).collect::<Vec<_>>(),
     })
 }
 
@@ -116,7 +117,7 @@ pub fn call(t: &mut Tasks, tool: &str, args: &Value) -> (Result<Value, String>, 
     let read = match tool {
         "tasks_list_boards" => Some(Ok(json!({
             "active": s.active_board().map(|b| b.id),
-            "boards": s.boards.iter().map(|b| json!({ "id": b.id, "name": b.name, "emoji": b.emoji, "tasks": b.task_count(), "columns": b.columns.iter().map(|c| json!({ "id": c.id, "name": c.name, "tone": c.tone, "count": c.tasks.len() })).collect::<Vec<_>>(), "labels": b.labels })).collect::<Vec<_>>(),
+            "boards": s.boards.iter().map(|b| json!({ "id": b.id, "name": b.name, "emoji": b.emoji, "tasks": b.task_count(), "columns": b.columns.iter().map(|c| json!({ "id": c.id, "name": c.name, "tone": c.tone, "done": c.is_done(), "count": c.tasks.len() })).collect::<Vec<_>>(), "labels": b.labels })).collect::<Vec<_>>(),
         }))),
         "tasks_get_board" => Some(match arg_u64(args, "board").map_or_else(|| s.active_board().and_then(|b| s.board_index(b.id)), |b| s.board_index(b)) {
             Some(i) => Ok(board_json(s, i, today)),
@@ -132,10 +133,10 @@ pub fn call(t: &mut Tasks, tool: &str, args: &Value) -> (Result<Value, String>, 
                     for x in &c.tasks {
                         let ok = arg_u64(args, "label").is_none_or(|l| x.labels.contains(&l))
                             && prio.is_none_or(|p| x.priority == Some(p))
-                            && (!late || x.late(today))
+                            && (!late || (!c.is_done() && x.late(today)))
                             && text.as_ref().is_none_or(|q| crate::board::contains_ci(&x.title, q) || crate::board::contains_ci(&x.body, q));
                         if ok {
-                            let mut v = summary(x, today);
+                            let mut v = summary(x, today, c.is_done());
                             v["board"] = json!(b.id);
                             v["column"] = json!({ "id": c.id, "name": c.name });
                             out.push(v);

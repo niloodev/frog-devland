@@ -28,8 +28,6 @@ fn plain<'a>(s: impl text::IntoFragment<'a>, (size, lh): (f32, f32), font: iced:
 pub enum Badge {
     /// Sem selo.
     None,
-    /// Número (pílula de destaque).
-    Count(u32),
     /// Bolinha de status.
     Dot(Color),
 }
@@ -55,8 +53,7 @@ pub fn rail<'a, M: Clone + 'a>(l: &Look, items: &[(Icon, &'a str, Badge)], foote
         let mut face: Vec<Element<'a, M>> = vec![container(glyph).center(RAIL_ITEM).into()];
         match *badge {
             Badge::None => {}
-            Badge::Count(n) => face.push(container(count_badge(l, n)).align_right(RAIL_ITEM).padding([SPACE_XXS, SPACE_XXS]).into()),
-            Badge::Dot(c) => face.push(container(dot(c, 6.0)).align_right(RAIL_ITEM).padding([8, 7]).into()),
+            Badge::Dot(c) => face.push(container(dot(c, 6.0)).align_right(RAIL_ITEM).padding(SPACE_XS).into()),
         }
         let b = button(iced::widget::Stack::with_children(face).width(RAIL_ITEM).height(RAIL_ITEM))
             .width(RAIL_ITEM)
@@ -108,17 +105,6 @@ impl<M> canvas::Program<M> for Indicator {
         f.fill(&p, self.color);
         vec![f.into_geometry()]
     }
-}
-
-/// Pílula com número (Fluent InfoBadge): destaque, texto sobre destaque, 16 de altura.
-pub fn count_badge<'a, M: 'a>(l: &Look, n: u32) -> Element<'a, M> {
-    let (bg, fg) = (l.accent, l.on_accent);
-    let label = if n > 99 { "99+".to_owned() } else { n.to_string() };
-    container(plain(label, CAPTION, FONT_STRONG).color(fg))
-        .padding([0.0, SPACE_XS + SPACE_XXS])
-        .center_y(16)
-        .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: 8.0.into(), ..Border::default() }, ..Default::default() })
-        .into()
 }
 
 /// Controle segmentado: trilho com os itens; o selecionado vira "cartão" com contorno.
@@ -271,6 +257,46 @@ pub fn search_box<'a, M: Clone + 'a>(
             ..ButtonStyle::default()
         }).into()
     }
+}
+
+/// `face` com o realce sutil do hover por cima (botões que não são `button`, ex.: "segure para…"): sem
+/// mensagem nem `update`.
+pub fn hover_veil<'a, M: 'a>(l: &Look, face: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let fill = l.subtle_fill()[0];
+    let veil = container(Space::new().width(Length::Fill).height(Length::Fill))
+        .style(move |_| container::Style { background: Some(Background::Color(fill)), border: Border { radius: RADIUS_CONTROL.into(), ..Border::default() }, ..Default::default() });
+    iced::widget::hover(face, veil)
+}
+
+/// Lista de escolha (Fluent ComboBox compacto, altura `CONTROL_H`): preenchimento e contorno de controle;
+/// o menu é um flyout com a opção atual no preenchimento sutil.
+pub fn select<'a, M: Clone + 'a>(l: &Look, options: Vec<String>, selected: Option<String>, width: f32, on: impl Fn(String) -> M + 'a) -> Element<'a, M> {
+    use iced::widget::{overlay::menu, pick_list};
+    let (fill, stroke, txt, sec, ter) = (l.control_fill(), l.stroke(), l.text(), l.text_secondary(), l.text_tertiary());
+    let (menu_bg, menu_sel, shadow) = (l.flyout(), l.subtle_fill()[0], l.shadow(true));
+    pick_list(options, selected, on)
+        .font(FONT)
+        .text_size(crate::BODY.0)
+        .text_line_height(text::LineHeight::Absolute(crate::BODY.1.into()))
+        .padding([SPACE_XS, ROW_PAD])
+        .width(width)
+        .handle(pick_list::Handle::Arrow { size: Some(crate::ICON_SM.into()) })
+        .style(move |_, st| pick_list::Style {
+            text_color: txt,
+            placeholder_color: ter,
+            handle_color: sec,
+            background: Background::Color(if matches!(st, pick_list::Status::Hovered) { fill[1] } else { fill[0] }),
+            border: Border { radius: RADIUS_CONTROL.into(), width: 1.0, color: stroke },
+        })
+        .menu_style(move |_| menu::Style {
+            background: Background::Color(menu_bg),
+            border: Border { radius: RADIUS_CONTROL.into(), width: 1.0, color: stroke },
+            text_color: txt,
+            selected_text_color: txt,
+            selected_background: Background::Color(menu_sel),
+            shadow,
+        })
+        .into()
 }
 
 /// Barrinha de uso fina (2 DIP) sem canvas: trilho + preenchimento `frac` na cor `c` (listas longas).
@@ -528,8 +554,13 @@ pub fn notice<'a, M: 'a>(l: &Look, i: Icon, title: &'a str, desc: Element<'a, M>
     if let Some(a) = action {
         r = r.push(a);
     }
-    line(r, crate::ROW_H_2 + SPACE_XS)
+    // Altura mínima (a da lista); texto que quebra em ilha estreita faz a linha crescer em vez de vazar.
+    let r = Row::new().push(Space::new().width(0).height(crate::ROW_H_2 + SPACE_XS)).push(container(r).padding([SPACE_XS, 0.0]).width(Length::Fill)).align_y(Alignment::Center);
+    container(r).width(Length::Fill).padding([0.0, ROW_PAD]).into()
 }
+
+/// Largura dos botões de rótulo maior em avisos ("Abrir config", "Tentar de novo").
+pub const BUTTON_WIDE_W: f32 = 144.0;
 
 /// Largura dos botões de texto em cabeçalhos e avisos (todos iguais).
 pub const BUTTON_W: f32 = 88.0;

@@ -75,7 +75,7 @@ pub fn framed<'a, M: Clone + 'a>(l: &Look, i: Icon, tip: &'a str, p: f32, press:
         .width(ui::CONTROL_H)
         .height(ui::CONTROL_H)
         .style(ui::control_surface(l, holding));
-    kit::tip(l, wire(face, press, end), tip)
+    kit::tip(l, wire(kit::hover_veil(l, face), press, end), tip)
 }
 
 /// Botão largo para segurar (ícone + rótulo, largura toda), com o preenchimento vermelho.
@@ -85,7 +85,7 @@ pub fn wide<'a, M: Clone + 'a>(l: &Look, i: Icon, label: &'a str, p: f32, press:
     let content = iced::widget::Row::new().push(icons::icon(i, ui::ICON, fg)).push(ui::body(l, label).color(fg).wrapping(iced::widget::text::Wrapping::None)).spacing(ui::GAP).align_y(iced::Alignment::Center);
     // Rótulo numa linha só, cortado em janela estreita (não estoura a altura do controle).
     let face = container(filled(l, p, container(content).center(Length::Fill).padding([0.0, ui::PAD]).clip(true))).width(Length::Fill).height(ui::CONTROL_H).style(ui::control_surface(l, holding));
-    wire(face, press, end)
+    wire(kit::hover_veil(l, face), press, end)
 }
 
 /// Conteúdo com o preenchimento vermelho por baixo (o canvas só existe enquanto segura).
@@ -93,12 +93,23 @@ fn filled<'a, M: 'a>(l: &Look, p: f32, content: impl Into<Element<'a, M>>) -> El
     if p > 0.0 { stack![ui::fill_progress(p, l.critical()), content.into()].into() } else { content.into() }
 }
 
+/// Lado do quadrado "parar".
+const STOP_SIDE: f32 = 10.0;
+
 /// Botão de ícone para segurar (linha de lista), com dica.
 pub fn icon<'a, M: Clone + 'a>(l: &Look, i: Icon, tip: &'a str, p: f32, press: M, end: M) -> Element<'a, M> {
     let holding = p > 0.0;
     let fg = if holding { l.critical() } else { l.text_secondary() };
     let [fill, ..] = l.control_fill();
-    let face = container(filled(l, p, container(icons::icon(i, ui::ICON, fg)).center(Length::Fill)))
+    // Parar = quadrado cheio: o glifo do Windows é vazado e parecia uma caixa de seleção.
+    let glyph: Element<'a, M> = if i == icons::STOP {
+        container(iced::widget::Space::new().width(STOP_SIDE).height(STOP_SIDE))
+            .style(move |_| container::Style { background: Some(iced::Background::Color(fg)), border: iced::Border { radius: (ui::RADIUS_CONTROL / 2.0).into(), ..iced::Border::default() }, ..Default::default() })
+            .into()
+    } else {
+        icons::icon(i, ui::ICON, fg).into()
+    };
+    let face = container(filled(l, p, container(glyph).center(Length::Fill)))
         .width(kit::ICON_BUTTON)
         .height(kit::ICON_BUTTON)
         .style(move |_| container::Style {
@@ -106,7 +117,7 @@ pub fn icon<'a, M: Clone + 'a>(l: &Look, i: Icon, tip: &'a str, p: f32, press: M
             border: iced::Border { radius: ui::RADIUS_CONTROL.into(), ..iced::Border::default() },
             ..Default::default()
         });
-    kit::tip(l, wire(face, press, end), tip)
+    kit::tip(l, wire(kit::hover_veil(l, face), press, end), tip)
 }
 
 #[cfg(test)]
