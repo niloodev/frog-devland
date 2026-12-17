@@ -1,0 +1,21 @@
+[package]
+name = "swamp"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+unicode-width = "0.2"
+serde_json = "1"
+iced.workspace = true
+frog-devland-win.workspace = true
+frog-devland-ui.workspace = true
+claude-status.workspace = true
+nilo.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ttf-parser = "0.25"
+base64 = "0.22"

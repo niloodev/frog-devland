@@ -1,0 +1,49 @@
+# R1 v0 (protótipo): olhos da marca em meio bloco + corpo em traço
+sprite v0-emergindo
+name Emergindo (fiel)
+note O símbolo quase sem mudança: os olhos saindo da água.
+paint e ▄▀█
+paint m ◡
+paint c .°
+paint w ~━═
+anim idle loop
+frame dur=2200
+|   ▄█▀▀▄  ▄█▀▀▄
+|   ▀▀  ▀  ▀▀  ▀
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=120
+|   ▄▄▄▄▄  ▄▄▄▄▄
+|               
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=1400
+|   ▄█▀▀▄  ▄█▀▀▄
+|   ▀▀  ▀  ▀▀  ▀
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=1000
+|   ▄▀▀█▄  ▄▀▀█▄
+|   ▀  ▀▀  ▀  ▀▀
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=1800
+|   ▄█▀▀▄  ▄█▀▀▄
+|   ▀▀  ▀  ▀▀  ▀
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=100
+|   ▄▄▄▄▄  ▄▄▄▄▄
+|               
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=120
+|   ▄█▀▀▄  ▄█▀▀▄
+|   ▀▀  ▀  ▀▀  ▀
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~
+frame dur=100
+|   ▄▄▄▄▄  ▄▄▄▄▄
+|               
+|  ━━━━━━━━━━━━━━
+|    ~   ~~   ~

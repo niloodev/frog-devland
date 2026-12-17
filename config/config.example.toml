@@ -5,7 +5,7 @@
 # area = [coluna, linha, largura, altura] na grade 12×8 da área de trabalho (0-based); ilhas não se sobrepõem.
 #   Arrume puxando as bordas ou com Win+Shift+G (modo layout).
 # monitor = "primary" (padrão) | "secondary" (1º monitor não principal; com um só, o principal) | "all" (uma cópia por monitor)
-# module = "nilo" (Dev) | "tasks" (Task Land) | "claude" (Claude Land: limites de uso do Claude, tokens e sessões)
+# module = "nilo" (Dev) | "tasks" (Task Land) | "claude" (Claude Land: limites de uso do Claude e sessões) | "swamp" (Swamp Land: o Wooglet, chat com o Claude Code)
 [[island]]
 id = "dev"
 area = [9, 0, 3, 8]          # Dev: 3 colunas à direita, altura toda
@@ -28,7 +28,7 @@ projects_wsl = ""            # pasta de projetos na distro (ex.: "/home/eu/proje
 android_sdk = ''             # vazio = %LOCALAPPDATA%\Android\Sdk
 android_studio = ''          # vazio = C:\Program Files\Android\Android Studio
 vscode = ''                  # Code.exe; vazio = %LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe
-claude = ''                  # claude.exe (Limpeza, MCP e retomar na Claude Land); vazio = PATH, ~\.local\bin ou home do MSYS
+claude = ''                  # claude.exe (Limpeza, MCP, retomar na Claude Land e o Wooglet); vazio = PATH, ~\.local\bin ou home do MSYS
 # Servidor MCP local (Claude Code e outros): http://127.0.0.1:<port>/mcp, só nesta máquina.
 [mcp]
 enabled = true

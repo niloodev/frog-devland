@@ -1,0 +1,39 @@
+sprite p6-olhar-junto
+name Olhar junto
+note O Emergindo com os olhos colados como no símbolo (2 pixels de espaço).
+note Mais "marca", menos "sapo de desenho"; testa se a distância muda a fofura.
+eye open
+.GGG.
+GG..G
+GG..G
+eye left
+.GGG.
+G..GG
+G..GG
+eye closed
+.GGG.
+GGGGG
+G...G
+grid
+.....11111..11111.....
+...GG22222GG22222GG...
+..GGG33333GG33333GGG..
+.GGGGGGGGGGGGGGGGGGGG.
+GGGGCCGGG.GG.GGGCCGGGG
+GGGGCCGGGG..GGGGCCGGGG
+.GGGGGGGGGGGGGGGGGGGG.
+..GGGGGGGGGGGGGGGGGG..
+WWWWWWWWWWWWWWWWWWWWWW
+......................
+..W....WW......W...W..
+......................
+end
+anim idle loop
+frame dur=2200 eye=open
+frame dur=120 eye=closed
+frame dur=1400 eye=open
+frame dur=1000 eye=left
+frame dur=1800 eye=open
+frame dur=100 eye=closed
+frame dur=120 eye=open
+frame dur=100 eye=closed

@@ -1,0 +1,35 @@
+sprite p3-bolinha
+name Bolinha
+note Compacto, 4 linhas, com o espaço de 2 pixels entre os olhos da marca.
+note O mais perto do símbolo em tamanho de ícone; cabe ao lado do texto.
+eye open
+.GGG.
+GG..G
+GG..G
+eye left
+.GGG.
+G..GG
+G..GG
+eye closed
+.GGG.
+GGGGG
+G...G
+grid
+.11111..11111.
+G22222GG22222G
+G33333GG33333G
+GGGGGGGGGGGGGG
+GCCGG.GG.GGCCG
+GCCGGG..GGGCCG
+.GGGGGGGGGGGG.
+..GG......GG..
+end
+anim idle loop
+frame dur=2200 eye=open
+frame dur=120 eye=closed
+frame dur=1400 eye=open
+frame dur=1000 eye=left
+frame dur=1800 eye=open
+frame dur=100 eye=closed
+frame dur=120 eye=open
+frame dur=100 eye=closed

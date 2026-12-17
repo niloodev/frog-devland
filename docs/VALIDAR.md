@@ -1,10 +1,30 @@
 # Validação visual (acumulada)
 
+## I10: Swamp Land (2026-12-17)
+- [ ] 1ª mensagem acorda e responde; o sapo muda de humor no fim (etiqueta da persona).
+- [ ] Aprovar / Não rodar / "Sempre permitir" (mostra a regra exata); `git push --force` pede segurar 0,9 s e não tem "Sempre permitir".
+- [ ] Ferramenta de MCP ou de conector: o cartão mostra o que vai ser enviado (o input), não só o nome.
+- [ ] Pergunta (radio alinhado com o texto, 1–9, multisseleção, resposta livre; "Responder" só com escolha ou texto) e Plano (Aprovar; com edições automáticas volta ao Padrão no fim; Pedir ajuste com o texto da caixa).
+- [ ] Modos e modelo pelo cabeçalho e Shift+Tab; Esc recusa o cartão, depois interrompe.
+- [ ] "Sempre permitir" mostra o aviso com Desfazer; Desfazer pergunta de novo da próxima vez (com resposta em andamento, vale no fim dela).
+- [ ] Chat rolado: as bordas esmaecem (em cima sob o cabeçalho, embaixo perto do sapo) em vez de cortar seco. Em 125%, o sapo com pixels iguais.
+- [ ] Comandos: `/model`, `/permissions`, `/mcp` abrem menu; `/status` mostra o aviso; `/agents` avisa que é só do terminal; digitar `/` não tira o foco da caixa.
+- [ ] Mandar dormir logo depois de uma resposta: o pulo para a água sai inteiro, sem voltar à folha no meio.
+- [ ] Persona: classifica tudo como sapo (pato é impostor), farpa simpática sem repetir bordão; sem farpa em erro, perda de dados ou cansaço; espécie batizada volta no dia seguinte (Catálogo do brejo).
+- [ ] Clicar no sapo: corações e carinha feliz; dormindo, ele acorda **inteiro** (pulo da água) e o carinho vem depois. Mandar mensagem enquanto ele acorda não corta o pulo.
+- [ ] Emoções no meio: "valeu" deixa apaixonado, "kkk" rindo, teste que passou orgulhoso, erro preocupado; depois de 10 min parado ele fica sonolento.
+- [ ] Teclado: com a caixa vazia, 1 roda, 2 "sempre", Esc não roda; lista do `/` flutua sobre a caixa (sombra na GPU, linha marcada, setas, Tab completa, Enter usa).
+- [ ] Enter com turno em andamento põe na fila; "Tirar" devolve o texto à caixa.
+- [ ] 20 min parado: guarda o dia e dorme (também com a ilha coberta); escrever acorda e continua a conversa.
+- [ ] Limpeza › "Pedir ao Wooglet" manda `/limpeza-pc` (sem apagar o que estava na caixa).
+- [ ] "Nova conversa" e fechar o Frog Devland pelo Gerenciador: nenhum `claude.exe` (nem comando que ele rodava) sobrando.
+- [ ] Claro e escuro; ilha estreita (estado some abaixo de 460 px, botões quebram linha); animações do Windows desligadas = sapo parado.
+
 ## I9: Claude Land (2026-12-17)
 - [x] **Ligar** (Limites): pede confirmação; grava a `statusLine` no Windows e no WSL (backup em `%LOCALAPPDATA%\frog-devland\claude-land`). Feito pelo usuário em 2026-12-17.
 - [ ] **Limites**: linha compacta como a de Memória da Dev (sem número grande); Sessão e Semana batem com o `/usage`; "renova às…" certo; ≥ 80% em amarelo, ≥ 95% em vermelho.
 - [ ] **Avisos**: toast ao passar de 80% e 95% (uma vez por faixa) e "renovado" no reset; desligando "Notificações" nas Opções, nada aparece.
-- [ ] **Uso**: Hoje / 7 dias, colunas dos 14 dias (dica com o total), projetos dos 7 dias somando Windows e WSL.
+- [ ] **Sem a aba Uso** (2026-12-17): Limites em cima e Sessões direto embaixo, sem seletor.
 - [ ] **Sessões**: alfinete fixa no topo ("Fixadas") e solta; abertas (só as do Windows) com bolinha; as do WSL com "WSL"; ▷ retoma no Terminal (no WSL, na distro).
 - [ ] **WSL desligado**: a ilha não religa a distro (nem ao ligar/desligar a status line); os números do WSL já lidos continuam.
 - [ ] **··· › Desligar**: "Desligando…" e devolve a status line anterior (Windows; WSL só com a distro rodando).

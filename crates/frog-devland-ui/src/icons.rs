@@ -125,10 +125,14 @@ pub const ARROW_LEFT: Icon = Icon("\u{E72B}");
 pub const ARROW_RIGHT: Icon = Icon("\u{E72A}");
 /// Velocímetro (limites de uso).
 pub const GAUGE: Icon = Icon("\u{EC4A}");
-/// Gráfico de área (uso por dia).
-pub const CHART: Icon = Icon("\u{E9D2}");
 /// Histórico (sessões).
 pub const HISTORY: Icon = Icon("\u{E81C}");
+/// Enviar (Swamp Land).
+pub const SEND: Icon = Icon("\u{E724}");
+/// Dormindo (Swamp Land).
+pub const MOON: Icon = Icon("\u{E708}");
+/// Modo Auto do Claude Code (Swamp Land).
+pub const BOLT: Icon = Icon("\u{E945}");
 /// Alfinete (fixar).
 pub const PIN: Icon = Icon("\u{E718}");
 /// Alfinete cheio (fixada).

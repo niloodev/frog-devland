@@ -638,6 +638,7 @@ dependencies = [
  "iced",
  "nilo",
  "serde_json",
+ "swamp",
  "tasks",
 ]
 
@@ -680,6 +681,13 @@ name = "frog-statusline"
 version = "0.6.0"
 dependencies = [
  "claude-status",
+ "frog-devland-win",
+]
+
+[[package]]
+name = "frog-swamp-hook"
+version = "0.6.0"
+dependencies = [
  "frog-devland-win",
 ]
 
@@ -2503,6 +2511,21 @@ name = "svg_fmt"
 version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb"
+
+[[package]]
+name = "swamp"
+version = "0.6.0"
+dependencies = [
+ "base64",
+ "claude-status",
+ "frog-devland-ui",
+ "frog-devland-win",
+ "iced",
+ "nilo",
+ "serde_json",
+ "ttf-parser",
+ "unicode-width",
+]
 
 [[package]]
 name = "swash"

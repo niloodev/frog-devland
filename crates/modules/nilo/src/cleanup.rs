@@ -262,8 +262,8 @@ fn wipe(dir: &Path, home: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
-/// Skill `limpeza-pc` (fonte no repo; o app a instala na pasta de trabalho do Claude).
-const SKILL: &str = include_str!("../assets/limpeza-pc/SKILL.md");
+/// Skill `limpeza-pc` (fonte no repo; o app a instala na pasta de trabalho do Claude e no lar do Wooglet).
+pub const SKILL: &str = include_str!("../assets/limpeza-pc/SKILL.md");
 /// Notas da máquina na 1ª vez (depois são da skill/usuário; nunca sobrescritas).
 const NOTES_TEMPLATE: &str = "# Notas desta máquina (limpeza)\n\nMantidas pela skill `limpeza-pc` do Frog Devland: leia antes, atualize no fim.\n\n## Máquina\n\n## Suspeitos conhecidos\n\n## Não mexer\n\n## Mudanças no sistema (e como reverter)\n\n## Histórico\n";
 
@@ -287,7 +287,7 @@ fn workspace_claude_md(notes: &Path) -> String {
 }
 
 /// Pasta criada (com os pais) e que não é junction/symlink.
-fn real_dir(d: &Path) -> Result<(), String> {
+pub fn real_dir(d: &Path) -> Result<(), String> {
     std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     match std::fs::symlink_metadata(d) {
         Ok(m) if m.is_dir() && !is_link(&m) => Ok(()),
@@ -305,7 +305,7 @@ const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
 /// Grava `body` em `p` se o conteúdo for outro. Abre sem seguir link e confere pelo handle (sem janela
 /// entre checar e gravar).
-fn write_if_changed(p: &Path, body: &str) -> Result<(), String> {
+pub fn write_if_changed(p: &Path, body: &str) -> Result<(), String> {
     use std::io::{Read, Seek, Write};
     use std::os::windows::fs::OpenOptionsExt;
     let err = |e: std::io::Error| format!("{}: {e}", p.display());
@@ -340,6 +340,17 @@ pub fn prepare_workspace(ws: &Path, notes: &Path) -> Result<(), String> {
     }
     write_if_changed(&skill_dir.join("SKILL.md"), SKILL)?;
     write_if_changed(&ws.join("CLAUDE.md"), &workspace_claude_md(notes))?;
+    ensure_notes(notes)
+}
+
+/// Pasta das notas da limpeza desta máquina (`NOTAS.md`).
+pub fn notes_dir() -> Option<PathBuf> {
+    workspace_dirs().map(|(_, n)| n)
+}
+
+/// Cria `NOTAS.md` em `notes` se faltar (nunca sobrescreve).
+pub fn ensure_notes(notes: &Path) -> Result<(), String> {
+    real_dir(notes)?;
     // Criação atômica: se já existe (ou é um link), não mexe.
     let n = notes.join("NOTAS.md");
     match std::fs::OpenOptions::new().write(true).create_new(true).open(&n) {

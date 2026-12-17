@@ -150,7 +150,8 @@ impl Nilo {
         } else if c.opening {
             busy_line("Abrindo o Claude Code…")
         } else {
-            kit::line(kit::tip(l, action(l, icons::ROBOT, "Limpar com o Claude", Some(Msg::Cleanup(cleanup::Msg::Claude)), true).width(Length::Fill), "Abre o Claude Code com /limpeza-pc"), ui::CONTROL_H + ui::GAP)
+            let (label, tip) = if self.wooglet { ("Pedir ao Wooglet", "Manda /limpeza-pc para o Wooglet (Swamp Land)") } else { ("Limpar com o Claude", "Abre o Claude Code com /limpeza-pc") };
+            kit::line(kit::tip(l, action(l, icons::ROBOT, label, Some(Msg::Cleanup(cleanup::Msg::Claude)), true).width(Length::Fill), tip), ui::CONTROL_H + ui::GAP)
         });
         if let Some(e) = &c.claude_error {
             // Texto inteiro na dica (a linha corta em janela estreita).

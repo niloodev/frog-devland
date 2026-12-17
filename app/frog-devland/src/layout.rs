@@ -31,6 +31,7 @@ impl Item {
             "tasks" => "Task Land",
             "nilo" => "Dev",
             "claude" => "Claude Land",
+            "swamp" => "Swamp Land",
             _ => "Ilha",
         };
         Self { id: s.id.clone(), label, cells: s.cells(), monitor: s.monitor }

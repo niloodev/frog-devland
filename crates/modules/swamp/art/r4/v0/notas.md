@@ -1,0 +1,1 @@
+R4, protótipo: a ilha ao lado da Claude Land (4 × 5 células), com o Wooglet ao pé do chat. Toque nos cenários: cada um mostra uma parte do chat do Claude Code (aprovação, pergunta, plano, tarefas, comandos com /, modos no botão do topo, erro, dormindo).

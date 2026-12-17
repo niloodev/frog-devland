@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="Mock interativo de uma ilha de desktop no estilo Windows 11: um chat com um assistente que aparece como um sapinho em pixel sentado numa vitória-régia. Cenários tocáveis mostram conversa, ferramentas, aprovação comum e perigosa, pergunta de múltipla escolha, plano, tarefas, anexos, comandos com barra, API cheia, erro e o sapo dormindo.">
+<style>
+@font-face { font-family: "Cascadia Mono Embed"; src: url(data:font/ttf;base64,__FONT__) format("truetype"); }
+:root {
+  --win:#202020; --card:rgba(0,0,0,.28); --raised:#2c2c2c; --stroke:rgba(255,255,255,.06); --stroke2:rgba(255,255,255,.09);
+  --text:#fff; --text2:rgba(255,255,255,.786); --text3:rgba(255,255,255,.545); --fill:rgba(255,255,255,.061); --fill2:rgba(255,255,255,.084);
+  --accent:#99ebff; --on-accent:#000; --critical:#ff99a4; --caution:#fce100; --tone-green:#6ccb5f; --page:#111;
+}
+body.light {
+  --win:#f3f3f3; --card:rgba(255,255,255,.7); --raised:#fff; --stroke:rgba(0,0,0,.06); --stroke2:rgba(0,0,0,.16);
+  --text:rgba(0,0,0,.894); --text2:rgba(0,0,0,.62); --text3:rgba(0,0,0,.56); --fill:rgba(255,255,255,.7); --fill2:rgba(249,249,249,.5);
+  --accent:#005a9e; --on-accent:#fff; --critical:#c42b1c; --caution:#9d5d00; --tone-green:#0f7b0f; --page:#e4e4e4;
+}
+* { box-sizing:border-box; min-width:0; }
+body { margin:0; background:var(--page); color:var(--text); font:14px/20px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+svg.i { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; vertical-align:-3px; }
+.top { max-width:1240px; margin:0 auto; padding:12px 16px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+.top h1 { font-size:20px; line-height:28px; font-weight:600; margin:0; flex:1 1 100%; }
+.notes { flex:1 1 100%; color:var(--text2); margin:0; white-space:pre-line; max-width:75ch; }
+.scen { flex:1 1 100%; display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+.scen a { color:var(--text2); border:1px solid var(--stroke2); border-radius:16px; padding:7px 12px; text-decoration:none; flex:none; }
+.scen a[aria-current=page] { color:var(--text); border-color:var(--accent); font-weight:600; }
+.scen button, .seg button { font:inherit; color:var(--text2); background:transparent; border:1px solid var(--stroke2); border-radius:16px; padding:4px 12px; min-height:36px; cursor:pointer; flex:none; }
+.scen button[aria-pressed=true] { color:var(--text); border-color:var(--accent); font-weight:600; }
+.seg { display:inline-flex; gap:4px; } .seg button { border-radius:4px; }
+.seg button[aria-pressed=true] { background:var(--fill2); color:var(--text); font-weight:600; }
+.stage { display:flex; justify-content:center; padding:0 8px 24px; }
+/* a ilha */
+.island { width:640px; max-width:100%; height:670px; background:var(--win); border:1px solid var(--stroke2); border-radius:8px; display:flex; flex-direction:column; overflow:hidden; position:relative; }
+.hd { height:40px; flex:none; display:flex; align-items:center; gap:8px; padding:4px 8px 0 12px; }
+.hd .ttl { font-weight:600; }
+.hd .meta { color:var(--text3); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dot { width:8px; height:8px; border-radius:50%; background:var(--accent); flex:none; }
+.dot.wait { background:var(--caution); } .dot.err { background:var(--critical); } .dot.off { background:var(--text3); }
+.sp { flex:1; }
+.pill { font:inherit; font-size:12px; color:var(--text); background:var(--fill); border:1px solid var(--stroke); border-radius:4px; padding:0 8px; height:28px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap; }
+.pill.plan { color:var(--accent); border-color:var(--accent); }
+.pill .dot { width:6px; height:6px; }
+.ib { width:32px; height:28px; border:0; border-radius:4px; background:transparent; color:var(--text2); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+.ib:hover { background:var(--fill); }
+.chat { flex:1; overflow-y:auto; padding:4px 12px 8px; display:flex; flex-direction:column; gap:8px; }
+.chat::before { content:""; flex:1; }
+.msg { max-width:86%; padding:8px 12px; border-radius:8px; white-space:pre-wrap; }
+.me { align-self:flex-end; background:var(--fill2); border:1px solid var(--stroke); }
+.me.queued { opacity:.6; border-style:dashed; }
+.me .q { display:flex; gap:8px; align-items:center; color:var(--text3); font-size:12px; margin-top:4px; }
+.me .q button { font:inherit; font-size:12px; color:var(--text2); background:none; border:0; padding:0; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
+.me .att { display:flex; gap:8px; margin-bottom:4px; }
+.thumb { display:inline-block; width:48px; height:32px; border-radius:4px; background:linear-gradient(135deg,#3a6d8c,#7ab7c9); }
+.woo { align-self:flex-start; background:var(--card); border:1px solid var(--stroke); }
+code { font-family:"Cascadia Mono Embed",monospace; font-size:12px; background:var(--fill); padding:0 4px; border-radius:4px; }
+.tools { align-self:stretch; display:flex; flex-direction:column; gap:4px; color:var(--text2); font-size:12px; line-height:16px; }
+.tools .row { display:flex; gap:8px; align-items:center; }
+.tools .row .i { color:var(--text3); width:14px; height:14px; }
+.tools .row.live { color:var(--text); } .tools .row.live .i { color:var(--accent); }
+.tools .row.bad { color:var(--critical); } .tools .row.bad .i { color:var(--critical); }
+.tools .row .more { color:var(--text3); }
+.tools .sub { margin-left:22px; color:var(--text3); }
+.bar { height:2px; margin-left:22px; background:var(--fill2); border-radius:1px; overflow:hidden; position:relative; }
+.bar::after { content:""; position:absolute; top:0; bottom:0; width:30%; background:var(--accent); border-radius:1px; animation:ind 1.6s cubic-bezier(.4,0,.2,1) infinite; }
+@keyframes ind { from { left:-30%; } to { left:100%; } }
+.add { color:var(--tone-green); } .del { color:var(--critical); }
+.card { align-self:stretch; background:var(--card); border:1px solid var(--stroke); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:8px; }
+.card.ask { border-color:var(--accent); }
+.card.danger { border-color:var(--critical); }
+.card h3 { margin:0; font-size:14px; font-weight:600; display:flex; gap:8px; align-items:baseline; }
+.card h3 small { font-weight:400; color:var(--text3); font-size:12px; }
+.cap { color:var(--text2); font-size:12px; line-height:16px; }
+.cap.crit { color:var(--critical); }
+.target { font-family:"Cascadia Mono Embed",monospace; font-size:12px; background:var(--fill); border-radius:4px; padding:4px 8px; white-space:pre-wrap; }
+.acts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.btn { font:inherit; height:32px; padding:0 12px; border-radius:4px; border:1px solid var(--stroke2); background:var(--fill); color:var(--text); cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
+.btn.pri { background:var(--accent); color:var(--on-accent); border-color:transparent; font-weight:600; }
+.btn.focus { outline:2px solid var(--text); outline-offset:2px; }
+.btn.sub { background:transparent; border-color:transparent; color:var(--text2); }
+.btn.sub:hover { background:var(--fill); }
+.btn.hold { position:relative; overflow:hidden; border-color:var(--critical); color:var(--text); }
+.btn.hold::before { content:""; position:absolute; inset:0; width:0; background:var(--critical); opacity:.35; }
+.btn.hold.go::before { animation:hold .9s linear forwards; }
+@keyframes hold { to { width:100%; } }
+.opts { display:flex; flex-direction:column; gap:4px; }
+.opt { display:flex; gap:12px; align-items:flex-start; padding:8px 12px; border-radius:4px; border:1px solid var(--stroke); background:var(--fill); cursor:pointer; text-align:left; font:inherit; color:var(--text); }
+.opt .rd { width:16px; height:16px; border-radius:50%; border:1px solid var(--text2); flex:none; margin-top:2px; }
+.opt[aria-checked=true] { border-color:var(--accent); }
+.opt[aria-checked=true] .rd { border:4px solid var(--accent); }
+.opt .k { margin-left:auto; color:var(--text3); font-size:12px; font-family:"Cascadia Mono Embed",monospace; }
+.opt small { display:block; color:var(--text2); font-size:12px; line-height:16px; }
+.plan { background:var(--fill); border-radius:4px; padding:8px 12px; max-height:124px; overflow:hidden; position:relative; }
+.plan::after { content:""; position:absolute; left:0; right:0; bottom:0; height:32px; background:linear-gradient(transparent, var(--win)); opacity:.9; }
+.plan b.h { display:block; margin:4px 0; } .plan ul { margin:4px 0; padding-left:20px; } .plan p { margin:4px 0; }
+.notice { align-self:stretch; display:flex; gap:12px; align-items:flex-start; padding:8px 12px; border-radius:4px; background:var(--fill); }
+.notice > .i { color:var(--accent); margin-top:2px; }
+.notice.crit > .i { color:var(--critical); } .notice.warn > .i { color:var(--caution); }
+.notice b { display:block; font-weight:600; }
+.notice .cap { margin-top:2px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { font:inherit; color:var(--text); background:var(--fill); border:1px solid var(--stroke2); border-radius:16px; padding:4px 12px; cursor:pointer; }
+.pin { flex:none; height:28px; margin:0 12px; padding:0 8px; display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text2); border-radius:4px; background:var(--fill); cursor:pointer; }
+.pin b { color:var(--text); font-weight:600; }
+.scene { flex:none; height:128px; position:relative; }
+.scene canvas { position:absolute; left:0; top:4px; }
+.comp { flex:none; padding:4px 12px 12px; display:flex; flex-direction:column; gap:4px; position:relative; }
+.box { display:flex; flex-direction:column; gap:4px; background:var(--fill); border:1px solid var(--stroke2); border-bottom:2px solid var(--text3); border-radius:4px; padding:4px 4px 4px 4px; }
+.box.focus { border-bottom-color:var(--accent); }
+.box .line { display:flex; align-items:flex-end; gap:4px; }
+.box .ta { flex:1; min-height:24px; color:var(--text); white-space:pre-wrap; padding:4px 0; }
+.box .ta.ph { color:var(--text3); }
+.att2 { display:flex; gap:8px; padding:4px 0 0 8px; }
+.achip { display:inline-flex; align-items:center; gap:8px; font-size:12px; background:var(--fill2); border:1px solid var(--stroke); border-radius:4px; padding:2px 4px 2px 2px; }
+.achip .thumb { width:28px; height:20px; }
+.send { width:32px; height:28px; border-radius:4px; border:0; background:var(--accent); color:var(--on-accent); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+.send.off { background:var(--fill2); color:var(--text3); }
+.send.stop { background:var(--fill2); color:var(--text); }
+.foot { display:flex; gap:8px; color:var(--text3); font-size:12px; line-height:16px; }
+.pop { position:absolute; left:12px; right:12px; bottom:100%; margin-bottom:-4px; background:var(--raised); border:1px solid var(--stroke2); border-radius:8px; box-shadow:0 8px 16px rgba(0,0,0,.26); padding:4px; z-index:2; }
+.pop div { display:flex; gap:12px; padding:4px 8px; border-radius:4px; align-items:center; min-height:32px; }
+.pop div.sel { background:var(--fill2); }
+.pop b { font-family:"Cascadia Mono Embed",monospace; font-weight:400; font-size:12px; min-width:96px; }
+.pop span { color:var(--text2); font-size:12px; }
+.menu { position:absolute; right:8px; top:40px; z-index:3; background:var(--raised); border:1px solid var(--stroke2); border-radius:8px; box-shadow:0 8px 16px rgba(0,0,0,.26); padding:4px; min-width:240px; }
+.menu div { padding:4px 8px; min-height:32px; border-radius:4px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.menu div.sel { background:var(--fill2); }
+.menu small { color:var(--text3); font-size:12px; }
+.menu hr { border:0; border-top:1px solid var(--stroke); margin:4px 0; }
+.menu .seg button { font-size:12px; min-height:28px; padding:0 8px; }
+@media (max-width:660px) { .island { height:640px; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>__TITLE__</h1>
+  <p class="notes">__NOTES__</p>
+  <nav class="scen" aria-label="Versão">__VERSIONS__</nav>
+  <div class="scen" id="scen" role="group" aria-label="Cenário"></div>
+  <span class="seg" role="group" aria-label="Tema"><button data-theme="dark" aria-pressed="true">Escuro</button><button data-theme="light" aria-pressed="false">Claro</button></span>
+</div>
+<div class="stage"><div class="island" id="island">
+  <div class="hd"><span class="dot" id="dot"></span><span class="ttl">Wooglet</span><span class="meta" id="meta"></span><span class="sp"></span>
+    <button class="pill" id="model" title="Modelo e esforço"></button>
+    <button class="pill" id="mode" title="Modo (Shift+Tab alterna)"></button>
+    <button class="ib" title="Mais" id="more"></button></div>
+  <div class="chat" id="chat"></div>
+  <div id="pinned"></div>
+  <div class="scene" id="scene"><canvas id="cv" role="img" aria-label="Wooglet"></canvas></div>
+  <div class="comp" id="comp"></div>
+</div></div>
+<script>
+{
+const SP = __SPRITE__;
+const PX = 6; // tamanho do pixel da cena (inteiro; 6 deixa mais espaço para o chat)
+let light = false, cur = null, timer = 0, timer2 = 0;
+const BLOCKS = { "█":[0,0,1,1], "▀":[0,0,1,.5], "▄":[0,.5,1,.5] }, REST = { "▀":[0,.5,1,.5], "▄":[0,0,1,.5] };
+// ícones (traço de 1,5, como os do Segoe Fluent)
+const P = {
+  search:'<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>', edit:'<path d="M3 13l1-3.5L11 2.5l2.5 2.5L6.5 12z"/>', cmd:'<path d="M2.5 4.5 6 8l-3.5 3.5M8 12h5.5"/>',
+  chev:'<path d="M4 6l4 4 4-4"/>', more:'<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>',
+  stop:'<rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor"/>', send:'<path d="M2.5 8h10M9 4.5 12.5 8 9 11.5"/>', clip:'<path d="M10.5 5 6 9.5a1.4 1.4 0 0 0 2 2l5-5a2.8 2.8 0 0 0-4-4L4 7.5a4.2 4.2 0 0 0 6 6L13.5 10"/>',
+  moon:'<path d="M12.5 10A5.5 5.5 0 0 1 6 3.5a5.5 5.5 0 1 0 6.5 6.5z"/>', err:'<circle cx="8" cy="8" r="6"/><path d="M6 6l4 4M10 6l-4 4"/>',
+  x:'<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', sub:'<path d="M4 3v6a2 2 0 0 0 2 2h6M10 9l2 2-2 2"/>', retry:'<path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5"/>', list:'<path d="M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01"/>',
+  at:'<circle cx="8" cy="8" r="2.5"/><path d="M10.5 8v1a2 2 0 0 0 4 0V8a6.5 6.5 0 1 0-2.5 5.1"/>',
+};
+const ic = n => `<svg class="i" viewBox="0 0 16 16">${P[n]}</svg>`;
+function colors() {
+  const t = light ? 1 : 0, ink = light ? "#1b1f1c" : "#0d100e";
+  return { b:["#4ee98a","#257042"][t], e:["#4ee98a","#257042"][t], m:ink, p:ink, c:light?"#d9668a":"#f4a3b5", f:["#99ebff","#005a9e"][t], a:["#99ebff","#005a9e"][t],
+    w:light?"rgba(118,131,148,.6)":"#2f3640", l:light?"#8a95a3":"#47505c", v:light?"#5e9a70":"#2c6a45", k:light?"#1b1f1c":"#e9ddff", r:light?"#d0103a":"#ff4d7a" };
+}
+const cv = document.getElementById("cv"), scene = document.getElementById("scene");
+const POND = [[7, "WWW..WWWW..W"], [8, "WW..WWWW...WWW..WWWWW...WW..WWW."], [9, ".WWW...WW..WWWW...WWW...WWWW..WW"]];
+function draw(fr) {
+  const dpr = window.devicePixelRatio || 1, W = scene.clientWidth, H = 120, cw = PX, ch = PX * 2;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const g = cv.getContext("2d"), k = dpr; g.clearRect(0, 0, cv.width, cv.height);
+  const col = colors(), ox = 12, X = v => Math.round((ox + v * cw) * k), Y = v => Math.round(v * ch * k);
+  const rect = (x, y, b) => { const x0 = X(x + b[0]), y0 = Y(y + b[1]); g.fillRect(x0, y0, X(x + b[0] + b[2]) - x0, Y(y + b[1] + b[3]) - y0); };
+  fr.t.forEach((row, y) => [...row].forEach((c, x) => {
+    const role = fr.m[y][x]; if (c === " " || role === ".") return;
+    const under = fr.b && fr.b[y] ? fr.b[y][x] : ".";
+    if (under && under !== "." && REST[c]) { g.fillStyle = col[under]; rect(x, y, REST[c]); }
+    g.fillStyle = col[role] || col.b; const bl = BLOCKS[c]; if (bl) rect(x, y, bl);
+  }));
+  g.fillStyle = col.w; const cols = Math.ceil(W / cw);
+  for (let x = SP.w; x < cols; x++) for (const [row, p] of POND) if (p[x % p.length] === "W") rect(x, row, [0, .5, 1, .5]);
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+function play(name, then) {
+  clearTimeout(timer); cur = name;
+  if (name === "idle") return idle();
+  const a = SP.anims[name]; let i = 0;
+  const step = () => { draw(a.frames[i]); const d = a.frames[i].d || 1000;
+    if (i === a.frames.length - 1) { if (a.loop) { i = 0; timer = setTimeout(step, d); } else if (then) timer = setTimeout(() => play(then), d); return; }
+    i++; timer = setTimeout(step, d); };
+  step();
+}
+function idle() { const o = SP.anims["eye-open"].frames[0], c = SP.anims["eye-closed"].frames[0]; draw(o); timer = setTimeout(() => { draw(c); timer = setTimeout(idle, 110); }, rnd(3000, 9000)); }
+// ---------- componentes ----------
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const me = (t, opt = {}) => el("div", "msg me" + (opt.queued ? " queued" : ""), (opt.img ? `<div class="att"><span class="thumb"></span></div>` : "") + t + (opt.queued ? `<span class="q">Na fila: vai depois desta resposta <button>${ic("x")}Tirar</button></span>` : ""));
+const woo = t => el("div", "msg woo", t);
+function tools(rows) { const d = el("div", "tools"); rows.forEach(r => { d.append(el("div", "row" + (r.live ? " live" : "") + (r.bad ? " bad" : ""), `${ic(r.i)}<span>${r.t}</span>${r.more ? `<span class="more">${r.more}</span>` : ""}`)); if (r.live) d.append(el("div", "bar")); if (r.sub) d.append(el("div", "row sub", r.sub)); }); return d; }
+const notice = (kind, i, title, text, act) => el("div", "notice " + kind, `${ic(i)}<div><b>${title}</b><div class="cap">${text}</div>${act ? `<div class="acts" style="margin-top:8px">${act}</div>` : ""}</div>`);
+const card = (cls, inner) => el("div", "card " + cls, inner);
+function composer({ text = "", busy = false, ph = "Fala com o Wooglet…", foot = "/ comandos · @ arquivos · cole uma imagem", ctx = "contexto 18% · US$ 0,12", pop = null, focus = false, att = null }) {
+  const c = document.getElementById("comp"); c.textContent = "";
+  if (pop) { const s = el("div", "pop"); pop.forEach(([n, d], i) => s.append(el("div", i === 0 ? "sel" : "", `<b>${n}</b><span>${d}</span>`))); c.append(s); }
+  const b = el("div", "box" + (focus ? " focus" : ""));
+  if (att) b.append(el("div", "att2", att.map(a => `<span class="achip">${a.img ? '<span class="thumb"></span>' : ic("at")}${a.t}<button class="ib" style="width:20px;height:20px" title="Tirar">${ic("x")}</button></span>`).join("")));
+  const line = el("div", "line");
+  line.append(el("button", "ib", ic("clip"))); line.lastChild.title = "Anexar imagem ou arquivo";
+  line.append(el("div", "ta" + (text ? "" : " ph"), text || ph));
+  const s = el("button", "send" + (busy ? " stop" : text || att ? "" : " off"), busy ? ic("stop") : ic("send")); s.title = busy ? "Interromper (Esc)" : "Enviar (Enter)";
+  line.append(s); b.append(line); c.append(b);
+  c.append(el("div", "foot", `<span>${busy ? "Esc interrompe · Enter põe na fila" : foot}</span><span class="sp"></span><span>${ctx}</span>`));
+}
+function head(state, meta, mode = "Padrão", model = "Opus 5.5") {
+  document.getElementById("meta").textContent = meta;
+  document.getElementById("dot").className = "dot " + state;
+  const m = document.getElementById("mode"); m.innerHTML = (mode === "Auto" ? '<span class="dot wait"></span>' : "") + mode + ic("chev"); m.className = "pill" + (mode === "Plano" ? " plan" : "");
+  document.getElementById("model").innerHTML = model + ic("chev");
+}
+function pinned(html) { const p = document.getElementById("pinned"); p.innerHTML = html ? `<div class="pin">${ic("list")}${html}<span class="sp"></span>${ic("chev")}</div>` : ""; }
+function chat(...items) { const c = document.getElementById("chat"); c.textContent = ""; items.forEach(i => c.append(i)); }
+const stick = () => { const c = document.getElementById("chat"); c.scrollTop = c.scrollHeight; };
+new ResizeObserver(stick).observe(document.getElementById("chat"));
+new MutationObserver(stick).observe(document.getElementById("chat"), { childList: true, subtree: true, characterData: true });
+function stream(node, text, done) { let i = 0; const tick = () => { node.innerHTML = text.slice(0, i); i += 3; if (i <= text.length + 2) timer2 = setTimeout(tick, 30); else done && done(); }; tick(); }
+// ---------- cenários ----------
+const S = {
+  "Primeiro uso": () => {
+    head("", "pronto"); pinned("");
+    const ch = el("div", "chips"); ["O que tem pra hoje na Task Land?", "Limpa minha pasta Downloads", "Revisa meu último commit"].forEach(t => ch.append(el("button", "chip", t)));
+    chat(woo("Oi! Eu sou o Wooglet 🐸\nMoro aqui no pântano e sou um Claude Code de uso diário: mexo em arquivos, rodo comandos e lembro do que a gente fez. O que vamos fazer hoje?"), ch);
+    composer({ focus: true }); play("feliz", "idle");
+  },
+  "Conversa": () => {
+    head("", "respondendo"); pinned("");
+    const w = woo("");
+    chat(me("Quanto falta do meu limite semanal?"), tools([{ i: "search", t: "Leu o status do plano" }]), w);
+    composer({ busy: true }); play("falando");
+    stream(w, "Você usou 56% da semana, e ela renova quinta às 09:00. Na janela de 5 h está em 9%, então dá para seguir tranquilo hoje.", () => { composer({}); head("", "pronto"); play("terminou-curto", "idle"); });
+  },
+  "Trabalhando": () => {
+    head("", "rodando os testes", "Aceitar edições"); pinned("<b>Tarefas 2 de 4</b> · Rodando os testes");
+    chat(me("Arruma o aviso da status line pra mostrar o caminho antigo"),
+      tools([{ i: "search", t: "Buscou “statusLine” em crates/", more: "6 resultados" }, { i: "edit", t: `Editou settings.rs <span class="add">+12</span> <span class="del">−3</span>` },
+             { i: "sub", t: "Subagente: revisor de segurança", more: "3 ações", sub: "Leu settings.rs · Buscou “unsafe” · Concluiu: nada a corrigir" }, { i: "cmd", t: "Rodando cargo test -p claude", live: true }]),
+      me("e já atualiza o changelog também", { queued: true }));
+    composer({ busy: true, ctx: "contexto 34% · US$ 0,31" });
+    const seq = ["lupa", "lapis", "terminal"]; let k = 0; const cyc = () => { play(seq[k % 3]); k++; timer2 = setTimeout(cyc, 3000); }; cyc();
+  },
+  "Aprovação": () => {
+    head("wait", "esperando você"); pinned("");
+    const a = card("ask", `<h3>Rodar este comando?</h3><div class="target">cargo build --release -p frog-devland</div><div class="cap">Compila o app em modo release (uns 2 min). Não apaga nada.</div>
+      <div class="acts"><button class="btn pri focus">Rodar</button><button class="btn">Não rodar</button><span class="sp"></span><button class="btn sub">Sempre permitir <code>cargo build *</code></button></div>`);
+    chat(me("Gera um build novo pra eu testar"), tools([{ i: "search", t: "Leu Cargo.toml" }]), woo("Vou compilar em release. Preciso da sua permissão para rodar o comando."), a);
+    composer({ ph: "Ou diga o que fazer em vez disso…", foot: "Enter roda (o foco está no cartão) · Esc não roda" }); play("aprovacao");
+  },
+  "Perigoso": () => {
+    head("wait", "esperando você"); pinned("");
+    const a = card("danger", `<h3>Rodar este comando?</h3><div class="target">git push --force origin main</div><div class="cap crit">Reescreve o histórico de main no GitHub. Não dá para desfazer.</div>
+      <div class="acts"><button class="btn hold" id="hold">Segure para rodar</button><button class="btn pri focus">Não rodar</button></div>`);
+    chat(me("Sobe isso pra main"), woo("O push normal foi recusado porque a main do GitHub tem commits que você não tem. Só um push forçado resolve, e ele apaga esses commits."), a);
+    composer({ ph: "Ou diga o que fazer em vez disso…", foot: "Enter não roda · segure o botão 0,9 s para rodar" }); play("preocupado");
+    const h = document.getElementById("hold"); const go = () => { h.classList.remove("go"); void h.offsetWidth; h.classList.add("go"); }; h.onpointerdown = go; timer2 = setTimeout(go, 600);
+  },
+  "Pergunta": () => {
+    head("wait", "perguntando"); pinned("");
+    const q = card("ask", `<h3>Qual cor você prefere? <small>1 de 1</small></h3><div class="opts" role="radiogroup">
+      <button class="opt" aria-checked="false"><span class="rd"></span><span>Azul<small>Gravar “azul” em cor.txt</small></span><span class="k">1</span></button>
+      <button class="opt" aria-checked="true"><span class="rd"></span><span>Verde<small>Gravar “verde” em cor.txt</small></span><span class="k">2</span></button>
+      <button class="opt" aria-checked="false"><span class="rd"></span><span>Outra resposta<small>Escrever a sua na caixa de texto</small></span><span class="k">3</span></button></div>
+      <div class="acts"><button class="btn pri">Responder</button><button class="btn sub">Pular</button></div>`);
+    chat(me("Cria um cor.txt com a minha cor favorita"), woo("Antes de criar, me conta uma coisa:"), q);
+    composer({ ph: "Ou responda com as suas palavras…", foot: "1 a 3 escolhe · Enter responde" }); play("confuso");
+  },
+  "Plano": () => {
+    head("wait", "esperando o seu ok", "Plano"); pinned("");
+    const p = card("ask", `<h3>Plano</h3><div class="plan"><b class="h">Criar cor.txt com a cor escolhida</b><p>Você escolheu <b>verde</b>. O arquivo fica na pasta do lar do Wooglet.</p><ul><li>Criar <code>cor.txt</code>.</li><li>Gravar <code>verde</code> e uma quebra de linha.</li></ul><b class="h">Como conferir</b><p>Ler o arquivo de volta.</p></div>
+      <button class="btn sub" style="align-self:flex-start">Ver o plano inteiro</button>
+      <div class="acts"><button class="btn pri">Aprovar e seguir</button><button class="btn">Aprovar com edições automáticas</button><button class="btn sub">Pedir ajuste</button></div>
+      <div class="cap">“Com edições automáticas”: ele edita arquivos sem perguntar até terminar o plano. Comandos continuam pedindo.</div>`);
+    chat(me("Planeja antes: quero um cor.txt verde"), woo("Fiz o plano. Dá uma olhada:"), p);
+    composer({ ph: "O que mudar no plano…" }); play("orgulhoso");
+  },
+  "Anexos e @": () => {
+    head("", "pronto"); pinned("");
+    chat(me("Olha esse print do erro", { img: true }), woo("É o aviso do Windows de arquivo bloqueado. Quer que eu ache quem está segurando o exe?"));
+    composer({ text: "sim, e compara com @src/ma", focus: true, att: [{ img: true, t: "print-2.png" }], pop: [["src/main.rs", "app/frog-devland"], ["src/main.rs", "app/frog-statusline"], ["src/mascot.rs", "crates/modules/swamp"]] });
+    play("ouvindo");
+  },
+  "Comandos /": () => {
+    head("", "pronto"); pinned("");
+    chat(woo("Prontinho! Se quiser, posso guardar o que a gente fez hoje no diário."));
+    composer({ text: "/co", focus: true, pop: [["/compact", "Resumir a conversa para liberar espaço"], ["/context", "Quanto do contexto está em uso"], ["/cost", "Quanto esta conversa custou"], ["/config", "Configurações do Claude Code"]] });
+    play("ouvindo");
+  },
+  "Guardando": () => {
+    head("", "guardando a memória"); pinned("");
+    chat(me("/compact foca no que falta do PR"), notice("", "list", "Guardando a memória", "Resumindo a conversa para liberar espaço. O que importa (pendências, decisões e o que você pediu) continua com ele."));
+    composer({ busy: true, ctx: "contexto 61% → ~20%" }); play("guardando");
+  },
+  "API cheia": () => {
+    head("wait", "tentando de novo"); pinned("");
+    chat(me("Resume os PRs abertos"), notice("warn", "retry", "A API está cheia", "Tentando de novo em 8 s (2ª de 10 tentativas). Nada se perde: o pedido continua de onde parou."));
+    composer({ busy: true }); play("pensando");
+  },
+  "Erro": () => {
+    head("err", "parou de responder"); pinned("");
+    chat(me("Roda os testes"), tools([{ i: "cmd", t: "cargo test -p swamp", more: "saiu com o código 101", bad: true }]),
+      woo("Dois testes falharam em <code>sprite.rs</code>: a máscara de fundo ficou maior que a arte. Quer que eu corrija?"),
+      notice("crit", "err", "O Wooglet parou de responder", "O processo do Claude Code fechou sozinho. Reabrir continua esta conversa de onde parou.", `<button class="btn">Reabrir</button>`));
+    composer({}); play("erro");
+  },
+  "Dormindo": () => {
+    head("off", "dormindo desde 18:40"); pinned("");
+    chat(notice("", "moon", "O Wooglet foi dormir", "Ficou 20 min sem conversa e guardou o dia no diário. Escreva qualquer coisa para acordar ele.", `<button class="btn sub" id="wake">Acordar</button><button class="btn sub">Ver a conversa de antes</button>`));
+    composer({ ph: "Escreva para acordar o Wooglet…", ctx: "diário de 17/12" }); play("dormindo");
+    document.getElementById("wake").onclick = () => { head("", "acordando"); play("acordando", "idle"); };
+  },
+  "CUNT": () => {
+    head("", "pronto"); pinned("");
+    chat(me("e aí, passou tudo?"), tools([{ i: "cmd", t: "cargo clippy", more: "0 avisos" }, { i: "cmd", t: "cargo test", more: "34 passaram" }]), woo("Passou TUDO. Zero aviso, 34 testes verdes. Esse PR tá impecável, diva. 💅"));
+    composer({}); play("cunt");
+  },
+};
+const scen = document.getElementById("scen");
+const run = k => { clearTimeout(timer2); document.querySelector(".menu")?.remove(); scen.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.textContent === k)); S[k](); };
+Object.keys(S).forEach(k => { const b = el("button", "", k); b.type = "button"; b.onclick = () => run(k); scen.append(b); });
+document.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => { document.querySelectorAll("[data-theme]").forEach(x => x.setAttribute("aria-pressed", x === b)); light = b.dataset.theme === "light"; document.body.classList.toggle("light", light); play(cur); });
+const menu = html => { const old = document.querySelector(".menu"); if (old) { old.remove(); return; } document.getElementById("island").append(el("div", "menu", html)); };
+document.getElementById("more").innerHTML = ic("more");
+document.getElementById("mode").onclick = () => menu(`<div class="sel"><span>Padrão</span><small>pede para editar e rodar</small></div><div><span>Aceitar edições</span><small>edita sem perguntar</small></div><div><span>Plano</span><small>só planeja, não mexe</small></div><div><span>Auto</span><small>decide sozinho, com cuidado</small></div><hr><div><small>Shift+Tab alterna os modos</small></div>`);
+document.getElementById("model").onclick = () => menu(`<div class="sel"><span>Opus 5.5</span><small>o padrão</small></div><div><span>Sonnet 5.5</span><small>mais rápido</small></div><div><span>Haiku 5.5</span><small>o mais leve</small></div><hr><div><span>Esforço</span><span class="seg"><button>Baixo</button><button aria-pressed="true">Médio</button><button>Alto</button></span></div>`);
+document.getElementById("more").onclick = () => menu(`<div><span>Nova conversa</span></div><div><span>Retomar uma conversa…</span></div><div><span>Desfazer as edições desta conversa</span></div><div><span>Guardar no diário agora</span></div><div><span>Compactar</span><small>/compact</small></div><hr><div><span>Servidores MCP</span><small>2 conectados · 1 pede login</small></div><div><span>Esta conversa</span><small>US$ 0,31</small></div><hr><div><span>Abrir a pasta do lar</span></div><div><span>Mandar dormir</span></div>`);
+if (document.documentElement.dataset.theme === "light") document.querySelector("[data-theme=light]").click();
+const m = /^#s(\d+)$/.exec(location.hash), keys = Object.keys(S);
+run(m && keys[+m[1]] ? keys[+m[1]] : keys[0]);
+addEventListener("resize", () => play(cur));
+}
+</script>
+</body>
+</html>

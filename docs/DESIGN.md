@@ -56,10 +56,9 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 ## Claude Land
 | Peça | Padrão |
 |---|---|
-| Estrutura | cartão "Limites" fixo no topo; `selector_bar` Uso \| Sessões; o cartão da sub-aba estica até o fim e só ele rola (cabeçalho fixo) |
+| Estrutura | cartão "Limites" fixo no topo e, embaixo, o cartão "Sessões", que estica até o fim e é o único que rola (cabeçalho fixo) |
 | Limite | a linha de métrica da Dev (Memória): rótulo secundário (76), % em `body` na coluna de valores (96, à direita; cor de nível só ≥ 80%) e `meter` no resto; embaixo, legenda terciária "Janela de 5 h · renova às 15:00"; reset passado = 0% "renovou…". **Nunca número grande** (`subtitle`/hero) |
 | Horários | absolutos ("às 15:30", "amanhã às 09:00", "qui às 18:30"), nunca "há X min" (pediria um relógio) |
-| Gráfico de dias | colunas sem canvas (vão `SPACE_XS`), hoje no destaque cheio e os outros a 50% (65% no claro, senão somem no cartão branco); dia vazio = traço no tom do trilho; dica com o dia e o total; eixo só com o 1º dia e "hoje" |
 | Sessões | "Fixadas" (subcabeçalho) no topo e "Recentes" depois (abertas primeiro); alfinete por linha: solto em terciário, fixada cheio no destaque; ▷ retoma; sem título = "Sem título" em secundário e o projeto na 2ª linha |
 | Erro de ação | aviso no cartão de onde a ação saiu, título pela origem ("Não deu para retomar a sessão"), detalhe em `critical`; leitura que falhou tem "Tentar de novo" |
 | Mudar arquivo de outro programa | aviso com o botão da ação; confirmação inline (aviso + Ligar/Cancelar, mesma largura), nunca modal; "Ligando…/Desligando…" com barra indeterminada |
@@ -76,3 +75,28 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 | Painel da tarefa | à direita (45% da ilha, 420–720, no máx. 60%), o quadro continua ao lado; divisória de 1 px; cabeçalho fixo na altura do topo do quadro (os fios se alinham): status com ⌄ (menu; não repete nas propriedades), segurar para excluir (neutro; vermelho só enquanto segura; só ícone com o painel abaixo de 400), ✕; conteúdo rolando: título `TITLE`, propriedades rótulo (136) × valor clicável (hover sutil), "Vazio" terciário, calendário em flyout, checklist com barra, descrição renderizada (clique edita, moldura de destaque) |
 | Pesquisa/filtro sem resultado | `kit::notice` "Nada encontrado" com "Limpar" acima das colunas |
 | Excluir | tarefa: segurar 0,9 s; coluna/quadro com conteúdo: submenu "Confirmar exclusão" |
+
+## Swamp Land (o chat do Wooglet)
+O mascote é uma exceção pedida pelo usuário. A marca pessoal dele usa o sapo só como símbolo, mas aqui o Wooglet é o personagem. Desenho e animação: `docs/swamp/BIBLIA.md`. Mock de referência: `crates/modules/swamp/examples/island.html` (R4 v2, Impeccable 30/40).
+
+| Peça | Padrão |
+|---|---|
+| Estrutura | De cima para baixo: cabeçalho, chat (só ele rola, **ancorado embaixo** e colado no fim), linha fixa de tarefas (se houver), cena do pântano (pixel inteiro, 6 px por padrão) e caixa de texto. O chat esmaece nas bordas (20 px, da cor da ilha para transparente) só do lado em que há conversa escondida: em cima, sob o cabeçalho; embaixo, onde encontra o sapo |
+| Cabeçalho | Bolinha + "Wooglet" + estado em legenda (o estado some abaixo de 460 px; a bolinha fica). À direita: modelo ("Opus 5.5" ⌄; esforço *ainda não*), modo (⌄; Auto com ícone de raio, Plano no destaque), ⋯ |
+| Cena | O sapo é clicável (cursor de mão): carinho, com corações; dormindo, o símbolo na água acorda e recebe o carinho. Os pixels caem em pixel físico inteiro (a 125%, células de 8 px; nunca 7 e 8 alternados) |
+| Bolinha de estado | Destaque = trabalhando ou pronto; `caution` = esperando você (aprovação, pergunta, plano, tentando de novo); `critical` = erro; `text_tertiary` = dormindo |
+| Falas | Do usuário à direita (escuro: `fill2`; claro: `raised` + `card_stroke_hover`); do Wooglet à esquerda (`card`); raio 8, até 86% da largura, sem ponta. Markdown com código em Cascadia Mono |
+| Linha de ferramenta | Legenda de 12 com ícone de 16: verbo no passado quando acaba ("Buscou…", "Editou… +12 −3", com `tone` verde e vermelho) e no gerúndio enquanto roda ("Rodando…", texto primário; barra indeterminada só na última em andamento, parada depois de 30 s); esperando aprovação: ícone `caution` e "esperando você", sem barra; código de saída ≠ 0 em `critical`; subagente com recuo de 24 |
+| Cartões que esperam você | Contorno no destaque. O título é uma pergunta ("Rodar este comando?"); os botões dizem a ação ("Rodar" / "Não rodar"); botões quebram linha na ilha estreita; o Enter com texto na caixa recusa e manda o texto como instrução; Esc recusa. Ferramenta genérica ou de MCP mostra o input resumido (Cascadia Mono, numa segunda caixa) |
+| Comando perigoso | Contorno e legenda em `critical`; "Não rodar" é o primário; "Segure para rodar" é neutro, com 0,9 s de segurar e vermelho só enquanto segura |
+| "Sempre permitir" | Link "Sempre permitir neste projeto" com legenda "Libera sem perguntar: <regra>" (só regra segura; nunca em comando perigoso); a dica diz onde ela fica; ⋯ › Abrir as permissões. Depois de gravar, um aviso "Liberado sem perguntar: <regra>" com **Desfazer** (tira do `settings.local.json` do lar e recarrega a sessão, a mesma conversa). Aprovar nos primeiros 300 ms do cartão é ignorado (digitação embalada) |
+| Pergunta | Rádio (anel; marcado cheio de destaque com miolo claro) ou caixa no multisseleção, centrados na 1ª linha do rótulo; o número da tecla (1 a 9) à direita; "1 de N" no título; resposta livre pela caixa; "Responder" desabilitado sem escolha nem texto |
+| Plano | Recolhido nas 8 primeiras linhas (esmaecido *ainda não*); aberto, rola dentro do cartão acima de 320 px; link "Ver o plano inteiro"; "Aprovar e seguir" / "Aprovar com edições automáticas" / "Pedir ajuste", com uma legenda explicando a diferença |
+| Fila | A fala na fila com "Na fila: vai depois desta resposta" e "Tirar" (destaque); opacidade e contorno tracejado *ainda não* |
+| Avisos | `kit::notice` com ícone: informação (destaque), atenção (`caution`: API cheia; "Tentar agora" *ainda não*), erro (`critical`, com a ação de recuperação: "Reabrir"), dormindo (lua) |
+| Caixa de texto | `text_editor` de 1 a 4 linhas, contorno `card_stroke_hover` e linha de baixo (1 px `text_tertiary`; 2 px de destaque com foco); enviar/parar (quadrado cheio) à direita; rodapé com os atalhos do cartão pendente e "US$"; placeholder também conforme o cartão. Clipe e "contexto N%" *ainda não* |
+| 1º uso | Fala de boas-vindas e 3 sugestões (botões padrão) que vão para a caixa, sem mandar |
+| Comandos de tela | O que no terminal abre uma tela responde na ilha: `/model` e `/permissions` abrem os menus do cabeçalho, `/clear` começa uma conversa nova, `/compact` resume e guarda a memória, `/resume` explica "um dia, uma conversa" (`/model opus` troca direto), `/mcp` um menu com os servidores e o estado, `/status` (`/cost`, `/usage`) um aviso com versão, modelo, modo, MCP e custo, `/memory` a pasta da memória, `/exit` dorme, `/help` explica; os só de terminal (`/agents`, `/hooks`, `/config`…) avisam em vez de calar. Na lista do `/`, os da ilha vêm primeiro |
+| `/` e `@` | `/`: lista **flutuante** (flyout: `flyout()`, contorno e sombra levantada; linhas de `ROW_H_1`) logo acima da caixa enquanto digita a 1ª palavra, sem empurrar o sapo; setas marcam (`subtle_fill[1]`), Tab completa, Enter usa o marcado. `@` e anexos *ainda não* |
+| Teclado | Esc fecha popup ou menu > recusa o cartão pendente > interrompe; Enter envia (com turno em andamento, põe na fila; com pergunta, responde; com plano e texto, pede ajuste); 1 a 9 escolhem na pergunta (caixa vazia); cartão de ferramenta sem perigo com a caixa vazia: 1 aprova, 2 "sempre" (se houver regra), Esc recusa, e a tecla aparece no botão (decisão do usuário, 2026-12-17); perigoso só segurando; Shift+Enter quebra linha; Shift+Tab alterna o modo |
+| Destrutivo no ⋯ | *Ainda não*: "Desfazer N arquivos editados" (segurar 0,9 s, com o rótulo dizendo o que volta) |

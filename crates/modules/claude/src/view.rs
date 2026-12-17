@@ -1,24 +1,18 @@
 //! Tela da Claude Land no padrão da Dev (`docs/DESIGN.md`): cartão "Limites" fixo no topo (linhas de métrica
-//! como a de Memória da aba Sistema), seletor Uso | Sessões e o cartão da sub-aba esticado até o fim da
-//! ilha (só ele rola).
-use crate::data::{self, DayBar, SessionRow, Usage};
+//! como a de Memória da aba Sistema) e, embaixo, o cartão Sessões esticado até o fim da ilha (só ele rola).
+use crate::data::{self, SessionRow};
 use crate::settings::Line;
-use crate::{Claude, Msg, Place, Tab, Toggle};
+use crate::{Claude, Msg, Place, Toggle};
 use claude_status::Window;
 use frog_devland_ui::icons;
 use frog_devland_ui::{self as ui, Look, kit};
-use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, Row, Space, container};
-use iced::{Alignment, Background, Border, Color, Element, Length};
+use iced::{Alignment, Element, Length};
 
 /// Colunas da linha de métrica (as mesmas da aba Sistema da Dev): rótulo e valor alinhado à direita.
 const LABEL_W: f32 = ui::METRIC_LABEL_W;
 const VALUE_W: f32 = ui::METRIC_VALUE_W;
-/// Coluna dos valores à direita (tokens de projeto).
-const TOKENS_W: f32 = 72.0;
-/// Altura do gráfico de barras.
-const CHART_H: f32 = 56.0;
 /// Recuo do conteúdo sem caixa à esquerda (alinha com o título do cartão).
 const INDENT: f32 = ui::LIST_LEAD + ui::PAD;
 /// Altura de uma linha de legenda (`CAPTION`).
@@ -53,16 +47,7 @@ fn error_row<'a>(c: &'a Claude, l: &Look, place: Place) -> Option<Element<'a, Ms
 }
 
 pub fn view<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
-    let sel = match c.tab {
-        Tab::Usage => 0,
-        Tab::Sessions => 1,
-    };
-    let switch = kit::selector_bar(l, &["Uso", "Sessões"], sel, |i| Msg::Tab(if i == 0 { Tab::Usage } else { Tab::Sessions }));
-    let rest = match c.tab {
-        Tab::Usage => usage_panel(c, l),
-        Tab::Sessions => sessions_panel(c, l),
-    };
-    Column::new().push(limits_panel(c, l)).push(switch).push(rest).spacing(ui::GAP).height(Length::Fill).into()
+    Column::new().push(limits_panel(c, l)).push(sessions_panel(c, l)).spacing(ui::GAP).height(Length::Fill).into()
 }
 
 fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
@@ -178,61 +163,6 @@ fn at(when: &str) -> String {
         Some((day, hm)) => format!("{day} às {hm}"),
         None => format!("às {when}"),
     }
-}
-
-fn usage_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
-    let meta = kit::tip(l, kit::meta(l, "tokens · 14 dias"), "Entrada, saída e gravação de cache (leituras de cache não contam)");
-    let head = kit::header(l, icons::CHART, "Uso", Some(meta), None);
-    let body = match &c.usage {
-        None => kit::skeleton_rows(l, c.phase(), 3, ui::ROW_H_2),
-        Some(u) if u.days.iter().all(|d| d.tokens == 0) => {
-            vec![kit::notice(l, icons::INFO, "Sem uso nos últimos 14 dias", ui::caption(l, "As respostas do Claude Code aparecem aqui.").into(), None)]
-        }
-        Some(u) => usage_body(l, u),
-    };
-    fill_panel(l, head, body)
-}
-
-fn usage_body<'a>(l: &Look, u: &'a Usage) -> Vec<Element<'a, Msg>> {
-    let stat = |label: &'a str, n: u64| Row::new().push(ui::body(l, label).color(l.text_secondary())).push(ui::body(l, data::tokens(n))).spacing(ui::SPACE_XS + ui::SPACE_XXS).align_y(Alignment::Center);
-    let stats = Row::new().push(stat("Hoje", u.today)).push(stat("7 dias", u.week)).spacing(ui::PAD + ui::GAP).align_y(Alignment::Center);
-    let mut v = vec![indented(stats, ui::METRIC_H), indented(chart(l, &u.days), CHART_H + ui::SPACE_XS)];
-    let first = u.days.first().map_or("", |d| d.short.as_str());
-    let axis = Row::new().push(ui::caption(l, first).color(l.text_tertiary())).push(Space::new().width(Length::Fill)).push(ui::caption(l, "hoje").color(l.text_tertiary()));
-    v.push(indented(axis, CAPTION_H));
-    if !u.projects.is_empty() {
-        v.push(kit::subheader(l, "Projetos · 7 dias"));
-        let top = u.projects.first().map_or(1, |p| p.1.max(1));
-        for (name, n) in &u.projects {
-            let text = Column::new().push(one_line(ui::body(l, name.as_str()))).push(kit::bar(l, *n as f32 / top as f32, l.accent)).spacing(ui::SPACE_XS + ui::SPACE_XXS).width(Length::Fill);
-            // Coluna ordenada: valor em primário (padrão das listas).
-            let value = container(ui::body(l, data::tokens(*n))).width(TOKENS_W).align_right(TOKENS_W);
-            v.push(kit::line(Row::new().push(lead(icons::icon(icons::FOLDER, ui::ICON, l.text_secondary()))).push(text).push(value).spacing(ui::PAD).align_y(Alignment::Center), ui::ROW_H_2));
-        }
-    }
-    v
-}
-
-/// Colunas dos 14 dias (altura relativa ao maior); hoje no destaque cheio, os outros mais leves (no claro um
-/// pouco mais fortes, senão somem no cartão branco); dia sem uso = traço no tom do trilho. Dica com o total.
-fn chart<'a>(l: &Look, days: &'a [DayBar]) -> Element<'a, Msg> {
-    let max = days.iter().map(|d| d.tokens).max().unwrap_or(0).max(1);
-    let last = days.len().saturating_sub(1);
-    let soft = if l.dark { 0.5 } else { 0.65 };
-    let mut row = Row::new().spacing(ui::SPACE_XS).height(CHART_H).width(Length::Fill);
-    for (i, d) in days.iter().enumerate() {
-        let (h, col) = if d.tokens == 0 {
-            (ui::SPACE_XXS, l.track())
-        } else {
-            let h = (CHART_H * d.tokens as f32 / max as f32).max(ui::SPACE_XS);
-            (h, if i == last { l.accent } else { Color { a: l.accent.a * soft, ..l.accent } })
-        };
-        let bar = container(Space::new().width(Length::Fill).height(h))
-            .style(move |_| container::Style { background: Some(Background::Color(col)), border: Border { radius: ui::SPACE_XXS.into(), ..Border::default() }, ..Default::default() });
-        let cell = container(bar).width(Length::Fill).height(CHART_H).align_y(Vertical::Bottom);
-        row = row.push(kit::tip(l, cell, d.tip.as_str()));
-    }
-    row.into()
 }
 
 fn sessions_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {

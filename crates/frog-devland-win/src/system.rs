@@ -64,6 +64,17 @@ pub fn program_files() -> Option<&'static Path> {
     DIR.get_or_init(|| known(&windows::Win32::UI::Shell::FOLDERID_ProgramFiles)).as_deref()
 }
 
+
+/// O Windows está com as animações ligadas (Configurações › Acessibilidade › Efeitos de animação,
+/// `SPI_GETCLIENTAREAANIMATION`). Na falha, `true` (o mesmo padrão do Chromium).
+pub fn animations_enabled() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: `pvParam` aponta para um BOOL vivo, que é o que esta ação escreve.
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    ok.is_err() || on.as_bool()
+}
+
 /// Data local de hoje `(ano, mês, dia)` (`GetLocalTime`: fuso e horário de verão do Windows).
 pub fn today() -> (u16, u8, u8) {
     use windows::Win32::System::SystemInformation::GetLocalTime;

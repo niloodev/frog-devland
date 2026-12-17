@@ -1,0 +1,218 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite p6-olhar-junto
+name Olhar junto
+note O Emergindo com os olhos colados como no símbolo (2 pixels de espaço).
+note Mais "marca", menos "sapo de desenho"; testa se a distância muda a fofura.
+anim idle loop
+frame dur=2200
+|   ▄▄▄█▀▀▄▄▄▄█▀▀▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄█████▄▄█████▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=120
+|   ▄▄▄███▄▄▄▄███▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄████▄▄▄████▄▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=1400
+|   ▄▄▄█▀▀▄▄▄▄█▀▀▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄█████▄▄█████▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=1000
+|   ▄▄▄▀▀█▄▄▄▄▀▀█▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄████▄▄█████▄▄█████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=1800
+|   ▄▄▄█▀▀▄▄▄▄█▀▀▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄█████▄▄█████▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=100
+|   ▄▄▄███▄▄▄▄███▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄████▄▄▄████▄▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=120
+|   ▄▄▄█▀▀▄▄▄▄█▀▀▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄█████▄▄█████▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+frame dur=100
+|   ▄▄▄███▄▄▄▄███▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄████▄▄▄████▄▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+anim eye-closed
+frame
+|   ▄▄▄███▄▄▄▄███▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄████▄▄▄████▄▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+anim eye-left
+frame
+|   ▄▄▄▀▀█▄▄▄▄▀▀█▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄████▄▄█████▄▄█████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;
+anim eye-open
+frame
+|   ▄▄▄█▀▀▄▄▄▄█▀▀▄▄▄
+:...bbbbbbbbbbbbbbbb
+;
+| ▄█████▄▄█████▄▄████▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:wwwwwwwwwwwwwwwwwwwwww
+;
+|  ▀    ▀▀      ▀   ▀
+:..w....ww......w...w
+;

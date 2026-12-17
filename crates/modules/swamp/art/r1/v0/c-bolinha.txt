@@ -1,0 +1,41 @@
+# R1 v0 (protótipo): olhos da marca em meio bloco + corpo em traço
+sprite v0-bolinha
+name Bolinha
+note Compacto, 3 linhas.
+paint e ▄▀█
+paint m ◡
+paint c .°
+paint w ~━═
+anim idle loop
+frame dur=2200
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=120
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=1400
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=1000
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=1800
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=100
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=120
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'
+frame dur=100
+| ▄█▀▄ ▄█▀▄
+|(▀▀ ▀◡▀▀ ▀)
+| '--------'

@@ -175,16 +175,6 @@ pub fn read_live() -> Vec<Live> {
     out
 }
 
-/// Um dia do gráfico.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DayBar {
-    pub tokens: u64,
-    /// Dica: "seg 15/12 · 1,2 mi tokens".
-    pub tip: String,
-    /// Rótulo curto ("15/12").
-    pub short: String,
-}
-
 /// Linha de sessão pronta para a tela.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionRow {
@@ -211,63 +201,17 @@ impl SessionRow {
     }
 }
 
-/// O que a aba Uso e a aba Sessões mostram.
+/// As sessões que o cartão Sessões mostra.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Usage {
-    /// Últimos 14 dias (o último é hoje).
-    pub days: Vec<DayBar>,
-    pub today: u64,
-    /// Total dos 7 dias.
-    pub week: u64,
-    /// Projetos dos 7 dias, maior primeiro (até 6).
-    pub projects: Vec<(String, u64)>,
     /// Abertas primeiro, depois as mais recentes (até 12).
     pub sessions: Vec<SessionRow>,
 }
 
-/// Dias do gráfico.
-pub const CHART_DAYS: i64 = 14;
 const WEEKDAYS: [&str; 7] = ["qui", "sex", "sáb", "dom", "seg", "ter", "qua"]; // 1970-01-01 foi quinta
 
-/// 1234 → "1,2 mil"; 3_400_000 → "3,4 mi"; 980 → "980".
-pub fn tokens(n: u64) -> String {
-    let f = |v: f64, unit: &str| {
-        let s = if v < 10.0 { format!("{v:.1}") } else { format!("{v:.0}") };
-        format!("{} {unit}", s.replace('.', ","))
-    };
-    match n {
-        0..1_000 => n.to_string(),
-        1_000..1_000_000 => f(n as f64 / 1e3, "mil"),
-        1_000_000..1_000_000_000 => f(n as f64 / 1e6, "mi"),
-        _ => f(n as f64 / 1e9, "bi"),
-    }
-}
-
-/// Monta o resumo a partir do índice. `today` = dias desde 1970 (local).
-pub fn summarize(i: &Index, today: i64, live: &[Live], now: i64, pins: &[String]) -> Usage {
-    let total = |d: &str| i.days.get(d).map_or(0, |p| p.values().sum::<u64>());
-    let days: Vec<DayBar> = (0..CHART_DAYS)
-        .map(|k| {
-            let d = today - (CHART_DAYS - 1 - k);
-            let (_, m, dd) = index::civil_from_days(d);
-            let t = total(&index::day_string(d));
-            let wd = WEEKDAYS[d.rem_euclid(7) as usize];
-            let when = if d == today { "hoje".to_owned() } else { format!("{wd} {dd:02}/{m:02}") };
-            DayBar { tokens: t, tip: format!("{when} · {} tokens", tokens(t)), short: format!("{dd:02}/{m:02}") }
-        })
-        .collect();
-    let mut projects: std::collections::BTreeMap<&str, u64> = Default::default();
-    for d in (today - 6)..=today {
-        if let Some(p) = i.days.get(&index::day_string(d)) {
-            for (name, n) in p {
-                *projects.entry(name.as_str()).or_insert(0) += n;
-            }
-        }
-    }
-    let mut projects: Vec<(String, u64)> = projects.into_iter().filter(|(_, n)| *n > 0).map(|(k, v)| (if k.is_empty() { "(sem pasta)".to_owned() } else { k.to_owned() }, v)).collect();
-    projects.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let week = projects.iter().map(|(_, n)| n).sum();
-    projects.truncate(6);
+/// Monta as sessões a partir do índice.
+pub fn summarize(i: &Index, live: &[Live], now: i64, pins: &[String]) -> Usage {
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
     let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty();
     let mut pinned: Vec<&Session> = i.sessions.values().filter(ok).filter(|s| pins.contains(&s.id)).collect();
@@ -290,7 +234,7 @@ pub fn summarize(i: &Index, today: i64, live: &[Live], now: i64, pins: &[String]
             live: live.iter().find(|l| l.id == s.id).map(|l| l.busy),
         })
         .collect();
-    Usage { today: days.last().map_or(0, |d| d.tokens), days, week, projects, sessions }
+    Usage { sessions }
 }
 
 /// Faixa avisada por janela de limite (persistida: reiniciar não repete o toast).
@@ -424,16 +368,9 @@ pub fn when(ts: i64, now: i64) -> String {
     }
 }
 
-/// Dias desde 1970 de hoje (local).
-pub fn today_days() -> i64 {
-    let (y, m, d) = frog_devland_win::system::today();
-    index::days_from_civil(y as i64, m as i64, d as i64)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::path::Path;
 
     #[test]
@@ -457,31 +394,11 @@ mod tests {
     }
 
     #[test]
-    fn token_text() {
-        assert_eq!(tokens(980), "980");
-        assert_eq!(tokens(1_234), "1,2 mil");
-        assert_eq!(tokens(345_000), "345 mil");
-        assert_eq!(tokens(3_400_000), "3,4 mi");
-        assert_eq!(tokens(12_000_000_000), "12 bi");
-    }
-
-    #[test]
     fn summary() {
         let mut i = Index::default();
-        let today = index::days_from_civil(2026, 12, 17);
-        let mut p = BTreeMap::new();
-        p.insert("frog".to_owned(), 100);
-        p.insert("site".to_owned(), 300);
-        i.days.insert("2026-12-17".into(), p.clone());
-        i.days.insert("2026-12-01".into(), p); // fora dos 7 dias
         i.sessions.insert("a".into(), Session { id: "a".into(), cwd: r"C:\p\frog".into(), last: 10, ..Session::default() });
         i.sessions.insert("b".into(), Session { id: "b".into(), cwd: r"C:\p\site".into(), last: 20, ..Session::default() });
-        let u = summarize(&i, today, &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()]);
-        assert_eq!(u.days.len(), CHART_DAYS as usize);
-        assert_eq!((u.today, u.week), (400, 400));
-        assert_eq!(u.days[13].tip, "hoje · 400 tokens");
-        assert_eq!(u.days[0].short, "04/12");
-        assert_eq!(u.projects, vec![("site".to_owned(), 300), ("frog".to_owned(), 100)]);
+        let u = summarize(&i, &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()]);
         assert_eq!((u.sessions[0].id.as_str(), u.sessions[0].pinned), ("b", true), "fixada primeiro");
         assert_eq!(u.sessions[0].project, "site");
         assert_eq!((u.sessions[1].id.as_str(), u.sessions[1].live), ("a", Some(true)), "depois as recentes, aberta primeiro");

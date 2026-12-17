@@ -1,0 +1,35 @@
+sprite p5-contorno
+name Contorno
+note Só o contorno, como os olhos da marca: mais leve na tela, o fundo aparece por dentro.
+note Bochecha e boca desenhadas por dentro do contorno.
+eye open
+.GGG.
+GG..G
+GG..G
+eye left
+.GGG.
+G..GG
+G..GG
+eye closed
+.....
+.GGG.
+G...G
+grid
+...11111......11111...
+.GG22222GGGGGG22222GG.
+G..33333......33333..G
+G....................G
+G...CC...G..G...CC...G
+G...CC....GG....CC...G
+.G..................G.
+..GGGGGGGGGGGGGGGGGG..
+end
+anim idle loop
+frame dur=2200 eye=open
+frame dur=120 eye=closed
+frame dur=1400 eye=open
+frame dur=1000 eye=left
+frame dur=1800 eye=open
+frame dur=100 eye=closed
+frame dur=120 eye=open
+frame dur=100 eye=closed

@@ -69,7 +69,7 @@ impl MonitorSel {
 }
 
 /// Módulos de ilha conhecidos.
-pub const MODULES: &[&str] = &["nilo", "tasks", "claude"];
+pub const MODULES: &[&str] = &["nilo", "tasks", "claude", "swamp"];
 
 /// Uma ilha declarada em `config.toml`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

@@ -1,0 +1,74 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite v2-bolinha-barra
+name Bolinha com a barra
+note Finalista: a Bolinha em formato de pera, em cima da barra da marca (o cursor _ e a linha d'água).
+note Pupila e boca em tinta escura; vão de 2 px entre os olhos como no símbolo; olhos na borda da cabeça.
+note A barra fica neutra; acende no destaque só quando ele ouve ou fala (R3).
+anim eye-closed
+frame
+|   ▄▄▄    ▄▄▄
+:...bbb....bbb
+;
+| ██████████████
+:.bbbbbbbbbbbbbb
+;
+|██████▀▀▀▀██████
+:bbccbbmbbmbbccbb
+;......bmmb
+|▀███▀▀▀▀▀▀▀▀███▀
+:bbbbbbbbbbbbbbbb
+;
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+:.llllllllllllll
+;
+anim eye-left
+frame
+|  ▄▀▀█▄  ▄▀▀█▄
+:..bbbbb..bbbbb
+;...pp.....pp
+| ██▀▀█████▀▀███
+:.bbppbbbbbppbbb
+;...bb.....bb
+|██████▀▀▀▀██████
+:bbccbbmbbmbbccbb
+;......bmmb
+|▀███▀▀▀▀▀▀▀▀███▀
+:bbbbbbbbbbbbbbbb
+;
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+:.llllllllllllll
+;
+anim eye-open
+frame
+|  ▄█▀▀▄  ▄█▀▀▄
+:..bbbbb..bbbbb
+;....pp.....pp
+| ███▀▀█████▀▀██
+:.bbbppbbbbbppbb
+;....bb.....bb
+|██████▀▀▀▀██████
+:bbccbbmbbmbbccbb
+;......bmmb
+|▀███▀▀▀▀▀▀▀▀███▀
+:bbbbbbbbbbbbbbbb
+;
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+:.llllllllllllll
+;
+anim eye-right
+frame
+|  ▄██▀▄  ▄██▀▄
+:..bbbbp..bbbbp
+;.....p......p
+| ████▀▀█████▀▀█
+:.bbbbppbbbbbppb
+;.....bb.....bb
+|██████▀▀▀▀██████
+:bbccbbmbbmbbccbb
+;......bmmb
+|▀███▀▀▀▀▀▀▀▀███▀
+:bbbbbbbbbbbbbbbb
+;
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+:.llllllllllllll
+;

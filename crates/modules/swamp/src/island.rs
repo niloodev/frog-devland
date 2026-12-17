@@ -1,0 +1,1735 @@
+//! A ilha Swamp Land (`module = "swamp"`). Contrato: `MODULES.md`; tela: `docs/DESIGN.md` (Swamp Land);
+//! sapo: `docs/swamp/BIBLIA.md`; processo: ADR 0004. Sem polling: a sessão chega por stream, o sapo por um
+//! relógio que dorme até o próximo prazo. Com a ilha oculta o sapo para (o `claude`, se aberto, segue até
+//! o prazo do sono).
+
+use crate::chat::{Beat, Card, Chat, Item};
+use std::collections::HashMap;
+use crate::mascot::{Activity, Mascot};
+use crate::proto::{self, Event};
+use crate::session::{Out, Session, Spec};
+use crate::sprite::{self, Sprite};
+use crate::{home, view};
+use frog_devland_ui::Look;
+use iced::widget::{canvas::Cache, markdown, text_editor};
+use iced::{Element, Subscription, Task};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::time::{Duration, Instant};
+
+/// Sem conversa por este tempo, o Wooglet guarda o dia (com ≥ 3 turnos) e vai dormir (fecha o processo).
+const SLEEP_AFTER: Duration = Duration::from_secs(20 * 60);
+/// Barra da ação em andamento: um passo a cada… (4 por segundo, por prazo), só nos primeiros `BAR_FOR`.
+const BAR_STEP: Duration = Duration::from_millis(250);
+const BAR_FOR: Duration = Duration::from_secs(30);
+/// As teclas e cliques de aprovação esperam isto depois que o cartão aparece.
+const CARD_GUARD: Duration = Duration::from_millis(300);
+/// O diário de antes de dormir tem este tempo; depois, o processo fecha assim mesmo.
+const DIARY_MAX: Duration = Duration::from_secs(120);
+/// A conversa mostra no máximo estes itens (o resto fica no diário).
+pub(crate) const SHOWN: usize = 150;
+
+/// Títulos dos problemas que a ilha sabe limpar quando a situação muda.
+pub(crate) const SPAWN_PROBLEM: &str = "Não achei o Claude Code";
+pub(crate) const BYPASS_PROBLEM: &str = "Sem pedir permissão";
+pub(crate) const LAR_PROBLEM: &str = "Não deu para montar o lar";
+
+/// Comandos com resposta nativa na ilha (aparecem na lista do `/` com esta descrição).
+const NATIVE: [(&str, &str); 12] = [
+    ("/model", "Trocar o modelo"),
+    ("/permissions", "Modo de permissão"),
+    ("/mcp", "Servidores MCP e o estado de cada um"),
+    ("/status", "Versão, modelo, modo e custo"),
+    ("/cost", "Custo desta conversa"),
+    ("/usage", "Custo e onde ver os limites"),
+    ("/memory", "Abrir a memória do Wooglet"),
+    ("/compact", "Resumir a conversa (guardar a memória)"),
+    ("/clear", "Conversa nova"),
+    ("/resume", "Sobre as conversas de outros dias"),
+    ("/help", "O que dá para fazer aqui"),
+    ("/exit", "Mandar dormir"),
+];
+
+/// Comandos que no terminal só abrem uma tela interativa: a ilha avisa em vez de ficar em silêncio.
+const TERMINAL_ONLY: [&str; 14] = ["/agents", "/hooks", "/config", "/settings", "/ide", "/login", "/logout", "/doctor", "/terminal-setup", "/vim", "/theme", "/export", "/add-dir", "/install-github-app"];
+
+/// O Wooglet (sprite embutido; testado em `tests/sprites.rs`).
+pub fn sprite() -> &'static Sprite {
+    static S: OnceLock<Sprite> = OnceLock::new();
+    S.get_or_init(|| sprite::parse(crate::WOOGLET).expect("sprite embutido válido"))
+}
+
+/// O que a ilha usa da config.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Cfg {
+    /// `claude.exe` (`[nilo] claude`; vazio = procurar no PATH).
+    pub claude: String,
+    /// Porta do MCP do Devland (`None` = desligado).
+    pub mcp_port: Option<u16>,
+    /// Animar o sapo. Com as animações do Windows desligadas ele fica parado de qualquer jeito.
+    pub animate: bool,
+}
+
+/// A sessão viva, vinda do stream da assinatura.
+#[derive(Clone)]
+pub struct Link(Arc<Mutex<Session>>);
+
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Link")
+    }
+}
+
+impl Link {
+    fn send(&self, line: String) {
+        if let Ok(s) = self.0.lock() {
+            s.send(line);
+        }
+    }
+
+    fn kill(&self) {
+        if let Ok(s) = self.0.lock() {
+            s.kill();
+        }
+    }
+}
+
+/// Menus nativos do cabeçalho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    /// Modo de permissão.
+    Mode,
+    /// Modelo.
+    Model,
+    /// ⋯ (nova conversa, diário, pasta, dormir).
+    More,
+    /// Servidores MCP (o `/mcp`).
+    Mcp,
+}
+
+/// O lar pronto (vem da thread `devland-io`).
+#[derive(Debug, Clone)]
+pub struct Ready {
+    lar: PathBuf,
+    app: PathBuf,
+    mcp: bool,
+    claude: Option<PathBuf>,
+    resume: Option<String>,
+}
+
+/// Mensagens da ilha (sessão, relógio, cartões, menus, caixa de texto).
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// Lar instalado (e a sessão de hoje para continuar), ou o erro.
+    Lar(Result<Ready, String>),
+    /// O processo subiu.
+    Connected(Link),
+    /// Linha do stream (ou o fim).
+    Session(Out),
+    /// Não deu para subir o `claude`.
+    SpawnFailed(String),
+    /// O lar não passou na conferência antes de subir (ex.: um `settings.json` estranho no `.claude`).
+    Blocked(String),
+    /// O relógio do sapo está pronto (canal de prazos).
+    Clock(mpsc::Sender<Option<Instant>>),
+    /// Prazo do relógio.
+    Tick,
+    /// Edição na caixa de texto.
+    Edit(text_editor::Action),
+    /// Clique na caixa de texto: pede o teclado.
+    Focus,
+    /// Enter: manda, responde a pergunta ou pede ajuste no plano (conforme o cartão pendente).
+    Send,
+    /// Esc: limpa `/` > recusa o cartão > interrompe.
+    Escape,
+    /// Interromper o turno.
+    Stop,
+    /// Aprovar (com `always`: grava as regras filtradas do cartão).
+    Allow { id: String, always: bool },
+    /// Recusar.
+    Deny(String),
+    /// Aprovar o plano (com `Some("acceptEdits")`: edições automáticas) ou pedir ajuste (`None`).
+    Plan { id: String, mode: Option<&'static str>, approve: bool },
+    /// Opção da pergunta `q` (multisseleção alterna).
+    Pick { id: String, q: usize, label: String, multi: bool },
+    /// Responder a pergunta.
+    Answer(String),
+    /// Segurar (comando perigoso): começo, fim e quadros.
+    HoldPress(String),
+    HoldEnd,
+    HoldFrame(Instant),
+    /// Abrir um menu do cabeçalho / item escolhido.
+    Open(Menu),
+    Picked(Menu, Option<u32>),
+    /// "Tirar" da fila.
+    Unqueue(usize),
+    /// Comando `/` escolhido na lista (vai para a caixa).
+    Slash(String),
+    /// Setas na lista do `/`.
+    SlashMove(i32),
+    /// Enter na lista do `/`: usa o comando marcado.
+    SlashGo(String),
+    /// Sugestão do 1º uso: vai para a caixa.
+    Fill(String),
+    /// Link do Markdown.
+    Url(markdown::Uri),
+    /// Clique no sapo: carinho (corações).
+    Pet,
+    /// Clique no sapo dormindo.
+    Wake,
+    /// Reabrir depois de o processo sair sozinho.
+    Reopen,
+    /// Desfazer o "Sempre permitir" do aviso `index`.
+    UndoRules(usize),
+    /// O Desfazer gravou (ou não) o `settings.local.json`.
+    Undone(usize, Result<(), String>),
+    /// "Tentar de novo" num aviso de problema (procura o Claude e o lar outra vez).
+    Retry,
+    /// "Ver o plano inteiro" / lista de tarefas.
+    PlanToggle,
+    TodosToggle,
+    /// `sessao.json` gravado.
+    Saved,
+    /// Escala do monitor da ilha (a cena arredonda no pixel físico).
+    Scale(f32),
+    /// O chat rolou: (conversa escondida em cima, embaixo), para o esmaecido das bordas.
+    ChatScrolled(bool, bool),
+}
+
+/// Uma fala do Wooglet já em Markdown (cresce com os deltas), pelo id da fala.
+struct Md {
+    len: usize,
+    content: markdown::Content,
+}
+
+/// Estado da ilha.
+pub struct Swamp {
+    cfg: Cfg,
+    started: bool,
+    pub(crate) lar: Option<PathBuf>,
+    app: Option<PathBuf>,
+    mcp: bool,
+    claude: Option<PathBuf>,
+    reduced: bool,
+    /// Desde quando a barra anima (para depois de `BAR_FOR`).
+    bar_since: Option<Instant>,
+    /// Aprovou o plano "com edições automáticas": volta ao Padrão no fim do turno.
+    revert_mode: bool,
+    pub(crate) problem: Option<(String, String)>,
+    resume: Option<String>,
+    /// Sessão pedida (a assinatura sobe o processo).
+    want: bool,
+    generation: u64,
+    link: Option<Link>,
+    /// Linhas esperando o processo subir.
+    pending: Vec<String>,
+    clock: Option<mpsc::Sender<Option<Instant>>>,
+    t0: Instant,
+    pub(crate) mascot: Mascot,
+    pub(crate) scene: Cache,
+    pub(crate) chat: Chat,
+    md: HashMap<u64, Md>,
+    /// O plano pendente em Markdown: (pedido, resumo de 8 linhas, inteiro).
+    plan_md: Option<(String, markdown::Content, markdown::Content)>,
+    pub(crate) composer: text_editor::Content,
+    pub(crate) focused: bool,
+    visible: bool,
+    pub(crate) dark: bool,
+    /// Escala do monitor (1,25 = 125%).
+    pub(crate) scale: f32,
+    /// Há conversa escondida (em cima, embaixo): as bordas do chat esmaecem em vez de cortar seco.
+    pub(crate) chat_fade: (bool, bool),
+    pub(crate) models: Vec<(String, String)>,
+    pub(crate) commands: Vec<(String, String)>,
+    pub(crate) version: Option<String>,
+    pub(crate) outdated: bool,
+    ids: u64,
+    init_id: String,
+    pub(crate) picks: BTreeMap<(String, usize), Vec<String>>,
+    pub(crate) hold: Option<frog_devland_ui::hold::Hold<String>>,
+    pub(crate) plan_open: bool,
+    /// O resumo do plano cortou algo.
+    plan_cut: bool,
+    /// Quando o cartão pendente apareceu (as teclas 1/2 esperam 300 ms).
+    card_since: Option<Instant>,
+    /// Recarregar a sessão no fim do turno (depois de um Desfazer).
+    reload_pending: bool,
+    /// Desde quando o diário de antes de dormir está rodando.
+    diary_since: Option<Instant>,
+    /// Linha marcada na lista do `/`.
+    pub(crate) slash_sel: usize,
+    /// Servidores MCP do `system/init` (nome, estado), para o `/mcp`.
+    mcp_servers: Vec<(String, String)>,
+    /// `NATIVE` em `String` (a lista do `/` mistura com os comandos do Claude).
+    native_cmds: Vec<(String, String)>,
+    pub(crate) todos_open: bool,
+    pub(crate) exited: bool,
+    pub(crate) sleeping: bool,
+    /// Dormindo depois de guardar o dia (turno oculto em andamento).
+    going_to_sleep: bool,
+    pub(crate) turns: u32,
+    last_seen: Instant,
+    pub(crate) bar: f32,
+    saved_id: String,
+}
+
+impl Default for Swamp {
+    fn default() -> Self {
+        let t0 = Instant::now();
+        Swamp {
+            cfg: Cfg::default(),
+            started: false,
+            lar: None,
+            app: None,
+            mcp: false,
+            claude: None,
+            reduced: false,
+            bar_since: None,
+            revert_mode: false,
+            problem: None,
+            resume: None,
+            want: false,
+            generation: 0,
+            link: None,
+            pending: Vec::new(),
+            clock: None,
+            t0,
+            mascot: Mascot::new(0, seed()),
+            scene: Cache::new(),
+            chat: Chat::default(),
+            md: HashMap::new(),
+            plan_md: None,
+            composer: text_editor::Content::new(),
+            focused: false,
+            visible: true,
+            dark: true,
+            scale: 1.0,
+            chat_fade: (false, false),
+            models: Vec::new(),
+            commands: Vec::new(),
+            version: None,
+            outdated: false,
+            ids: 0,
+            init_id: String::new(),
+            picks: BTreeMap::new(),
+            hold: None,
+            plan_open: false,
+            plan_cut: false,
+            card_since: None,
+            reload_pending: false,
+            diary_since: None,
+            slash_sel: 0,
+            mcp_servers: Vec::new(),
+            native_cmds: NATIVE.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            todos_open: false,
+            exited: false,
+            sleeping: false,
+            going_to_sleep: false,
+            turns: 0,
+            last_seen: t0,
+            bar: 0.0,
+            saved_id: String::new(),
+        }
+    }
+}
+
+fn seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// Roda `f` numa thread curta `devland-io` e entrega a mensagem.
+fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
+    Task::future(async move {
+        let (tx, rx) = iced::futures::channel::oneshot::channel();
+        let ok = std::thread::Builder::new().name("devland-io".into()).stack_size(512 * 1024).spawn(move || {
+            let _ = tx.send(f());
+        });
+        if ok.is_err() {
+            return Msg::SpawnFailed("thread indisponível".into());
+        }
+        rx.await.unwrap_or(Msg::SpawnFailed("thread caiu".into()))
+    })
+}
+
+/// Abre pasta ou link pelo Windows (ShellExecute, com COM STA numa thread curta).
+fn shell_open(t: frog_devland_win::launch::Target) {
+    let _ = std::thread::Builder::new().name("devland-launch".into()).stack_size(256 * 1024).spawn(move || {
+        let _com = frog_devland_win::launch::com_sta();
+        if let Err(e) = frog_devland_win::launch::launch(&t) {
+            eprintln!("[frog-devland] swamp: abrir: {e}");
+        }
+    });
+}
+
+/// Onde a ilha guarda a sessão do dia: `%LOCALAPPDATA%\frog-devland\swamp\sessao.json`.
+fn day_file() -> Option<PathBuf> {
+    frog_devland_win::system::local_app_data().map(|d| d.join(r"frog-devland\swamp\sessao.json"))
+}
+
+fn today() -> String {
+    let (y, m, d) = frog_devland_win::system::today();
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// A sessão de hoje (um dia, uma sessão: a do dia anterior fica no diário).
+fn read_day() -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(day_file()?).ok()?).ok()?;
+    (v.get("dia")?.as_str()? == today()).then(|| v.get("id")?.as_str().map(str::to_string)).flatten().filter(|id| nilo::session_id_ok(id))
+}
+
+fn write_day(id: &str) {
+    let Some(f) = day_file() else { return };
+    if let Some(dir) = f.parent()
+        && nilo::limpeza::real_dir(dir).is_ok()
+    {
+        let _ = nilo::limpeza::write_if_changed(&f, &serde_json::json!({"dia": today(), "id": id}).to_string());
+    }
+}
+
+/// O que mostrar no cabeçalho e a cor da bolinha.
+pub(crate) enum Dot {
+    Ok,
+    Wait,
+    Error,
+    Off,
+}
+
+impl Swamp {
+    fn now(&self) -> u64 {
+        self.t0.elapsed().as_millis() as u64
+    }
+
+    fn next_id(&mut self, what: &str) -> String {
+        self.ids += 1;
+        format!("{what}-{}", self.ids)
+    }
+
+    /// Aplica a config. A 1ª vez instala o lar (fora da UI).
+    pub fn configure(&mut self, cfg: Cfg, visible: bool) -> Task<Msg> {
+        let changed = cfg != self.cfg;
+        self.cfg = cfg;
+        self.visible = visible;
+        // Chamada barata ao user32 (sem arquivo): relida a cada config, aplicada só se mudou.
+        let reduced = !self.cfg.animate || !frog_devland_win::system::animations_enabled();
+        self.set_reduced(reduced);
+        if self.started && !changed {
+            return self.reschedule();
+        }
+        self.started = true;
+        let port = self.cfg.mcp_port;
+        let claude_cfg = self.cfg.claude.clone();
+        Task::batch([
+            bg(move || {
+                let r = (|| {
+                    let root = home::dir().ok_or("pasta do usuário")?;
+                    let app = home::app_dir().ok_or("pasta de dados do app")?;
+                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                    let dir = exe.parent().ok_or("pasta do app")?;
+                    let hook = dir.join("frog-swamp-hook.exe");
+                    let line = dir.join(claude_status::EXE);
+                    let notes = nilo::limpeza::notes_dir().ok_or("pasta das notas")?;
+                    let p = home::Params { hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, notes: &notes };
+                    home::install(&root, &app, &p)?;
+                    // O exe do Claude é procurado aqui (PATH e pastas conhecidas): nunca na thread de UI.
+                    Ok::<_, String>(Ready { lar: root, app, mcp: port.is_some(), claude: nilo::claude_exe(&claude_cfg), resume: read_day() })
+                })();
+                Msg::Lar(r)
+            }),
+            self.reschedule(),
+        ])
+    }
+
+    fn set_reduced(&mut self, on: bool) {
+        if on != self.reduced {
+            self.reduced = on;
+            let now = self.now();
+            self.mascot.set_reduced(on, now, sprite());
+            self.scene.clear();
+        }
+    }
+
+    /// A ilha saiu do layout: encerra a sessão e o relógio (nada fica vivo sem a ilha).
+    pub fn shutdown(&mut self) {
+        if let Some(l) = self.link.take() {
+            l.kill();
+        }
+        self.want = false;
+        self.clock = None;
+        self.generation += 1;
+        self.started = false;
+        self.going_to_sleep = false;
+    }
+
+    /// A ilha apareceu ou sumiu (o sapo para quando some; o prazo do sono continua).
+    pub fn set_visible(&mut self, v: bool) -> Task<Msg> {
+        self.visible = v;
+        self.reschedule()
+    }
+
+    /// Tema claro ou escuro (as cores da cena seguem).
+    pub fn set_dark(&mut self, dark: bool) {
+        if dark != self.dark {
+            self.dark = dark;
+            self.scene.clear();
+        }
+    }
+
+    /// Campo de texto aberto: o app liga o teclado na ilha.
+    pub fn keyboard_wanted(&self) -> bool {
+        self.focused
+    }
+
+    /// O app tirou o teclado (clique fora).
+    pub fn keyboard_lost(&mut self) {
+        self.focused = false;
+    }
+
+    /// Pede ao Wooglet (botão da aba Limpeza): vira uma mensagem do usuário (na fila, se ele está ocupado).
+    /// Nunca responde um cartão pendente nem apaga o rascunho da caixa.
+    pub fn ask(&mut self, text: &str) -> Task<Msg> {
+        self.wake();
+        let busy = self.chat.busy;
+        self.chat.user(text, 0);
+        if !busy {
+            self.send_line(proto::user(text, &[]));
+            self.activity(Activity::Thinking);
+        }
+        self.reschedule()
+    }
+
+    /// Manda o próximo prazo ao relógio. Oculta: só o do sono (o sapo e a barra param).
+    fn reschedule(&mut self) -> Task<Msg> {
+        let Some(c) = &self.clock else { return Task::none() };
+        let mut at: Option<Instant> = None;
+        if self.visible {
+            at = self.mascot.deadline().map(|ms| self.t0 + Duration::from_millis(ms));
+            if self.bar_animating() {
+                let b = Instant::now() + BAR_STEP;
+                at = Some(at.map_or(b, |a| a.min(b)));
+            }
+        }
+        if self.sleep_due().is_some() {
+            let s = self.sleep_due().unwrap_or(self.last_seen + SLEEP_AFTER);
+            at = Some(at.map_or(s, |a| a.min(s)));
+        }
+        let _ = c.send(at);
+        Task::none()
+    }
+
+    /// A barra anima só nos primeiros `BAR_FOR` de uma ação (depois fica parada, sem timer).
+    fn bar_animating(&self) -> bool {
+        self.bar_since.is_some_and(|t| t.elapsed() < BAR_FOR) && self.chat.running()
+    }
+
+    /// Muda a atividade; a cena só é refeita se o quadro mudou.
+    fn activity(&mut self, a: Activity) {
+        // Dormindo, só você acorda ele (`wake`): evento atrasado da sessão que fechou não mexe no sapo.
+        if self.sleeping && a != Activity::Sleeping {
+            return;
+        }
+        let now = self.now();
+        let before = self.mascot.frame();
+        self.mascot.set_activity(a, now, sprite());
+        if self.mascot.frame() != before {
+            self.scene.clear();
+        }
+    }
+
+    /// Reação na hora (expressão por um instante, depois volta ao que fazia).
+    fn emote(&mut self, m: crate::mascot::Mood) {
+        if self.sleeping {
+            return;
+        }
+        let now = self.now();
+        self.mascot.emote(m, now, sprite());
+        self.scene.clear();
+    }
+
+    fn send_line(&mut self, line: String) {
+        match &self.link {
+            Some(l) => l.send(line),
+            None => {
+                self.pending.push(line);
+                self.want = true;
+                self.exited = false;
+            }
+        }
+    }
+
+    /// Falas novas ou que cresceram viram Markdown (só o pedaço novo). Só a última fala cresce: varre de
+    /// trás até achar uma já em dia.
+    fn sync_md(&mut self) {
+        for item in self.chat.items.iter().rev() {
+            let Item::Woo { id, text } = item else { continue };
+            match self.md.get_mut(id) {
+                Some(m) if m.len == text.len() => break,
+                Some(m) => {
+                    m.content.push_str(&text[m.len..]);
+                    m.len = text.len();
+                }
+                None => {
+                    self.md.insert(*id, Md { len: text.len(), content: markdown::Content::parse(text) });
+                }
+            }
+        }
+        let plan = self.chat.items.iter().rev().find_map(|i| match i {
+            Item::Card(Card::Plan { ask, plan }) => Some((ask.request_id.as_str(), plan)),
+            _ => None,
+        });
+        match plan {
+            Some((id, p)) if self.plan_md.as_ref().is_none_or(|(i, _, _)| i != id) => {
+                let short = plan_short(p);
+                self.plan_cut = short.ends_with('…');
+                self.plan_md = Some((id.to_string(), markdown::Content::parse(&short), markdown::Content::parse(p)));
+            }
+            Some(_) => {}
+            None => self.plan_md = None,
+        }
+    }
+
+    /// Comando que no terminal abre uma tela (sem ela no `-p`): a ilha responde com menu ou cartão.
+    /// `None` = vai para o Claude como sempre.
+    fn native_command(&mut self, text: &str) -> Option<Task<Msg>> {
+        let mut words = text.split_whitespace();
+        let cmd = words.next()?.to_lowercase();
+        let arg = words.collect::<Vec<_>>().join(" ").to_lowercase();
+        let open = |m: Menu| Some(Task::done(Msg::Open(m)));
+        match cmd.as_str() {
+            "/model" if !arg.is_empty() => {
+                let found = self.models.iter().find(|(v, n)| v.to_lowercase().contains(&arg) || n.to_lowercase().contains(&arg)).map(|(v, _)| v.clone());
+                match found {
+                    Some(v) => {
+                        let rid = self.next_id("model");
+                        self.send_line(proto::set_model(&rid, &v));
+                        self.chat.model = v;
+                    }
+                    None => self.chat.info("Modelo não encontrado", &format!("Não achei \"{arg}\". Os modelos aparecem no menu do cabeçalho depois da 1ª mensagem.")),
+                }
+                Some(Task::none())
+            }
+            "/model" => open(Menu::Model),
+            "/permissions" | "/mode" => open(Menu::Mode),
+            "/mcp" => open(Menu::Mcp),
+            "/status" | "/cost" | "/usage" => {
+                let v = self.version.clone().unwrap_or_else(|| "?".into());
+                let mode = match self.chat.mode.as_str() {
+                    "acceptEdits" => "Aceitar edições",
+                    "plan" => "Plano",
+                    "auto" => "Auto",
+                    _ => "Padrão",
+                };
+                let ok = self.mcp_servers.iter().filter(|(_, s)| s == "connected").count();
+                let cost = format!("US$ {:.2}", self.chat.cost_usd).replace('.', ",");
+                let model = match self.models.iter().find(|(v, _)| v != "default" && self.chat.model.contains(v.as_str())) {
+                    Some((_, name)) => name.clone(),
+                    None if self.chat.model.is_empty() => "o padrão".to_string(),
+                    None => self.chat.model.clone(),
+                };
+                let total = self.mcp_servers.len();
+                self.chat.info("Como estou", &format!("Claude Code {v} · modelo {model} · modo {mode} · {ok} de {total} MCP conectados · esta conversa {cost}. Os limites do plano ficam na Claude Land."));
+                Some(Task::none())
+            }
+            "/memory" => {
+                if let Some(l) = &self.lar {
+                    shell_open(frog_devland_win::launch::Target::Folder(l.join("memoria")));
+                }
+                Some(Task::none())
+            }
+            "/exit" | "/quit" => {
+                self.go_to_sleep();
+                Some(self.reschedule())
+            }
+            "/resume" => {
+                self.chat.info("Um dia, uma conversa", "A conversa de hoje continua sozinha quando eu acordo. As de outros dias estão no diário (/memory).");
+                Some(Task::none())
+            }
+            "/help" => {
+                self.chat.info("O que dá para fazer aqui", "Escreva normal ou use / para os comandos. Na ilha: /model, /permissions (ou Shift+Tab), /mcp, /status, /memory, /compact, /clear (conversa nova), /exit (dormir). Clique em mim para um carinho.");
+                Some(Task::none())
+            }
+            c if TERMINAL_ONLY.contains(&c) => {
+                self.chat.info("Esse abre uma tela do terminal", &format!("O {c} mostra uma tela interativa do Claude Code, que não existe aqui na ilha. Para usar, abra o claude num terminal."));
+                Some(Task::none())
+            }
+            _ => None,
+        }
+    }
+
+    /// Comandos `/` que casam com a 1ª palavra digitada (até 6; vazio = lista fechada).
+    pub(crate) fn slash_matches(&self) -> Vec<&(String, String)> {
+        let typed = self.composer.text();
+        match typed.strip_prefix('/') {
+            Some(p) if !p.contains(char::is_whitespace) => {
+                // Os nativos primeiro; os do Claude depois, sem repetir nome.
+                let native = self.native_cmds.iter();
+                let theirs = self.commands.iter().filter(|(n, _)| !NATIVE.iter().any(|(m, _)| m == n) && !TERMINAL_ONLY.contains(&n.as_str()));
+                native.chain(theirs).filter(|(n, _)| n[1..].starts_with(p)).take(6).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A pergunta tem o que responder: cada pergunta com escolha, ou texto na caixa para a única sem escolha.
+    pub(crate) fn answer_ready(&self, id: &str) -> bool {
+        let Some(ask) = self.ask_of(id) else { return false };
+        let n = ask.input["questions"].as_array().map_or(0, Vec::len);
+        let open = (0..n).filter(|q| self.picks.get(&(id.to_string(), *q)).is_none_or(Vec::is_empty)).count();
+        open == 0 || (open == 1 && !self.composer.text().trim().is_empty())
+    }
+
+    /// O plano é maior que o resumo (mostra "Ver o plano inteiro").
+    pub(crate) fn plan_more(&self, id: &str) -> bool {
+        self.plan_md.as_ref().is_some_and(|(i, _, _)| i == id) && self.plan_cut
+    }
+
+    /// O plano pendente em Markdown (resumo ou inteiro, conforme "Ver o plano inteiro").
+    pub(crate) fn plan_md(&self, id: &str) -> Option<&markdown::Content> {
+        self.plan_md.as_ref().filter(|(i, _, _)| i == id).map(|(_, short, full)| if self.plan_open { full } else { short })
+    }
+
+    pub(crate) fn md_of(&self, id: u64) -> Option<&markdown::Content> {
+        self.md.get(&id).map(|m| &m.content)
+    }
+
+    fn ask_of(&self, id: &str) -> Option<proto::Ask> {
+        self.chat.items.iter().find_map(|i| match i {
+            Item::Card(Card::Tool { ask, .. } | Card::Question { ask } | Card::Plan { ask, .. }) if ask.request_id == id => Some(ask.clone()),
+            _ => None,
+        })
+    }
+
+    fn reply(&mut self, id: &str, line: String) {
+        self.send_line(line);
+        self.chat.resolve(id);
+        self.hold = None;
+        self.activity(Activity::Thinking);
+    }
+
+    /// Estado do cabeçalho.
+    pub(crate) fn status(&self) -> (Dot, &'static str) {
+        // Desatualizado é atenção (o aviso fala por ele), não erro: a bolinha fica para problema real.
+        if self.problem.is_some() {
+            return (Dot::Error, "precisa de atenção");
+        }
+        if self.sleeping {
+            return (Dot::Off, "dormindo");
+        }
+        if self.chat.retrying() {
+            return (Dot::Wait, "tentando de novo");
+        }
+        match self.mascot.activity() {
+            Activity::Approval => (Dot::Wait, "esperando você"),
+            Activity::Error => (Dot::Error, "algo deu errado"),
+            Activity::Thinking => (Dot::Ok, "pensando"),
+            Activity::Tool(_) => (Dot::Ok, "trabalhando"),
+            Activity::Talking => (Dot::Ok, "respondendo"),
+            Activity::Saving => (Dot::Ok, "guardando a memória"),
+            _ if self.chat.busy => (Dot::Ok, "pensando"),
+            _ => (Dot::Ok, "pronto"),
+        }
+    }
+
+    fn handle(&mut self, e: Event) -> Task<Msg> {
+        if let Event::Reply { request_id, ok: true, body } = &e
+            && *request_id == self.init_id
+        {
+            self.commands = body["commands"].as_array().map(|a| a.iter().map(|c| (format!("/{}", c["name"].as_str().unwrap_or_default()), c["description"].as_str().unwrap_or_default().to_string())).collect()).unwrap_or_default();
+            self.models = body["models"].as_array().map(|a| a.iter().map(|m| (m["value"].as_str().unwrap_or_default().to_string(), m["displayName"].as_str().unwrap_or_default().to_string())).collect()).unwrap_or_default();
+            self.version = body["claude_code_version"].as_str().map(str::to_string);
+            self.outdated = self.version.as_deref().and_then(proto::version).is_some_and(|v| v < proto::MIN_CLAUDE);
+            if let Some(m) = body["current_permission_mode"].as_str() {
+                self.chat.mode = m.to_string();
+            }
+        }
+        if let Event::Compacted { .. } = e {
+            self.activity(Activity::Saving);
+        }
+        if let Event::Ask(_) = &e {
+            self.card_since = Some(Instant::now());
+        }
+        if let Event::Init { mcp, .. } = &e {
+            self.mcp_servers.clone_from(mcp);
+        }
+        let was_busy = self.chat.busy;
+        let beat = self.chat.apply(&e);
+        self.sync_md();
+        if self.chat.mode == "bypassPermissions" {
+            // A ilha nunca pede este modo; se vier (config do usuário), avisa: os cartões não aparecem.
+            self.problem = Some((BYPASS_PROBLEM.into(), "O Claude Code está em bypassPermissions: nada vai passar pela sua aprovação. Troque o modo no cabeçalho.".into()));
+        } else if matches!(self.problem, Some((ref t, _)) if t == BYPASS_PROBLEM) {
+            self.problem = None;
+        }
+        let mut tasks = Vec::new();
+        let mut finished = None;
+        match beat {
+            Some(Beat::Activity(a)) => {
+                if matches!(a, Activity::Tool(_)) {
+                    self.bar_since = Some(Instant::now());
+                }
+                self.activity(a);
+            }
+            Some(Beat::Emote(a, mood)) => {
+                self.activity(a);
+                self.emote(mood);
+            }
+            Some(Beat::Finished(mood)) => {
+                self.turns += 1;
+                finished = Some(mood);
+            }
+            None => {}
+        }
+        // Fim de turno (bem, com erro ou interrompido): fila, sono, modo do plano.
+        if was_busy && !self.chat.busy {
+            if self.reload_pending {
+                self.reload_pending = false;
+                self.reload_session();
+            }
+            self.last_seen = Instant::now();
+            self.bar_since = None;
+            if self.revert_mode {
+                self.revert_mode = false;
+                let rid = self.next_id("mode");
+                self.chat.mode = "default".into();
+                self.send_line(proto::set_mode(&rid, "default"));
+            }
+            let queued = self.chat.take_queued();
+            if !queued.is_empty() {
+                self.send_line(proto::user(&queued.join("\n\n"), &[]));
+                self.activity(Activity::Thinking);
+            } else if self.going_to_sleep {
+                self.fall_asleep();
+            } else if let Some(mood) = finished {
+                let now = self.now();
+                self.mascot.set_mood(mood);
+                self.mascot.finish(now, sprite());
+                self.scene.clear();
+            }
+            if self.chat.session_id != self.saved_id && nilo::session_id_ok(&self.chat.session_id) {
+                self.saved_id = self.chat.session_id.clone();
+                let id = self.saved_id.clone();
+                tasks.push(bg(move || {
+                    write_day(&id);
+                    Msg::Saved
+                }));
+            }
+        }
+        tasks.push(self.reschedule());
+        Task::batch(tasks)
+    }
+
+    /// Fecha o processo e deixa a próxima mensagem continuar a mesma conversa (`--resume`): o Claude relê as
+    /// permissões do lar.
+    fn reload_session(&mut self) {
+        if let Some(l) = self.link.take() {
+            l.kill();
+        }
+        self.want = false;
+        self.resume = Some(self.chat.session_id.clone()).filter(|s| nilo::session_id_ok(s));
+        self.generation += 1;
+    }
+
+    /// Quando o processo deve dormir (`None` = não deve): 20 min sem conversa; também com um cartão esperando
+    /// sem ninguém, e no máximo `DIARY_MAX` guardando o dia (o `claude` nunca fica vivo sem limite).
+    fn sleep_due(&self) -> Option<Instant> {
+        if self.link.is_none() || self.sleeping {
+            return None;
+        }
+        if self.going_to_sleep {
+            return self.diary_since.map(|t| t + DIARY_MAX);
+        }
+        (!self.chat.busy || self.chat.pending().is_some()).then_some(self.last_seen + SLEEP_AFTER)
+    }
+
+    /// Hora de dormir: guarda o dia num turno oculto (se houve conversa) e depois fecha o processo.
+    fn go_to_sleep(&mut self) {
+        if self.link.is_some() && self.turns >= 3 && !self.chat.busy {
+            self.going_to_sleep = true;
+            self.diary_since = Some(Instant::now());
+            self.chat.hidden_turn();
+            self.send_line(proto::user("/diario", &[]));
+            self.activity(Activity::Saving);
+        } else {
+            self.fall_asleep();
+        }
+    }
+
+    /// Fecha o processo e o sapo pula na água.
+    fn fall_asleep(&mut self) {
+        self.going_to_sleep = false;
+        self.sleeping = true;
+        if let Some(l) = self.link.take() {
+            l.kill();
+        }
+        self.want = false;
+        self.resume = Some(self.chat.session_id.clone()).filter(|s| nilo::session_id_ok(s));
+        self.activity(Activity::Sleeping);
+    }
+
+    fn wake(&mut self) {
+        if self.sleeping {
+            self.sleeping = false;
+            self.activity(Activity::Listening);
+        }
+        self.last_seen = Instant::now();
+    }
+
+    /// Aplica uma mensagem; I/O só em tarefas (`devland-io`).
+    pub fn update(&mut self, m: Msg) -> Task<Msg> {
+        match m {
+            Msg::Lar(Ok(r)) => {
+                self.lar = Some(r.lar);
+                self.app = Some(r.app);
+                self.mcp = r.mcp;
+                self.claude = r.claude;
+                // Com uma sessão aberta (ou subindo), a de hoje continua a mesma.
+                if self.link.is_none() && !self.want {
+                    self.resume = r.resume;
+                }
+                if matches!(self.problem, Some((ref t, _)) if t == LAR_PROBLEM) {
+                    self.problem = None;
+                }
+                Task::none()
+            }
+            Msg::Lar(Err(e)) => {
+                self.problem = Some((LAR_PROBLEM.into(), e));
+                Task::none()
+            }
+            Msg::Connected(link) => {
+                // Subiu: o aviso de "não achei o Claude Code" já não vale.
+                if matches!(self.problem, Some((ref t, _)) if t == SPAWN_PROBLEM) {
+                    self.problem = None;
+                }
+                self.link = Some(link.clone());
+                self.exited = false;
+                self.init_id = self.next_id("init");
+                link.send(proto::initialize(&self.init_id));
+                for l in self.pending.drain(..) {
+                    link.send(l);
+                }
+                self.reschedule()
+            }
+            Msg::Session(Out::Event(e)) => self.handle(e),
+            Msg::Session(Out::Exited(_)) => {
+                self.link = None;
+                self.want = false;
+                self.bar_since = None;
+                self.chat.abort_running();
+                if self.going_to_sleep {
+                    self.fall_asleep();
+                } else if !self.sleeping {
+                    self.exited = true;
+                    self.activity(Activity::Error);
+                }
+                self.reschedule()
+            }
+            Msg::Blocked(e) => {
+                self.want = false;
+                self.problem = Some((LAR_PROBLEM.into(), e));
+                Task::none()
+            }
+            Msg::SpawnFailed(e) => {
+                self.want = false;
+                self.problem = Some((SPAWN_PROBLEM.into(), format!("{e}. Instale o Claude Code e entre com a sua conta (claude.com/claude-code).")));
+                Task::none()
+            }
+            Msg::Clock(tx) => {
+                self.clock = Some(tx);
+                self.reschedule()
+            }
+            Msg::Tick => {
+                if self.visible {
+                    let now = self.now();
+                    if self.mascot.tick(now, sprite()) {
+                        self.scene.clear();
+                    }
+                    if self.bar_animating() {
+                        self.bar = (self.bar + 0.15) % 1.0;
+                    }
+                }
+                if self.sleep_due().is_some_and(|t| Instant::now() >= t) {
+                    if self.going_to_sleep || self.chat.pending().is_some() {
+                        // O diário travou, ou um cartão esperou demais sem ninguém: dorme assim mesmo.
+                        self.fall_asleep();
+                    } else {
+                        self.go_to_sleep();
+                    }
+                }
+                self.reschedule()
+            }
+            Msg::Edit(a) => {
+                let edit = a.is_edit();
+                // Clicar na caixa pede o teclado (o app liga o foco da ilha).
+                if matches!(a, text_editor::Action::Click(_) | text_editor::Action::Drag(_)) && !self.focused {
+                    self.focused = true;
+                    self.wake();
+                }
+                self.composer.perform(a);
+                if edit {
+                    self.slash_sel = 0;
+                    self.wake();
+                    if !self.chat.busy {
+                        self.activity(Activity::Listening);
+                    }
+                }
+                // Acordar ou ouvir mudam o prazo do sapo: o relógio precisa saber (senão o acordar fica parado).
+                self.reschedule()
+            }
+            Msg::Focus => {
+                self.focused = true;
+                self.wake();
+                self.reschedule()
+            }
+            Msg::Fill(t) => {
+                self.composer = text_editor::Content::with_text(&t);
+                self.composer.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                self.focused = true;
+                self.wake();
+                self.reschedule()
+            }
+            Msg::Send => {
+                // Pergunta ou plano pendente: o Enter responde / pede ajuste com o texto.
+                match self.chat.pending().cloned() {
+                    // Só com o que responder (escolha ou texto): Enter vazio não manda resposta vazia.
+                    Some(Card::Question { ask }) => return if self.answer_ready(&ask.request_id) { self.update(Msg::Answer(ask.request_id)) } else { Task::none() },
+                    Some(Card::Plan { ask, .. }) if !self.composer.text().trim().is_empty() => return self.update(Msg::Plan { id: ask.request_id, mode: None, approve: false }),
+                    _ => {}
+                }
+                let text = self.composer.text().trim().to_string();
+                if text.is_empty() {
+                    return Task::none();
+                }
+                self.composer = text_editor::Content::new();
+                self.wake();
+                // Comandos que no terminal abrem uma tela: aqui viram menu ou cartão da ilha.
+                if let Some(t) = self.native_command(&text) {
+                    return t;
+                }
+                // Com um cartão de ferramenta pendente, o texto vira "Não rodar, faça isto".
+                // (Nos primeiros 300 ms do cartão, o Enter era da mensagem que já vinha: vai para a fila.)
+                if let Some(Card::Tool { ask, .. }) = self.chat.pending().cloned()
+                    && self.card_since.is_none_or(|t| t.elapsed() >= CARD_GUARD)
+                {
+                    let id = ask.request_id.clone();
+                    self.chat.user(&text, 0);
+                    self.reply(&id, proto::deny(&ask, &text));
+                    return self.reschedule();
+                }
+                if matches!(text.as_str(), "/clear" | "/nova") {
+                    return self.update(Msg::Picked(Menu::More, Some(1)));
+                }
+                let busy = self.chat.busy;
+                self.chat.user(&text, 0);
+                if !busy {
+                    self.send_line(proto::user(&text, &[]));
+                    self.activity(Activity::Thinking);
+                }
+                if let Some(m) = crate::chat::user_mood(&text) {
+                    self.emote(m);
+                }
+                self.reschedule()
+            }
+            Msg::Escape => {
+                if self.composer.text().starts_with('/') {
+                    self.composer = text_editor::Content::new();
+                } else if let Some(card) = self.chat.pending().cloned() {
+                    let id = match &card {
+                        Card::Tool { ask, .. } | Card::Question { ask } | Card::Plan { ask, .. } => ask.request_id.clone(),
+                    };
+                    return self.update(Msg::Deny(id));
+                } else if self.chat.busy {
+                    return self.update(Msg::Stop);
+                }
+                Task::none()
+            }
+            Msg::Stop => {
+                let id = self.next_id("int");
+                if let Some(l) = &self.link {
+                    l.send(proto::interrupt(&id));
+                }
+                Task::none()
+            }
+            Msg::Allow { id, always } => {
+                // Tecla ou clique nos primeiros 300 ms do cartão é digitação que já vinha embalada: ignora.
+                if self.card_since.is_some_and(|t| t.elapsed() < CARD_GUARD) {
+                    return Task::none();
+                }
+                let rules = match self.chat.pending() {
+                    Some(Card::Tool { ask, rules, .. }) if always && ask.request_id == id => rules.clone(),
+                    _ => Vec::new(),
+                };
+                if let Some(ask) = self.ask_of(&id) {
+                    self.reply(&id, proto::allow(&ask, ask.input.clone(), &rules));
+                    if !rules.is_empty() {
+                        self.chat.allowed(crate::chat::rule_strings(&rules));
+                    }
+                }
+                self.reschedule()
+            }
+            Msg::UndoRules(index) => {
+                let rules = self.chat.undo_rules(index);
+                let Some(lar) = self.lar.clone() else { return Task::none() };
+                if rules.is_empty() {
+                    return Task::none();
+                }
+                bg(move || Msg::Undone(index, remove_rules(&lar, &rules)))
+            }
+            Msg::Undone(index, Ok(())) => {
+                // O Claude guarda a regra em memória: recarrega a sessão (a mesma conversa) para valer.
+                let later = self.chat.busy;
+                self.chat.undone(index, later);
+                if later {
+                    self.reload_pending = true;
+                } else {
+                    self.reload_session();
+                }
+                Task::none()
+            }
+            Msg::Undone(_, Err(e)) => {
+                self.chat.undo_failed(&e);
+                Task::none()
+            }
+            Msg::Deny(id) => {
+                if let Some(ask) = self.ask_of(&id) {
+                    let why = if ask.tool == "AskUserQuestion" { "A pessoa preferiu não responder." } else { "A pessoa não permitiu." };
+                    self.reply(&id, proto::deny(&ask, why));
+                    self.emote(crate::mascot::Mood::Envergonhado);
+                }
+                self.reschedule()
+            }
+            Msg::Plan { id, mode, approve } => {
+                if let Some(ask) = self.ask_of(&id) {
+                    if approve {
+                        self.reply(&id, proto::allow(&ask, ask.input.clone(), &[]));
+                        self.emote(crate::mascot::Mood::Feliz);
+                        if let Some(m) = mode {
+                            // Vale até o fim deste turno (o plano); depois volta ao Padrão.
+                            let rid = self.next_id("mode");
+                            self.send_line(proto::set_mode(&rid, m));
+                            self.revert_mode = true;
+                        }
+                    } else {
+                        let text = self.composer.text().trim().to_string();
+                        self.composer = text_editor::Content::new();
+                        let why = if text.is_empty() { "Ajuste o plano: a pessoa quer mudanças. Pergunte o que mudar.".to_string() } else { format!("Ajuste o plano: {text}") };
+                        self.reply(&id, proto::deny(&ask, &why));
+                    }
+                }
+                self.plan_open = false;
+                self.reschedule()
+            }
+            Msg::Pick { id, q, label, multi } => {
+                let e = self.picks.entry((id, q)).or_default();
+                if multi {
+                    if let Some(p) = e.iter().position(|x| *x == label) {
+                        e.remove(p);
+                    } else {
+                        e.push(label);
+                    }
+                } else {
+                    *e = vec![label];
+                }
+                Task::none()
+            }
+            Msg::Answer(id) => {
+                let Some(ask) = self.ask_of(&id) else { return Task::none() };
+                if !self.answer_ready(&id) {
+                    return Task::none();
+                }
+                let free = self.composer.text().trim().to_string();
+                let qs = ask.input["questions"].as_array().cloned().unwrap_or_default();
+                let picked: Vec<(String, String)> = qs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, q)| {
+                        let chosen = self.picks.get(&(id.clone(), i)).map(|v| v.join(", ")).unwrap_or_default();
+                        let answer = if chosen.is_empty() { free.clone() } else { chosen };
+                        (q["question"].as_str().unwrap_or_default().to_string(), answer)
+                    })
+                    .collect();
+                if !free.is_empty() {
+                    self.composer = text_editor::Content::new();
+                }
+                self.picks.retain(|(k, _), _| *k != id);
+                self.reply(&id, proto::answers(&ask, &picked));
+                self.reschedule()
+            }
+            Msg::HoldPress(id) => {
+                self.hold = Some(frog_devland_ui::hold::Hold::new(id, Instant::now()));
+                Task::none()
+            }
+            Msg::HoldEnd => {
+                self.hold = None;
+                Task::none()
+            }
+            Msg::HoldFrame(at) => {
+                let done = self.hold.as_mut().is_some_and(|h| h.advance(at));
+                if done && let Some(h) = self.hold.take() {
+                    return self.update(Msg::Allow { id: h.target, always: false });
+                }
+                Task::none()
+            }
+            Msg::Open(menu) => {
+                let items = self.menu_items(menu);
+                let dark = self.dark;
+                Task::future(async move {
+                    let (tx, rx) = iced::futures::channel::oneshot::channel();
+                    let _ = std::thread::Builder::new().name("devland-menu".into()).stack_size(256 * 1024).spawn(move || {
+                        let _ = tx.send(frog_devland_win::menu::popup(&items, None, dark));
+                    });
+                    Msg::Picked(menu, rx.await.ok().flatten())
+                })
+            }
+            Msg::Picked(_, None) | Msg::Picked(Menu::Mcp, _) => Task::none(),
+            Msg::Picked(Menu::Mode, Some(i)) => {
+                let mode = ["default", "acceptEdits", "plan", "auto"].get(i as usize - 1).copied().unwrap_or("default");
+                let rid = self.next_id("mode");
+                self.chat.mode = mode.to_string();
+                self.send_line(proto::set_mode(&rid, mode));
+                Task::none()
+            }
+            Msg::Picked(Menu::Model, Some(i)) => {
+                if let Some((value, _)) = self.models.get(i as usize - 1).cloned() {
+                    let rid = self.next_id("model");
+                    self.send_line(proto::set_model(&rid, &value));
+                }
+                Task::none()
+            }
+            Msg::Picked(Menu::More, Some(i)) => match i {
+                // Nova conversa: fecha o processo e começa outra sessão.
+                1 => {
+                    if let Some(l) = self.link.take() {
+                        l.kill();
+                    }
+                    self.chat = Chat::default();
+                    self.chat_fade = (false, false);
+                    self.md.clear();
+                    self.resume = None;
+                    self.saved_id.clear();
+                    self.want = false;
+                    self.generation += 1;
+                    self.activity(Activity::Idle);
+                    Task::none()
+                }
+                2 => {
+                    self.chat.hidden_turn();
+                    self.send_line(proto::user("/diario", &[]));
+                    self.activity(Activity::Saving);
+                    self.reschedule()
+                }
+                3 => {
+                    self.chat.user("/compact", 0);
+                    self.send_line(proto::user("/compact", &[]));
+                    self.activity(Activity::Saving);
+                    self.reschedule()
+                }
+                4 => {
+                    if let Some(l) = &self.lar {
+                        shell_open(frog_devland_win::launch::Target::Folder(l.clone()));
+                    }
+                    Task::none()
+                }
+                5 => {
+                    self.go_to_sleep();
+                    self.reschedule()
+                }
+                6 => {
+                    // As regras do "Sempre permitir" ficam em `.claude\settings.local.json` do lar.
+                    if let Some(l) = &self.lar {
+                        shell_open(frog_devland_win::launch::Target::Folder(l.join(".claude")));
+                    }
+                    Task::none()
+                }
+                _ => Task::none(),
+            },
+            Msg::Unqueue(i) => {
+                if let Some(t) = self.chat.unqueue(i)
+                    && self.composer.text().trim().is_empty()
+                {
+                    self.composer = text_editor::Content::with_text(&t);
+                }
+                Task::none()
+            }
+            Msg::SlashMove(d) => {
+                let n = self.slash_matches().len();
+                if n > 0 {
+                    self.slash_sel = (self.slash_sel as i64 + i64::from(d)).rem_euclid(n as i64) as usize;
+                }
+                Task::none()
+            }
+            Msg::SlashGo(cmd) => {
+                self.composer = text_editor::Content::with_text(&cmd);
+                self.slash_sel = 0;
+                self.update(Msg::Send)
+            }
+            Msg::Slash(cmd) => {
+                self.slash_sel = 0;
+                self.composer = text_editor::Content::with_text(&format!("{cmd} "));
+                self.composer.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                Task::none()
+            }
+            Msg::Url(u) => {
+                let u = u.to_string();
+                if frog_devland_win::launch::web_url_ok(&u) {
+                    shell_open(frog_devland_win::launch::Target::Web(u));
+                }
+                Task::none()
+            }
+            Msg::Pet => {
+                // Dormindo: acorda (a transição inteira) e o carinho vem logo depois; sem "ouvindo" (ninguém digitou).
+                if self.sleeping {
+                    self.sleeping = false;
+                    self.activity(Activity::Idle);
+                }
+                self.last_seen = Instant::now();
+                let now = self.now();
+                self.mascot.pet(now, sprite());
+                self.scene.clear();
+                self.reschedule()
+            }
+            Msg::Wake => {
+                self.wake();
+                self.reschedule()
+            }
+            Msg::Retry => {
+                self.problem = None;
+                self.started = false;
+                let (cfg, visible) = (self.cfg.clone(), self.visible);
+                self.configure(cfg, visible)
+            }
+            Msg::Reopen => {
+                self.resume = Some(self.chat.session_id.clone()).filter(|s| nilo::session_id_ok(s));
+                self.generation += 1;
+                self.want = true;
+                self.exited = false;
+                self.activity(Activity::Idle);
+                Task::none()
+            }
+            Msg::PlanToggle => {
+                self.plan_open = !self.plan_open;
+                Task::none()
+            }
+            Msg::TodosToggle => {
+                self.todos_open = !self.todos_open;
+                Task::none()
+            }
+            Msg::Saved => Task::none(),
+            Msg::ChatScrolled(top, bottom) => {
+                self.chat_fade = (top, bottom);
+                Task::none()
+            }
+            Msg::Scale(s) => {
+                if (s - self.scale).abs() > f32::EPSILON && s > 0.0 {
+                    self.scale = s;
+                    self.scene.clear();
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Captura (`debug-shot`): cada rodada monta um estado sintético da conversa, sem processo.
+    pub fn debug_open(&mut self, n: usize) -> Task<Msg> {
+        use serde_json::json;
+        let ev = |v: serde_json::Value| proto::parse(&v.to_string());
+        let say = |t: &str| ev(json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}}));
+        let tool = |id: &str, name: &str, input: serde_json::Value| ev(json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}}));
+        let done = |id: &str| ev(json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": "ok"}]}}));
+        let ask = |tool: &str, input: serde_json::Value| {
+            ev(json!({"type": "control_request", "request_id": format!("r{n}"), "request": {"subtype": "can_use_tool", "tool_name": tool, "input": input, "permission_suggestions": [{"type": "addRules"}]}}))
+        };
+        self.chat_fade = (false, false);
+        self.chat = Chat::default();
+        self.md.clear();
+        self.sleeping = false;
+        self.composer = text_editor::Content::new();
+        self.focused = false;
+        self.exited = false;
+        self.chat.model = "claude-opus-5-5".into();
+        let mut events = Vec::new();
+        match n % 7 {
+            0 => {}
+            1 => {
+                self.chat.user("Arruma o aviso da status line pra mostrar o caminho antigo", 0);
+                // A lista do `/` flutuando sobre a caixa (o usuário digitando com o turno em andamento).
+                self.commands = [("/compact", "Resume a conversa para liberar contexto"), ("/context", "Mostra o uso do contexto"), ("/cost", "Custo desta sessão"), ("/config", "Abre as configurações")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+                self.composer = text_editor::Content::with_text("/co");
+                self.slash_sel = 1;
+                self.focused = true;
+                events.extend([
+                    tool("t1", "Grep", json!({"pattern": "statusLine"})),
+                    done("t1"),
+                    tool("t2", "Edit", json!({"file_path": r"C:\repo\settings.rs", "old_string": "a\nb\nc", "new_string": "a\nb\nc\nd\ne"})),
+                    done("t2"),
+                    tool("t3", "TodoWrite", json!({"todos": [
+                        {"content": "Achar onde o statusLine é gravado", "status": "completed"},
+                        {"content": "Mostrar o caminho antigo", "status": "completed"},
+                        {"content": "Rodar os testes", "status": "in_progress"},
+                        {"content": "Atualizar o SUMMARY.md", "status": "pending"}]})),
+                    tool("t4", "Bash", json!({"command": "cargo test -p claude"})),
+                ]);
+            }
+            2 => {
+                self.chat.user("Gera um build novo pra eu testar", 0);
+                events.extend([say("[[neutro]]Vou compilar em release. Preciso da sua permissão para rodar o comando."), ask("Bash", json!({"command": "cargo build --release -p frog-devland"}))]);
+            }
+            3 => {
+                self.chat.user("Sobe isso pra main", 0);
+                events.extend([
+                    say("[[preocupado]]O push normal foi recusado: a main do GitHub tem commits que você não tem. Só um push forçado resolve, e ele **apaga** esses commits."),
+                    ask("Bash", json!({"command": "git push --force origin main"})),
+                ]);
+            }
+            4 => {
+                self.chat.user("Cria um cor.txt com a minha cor favorita", 0);
+                events.extend([
+                    say("Antes de criar, me conta uma coisa:"),
+                    ask("AskUserQuestion", json!({"questions": [{"question": "Qual cor você prefere?", "header": "Cor", "multiSelect": false, "options": [
+                        {"label": "Azul", "description": "Gravar azul em cor.txt"}, {"label": "Verde", "description": "Gravar verde em cor.txt"}]}]})),
+                ]);
+            }
+            5 => {
+                self.chat.user("Planeja antes: quero um cor.txt verde", 0);
+                self.chat.mode = "plan".into();
+                events.extend([
+                    say("[[orgulhoso]]Fiz o plano. Dá uma olhada:"),
+                    ask("ExitPlanMode", json!({"plan": "# Criar cor.txt\n\nVocê escolheu **verde**.\n\n1. Criar `cor.txt` na pasta do lar.\n2. Gravar `verde`.\n\n## Como conferir\n\nLer o arquivo de volta."})),
+                ]);
+            }
+            _ => {
+                self.chat.user("e aí, passou tudo?", 0);
+                self.chat.allowed(vec!["Bash(cargo clippy:*)".into()]);
+                events.extend([
+                    tool("t5", "Bash", json!({"command": "cargo clippy --workspace"})),
+                    done("t5"),
+                    say("[[cunt]]Passou **TUDO**. Zero aviso, 34 testes verdes. Esse PR tá impecável, diva."),
+                    ev(json!({"type": "result", "subtype": "success", "is_error": false, "session_id": "", "total_cost_usd": 0.31, "result": ""})),
+                ]);
+            }
+        }
+        let t: Vec<Task<Msg>> = events.into_iter().map(|e| self.handle(e)).collect();
+        Task::batch(t)
+    }
+
+    fn menu_items(&self, menu: Menu) -> Vec<frog_devland_win::menu::Item> {
+        use frog_devland_win::menu::Item;
+        let check = |id: u32, label: &str, on: bool| Item::Check { id, label: label.to_string(), checked: on };
+        let act = |id: u32, label: &str| Item::Action { id, label: label.to_string(), enabled: true };
+        match menu {
+            Menu::Mode => {
+                let m = self.chat.mode.as_str();
+                vec![
+                    check(1, "Padrão: pede para editar e rodar", m == "default" || m.is_empty()),
+                    check(2, "Aceitar edições: edita sem perguntar", m == "acceptEdits"),
+                    check(3, "Plano: só planeja, não mexe", m == "plan"),
+                    check(4, "Auto: decide sozinho, com cuidado", m == "auto"),
+                ]
+            }
+            Menu::Model => {
+                if self.models.is_empty() {
+                    return vec![Item::Action { id: 0, label: "Os modelos aparecem depois da 1ª mensagem".into(), enabled: false }];
+                }
+                self.models.iter().enumerate().map(|(i, (v, name))| check(i as u32 + 1, name, self.chat.model.contains(v.as_str()))).collect()
+            }
+            Menu::Mcp => {
+                if self.mcp_servers.is_empty() {
+                    return vec![Item::Action { id: 0, label: "Os servidores aparecem depois da 1ª mensagem".into(), enabled: false }];
+                }
+                self.mcp_servers
+                    .iter()
+                    .map(|(name, st)| {
+                        let st = match st.as_str() {
+                            "connected" => "conectado",
+                            "failed" => "falhou",
+                            "pending" => "conectando",
+                            "needs-auth" => "precisa entrar",
+                            "disabled" => "desligado",
+                            o => o,
+                        };
+                        Item::Action { id: 0, label: format!("{name}: {st}"), enabled: false }
+                    })
+                    .collect()
+            }
+            Menu::More => {
+                let mut v = vec![act(1, "Nova conversa"), act(2, "Guardar no diário agora"), act(3, "Compactar (/compact)"), Item::Separator, act(4, "Abrir a pasta do lar"), act(6, "Abrir as permissões"), act(5, "Mandar dormir")];
+                if let Some(ver) = &self.version {
+                    v.push(Item::Separator);
+                    v.push(Item::Action { id: 0, label: format!("Claude Code {ver}"), enabled: false });
+                }
+                if self.chat.cost_usd > 0.0 {
+                    v.push(Item::Action { id: 0, label: format!("Esta conversa: US$ {:.2}", self.chat.cost_usd).replace('.', ","), enabled: false });
+                }
+                v
+            }
+        }
+    }
+
+    /// Sessão (só pedida), relógio e quadros do "segurar". Nada de I/O aqui: o exe já veio do `configure`.
+    pub fn subscription(&self) -> Subscription<Msg> {
+        let session = match (&self.lar, &self.app, self.want) {
+            (Some(lar), Some(app), true) => match &self.claude {
+                Some(claude) => {
+                    let spec = Spec { claude: claude.clone(), lar: lar.clone(), app: app.clone(), mcp: self.mcp, resume: self.resume.clone(), mode: if matches!(self.chat.mode.as_str(), "acceptEdits" | "plan" | "auto") { self.chat.mode.clone() } else { "default".into() } };
+                    Subscription::run_with(Key { generation: self.generation, spec }, session_stream)
+                }
+                None => Subscription::run(missing_claude),
+            },
+            _ => Subscription::none(),
+        };
+        Subscription::batch([session, Subscription::run(clock_stream), if self.hold.is_some() { iced::window::frames().map(Msg::HoldFrame) } else { Subscription::none() }])
+    }
+
+    /// A ilha (`view.rs`).
+    pub fn view(&self, l: &Look) -> Element<'_, Msg> {
+        view::view(self, l)
+    }
+}
+
+/// Uma sessão: só a geração a identifica (mudar a config no meio não sobe um 2º processo; "Nova
+/// conversa", "Reabrir" e acordar sobem outra geração).
+#[derive(Debug, Clone)]
+struct Key {
+    generation: u64,
+    spec: Spec,
+}
+
+impl std::hash::Hash for Key {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.generation.hash(state);
+    }
+}
+
+/// Eventos que a ilha não usa (não viram mensagem nem refazem as janelas).
+fn useless(e: &Event) -> bool {
+    matches!(e, Event::Other(_) | Event::Denied { .. } | Event::RateLimit { .. })
+}
+
+/// Junta deltas de texto seguidos (mesmo `parent`) e pensamentos repetidos: menos mensagens por segundo.
+fn coalesce(batch: Vec<Out>) -> Vec<Out> {
+    let mut out: Vec<Out> = Vec::with_capacity(batch.len());
+    for o in batch {
+        match (out.last_mut(), o) {
+            (Some(Out::Event(Event::TextDelta { text, parent })), Out::Event(Event::TextDelta { text: more, parent: p2 })) if *parent == p2 => text.push_str(&more),
+            (Some(Out::Event(Event::Thinking)), Out::Event(Event::Thinking)) => {}
+            (_, o) => out.push(o),
+        }
+    }
+    out
+}
+
+fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    use iced::futures::{SinkExt, StreamExt};
+    let spec = k.spec.clone();
+    iced::stream::channel(64, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+        let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
+        // O `.claude` do lar só pode ter permissões (nada de hook ou env plantado): confere antes de subir.
+        if let Err(e) = home::sanitize_lar(&spec.lar) {
+            let _ = out.send(Msg::Blocked(e)).await;
+            return;
+        }
+        match Session::start(&spec, move |o| {
+            if !matches!(&o, Out::Event(e) if useless(e)) {
+                let _ = tx.unbounded_send(o);
+            }
+        }) {
+            Ok((s, in_job)) => {
+                if !in_job {
+                    eprintln!("[frog-devland] swamp: o claude ficou fora de um job (comandos longos podem sobrar)");
+                }
+                let link = Link(Arc::new(Mutex::new(s)));
+                let _ = out.send(Msg::Connected(link.clone())).await;
+                while let Some(first) = rx.next().await {
+                    // O que já chegou vai junto (sem timer): contrapressão natural.
+                    let mut batch = vec![first];
+                    while let Ok(more) = rx.try_recv() {
+                        batch.push(more);
+                    }
+                    for o in coalesce(batch) {
+                        if out.send(Msg::Session(o)).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = out.send(Msg::SpawnFailed(e.to_string())).await;
+            }
+        }
+    })
+}
+
+fn missing_claude() -> impl iced::futures::Stream<Item = Msg> + use<> {
+    iced::futures::stream::once(async { Msg::SpawnFailed("não achei o claude.exe (PATH, %USERPROFILE%\\.local\\bin ou [nilo] claude)".into()) })
+}
+
+/// O relógio do sapo: uma thread que dorme até o próximo prazo (ADR 0004). `None` = parado.
+fn clock_stream() -> impl iced::futures::Stream<Item = Msg> + use<> {
+    use iced::futures::{SinkExt, StreamExt};
+    iced::stream::channel(4, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+        let (tx, rx) = mpsc::channel::<Option<Instant>>();
+        let (ticks, mut ticked) = iced::futures::channel::mpsc::unbounded::<()>();
+        let ok = std::thread::Builder::new().name("devland-swamp-clock".into()).stack_size(64 * 1024).spawn(move || {
+            let mut at: Option<Instant> = None;
+            loop {
+                let got = match at {
+                    Some(t) => rx.recv_timeout(t.saturating_duration_since(Instant::now())),
+                    None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                };
+                match got {
+                    Ok(next) => at = next,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        at = None;
+                        if ticks.unbounded_send(()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        });
+        if ok.is_err() {
+            return;
+        }
+        let _ = out.send(Msg::Clock(tx)).await;
+        while ticked.next().await.is_some() {
+            if out.send(Msg::Tick).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Tira as regras de `permissions.allow` do `.claude\settings.local.json` do lar (o Desfazer do "Sempre
+/// permitir"). Arquivo que falta ou sem as regras: nada a fazer.
+fn remove_rules(lar: &std::path::Path, rules: &[String]) -> Result<(), String> {
+    let path = lar.join(r".claude\settings.local.json");
+    let Ok(src) = std::fs::read_to_string(&path) else { return Ok(()) };
+    // `.claude` desviado por link depois da instalação: não edita fora do lar.
+    let base = std::fs::canonicalize(lar).map_err(|e| format!("{}: {e}", lar.display()))?;
+    home::checked_dir(&lar.join(".claude"), &base)?;
+    let mut v: serde_json::Value = serde_json::from_str(&src).map_err(|e| format!("{}: {e}", path.display()))?;
+    let Some(allow) = v.pointer_mut("/permissions/allow").and_then(serde_json::Value::as_array_mut) else { return Ok(()) };
+    allow.retain(|r| !r.as_str().is_some_and(|s| rules.iter().any(|x| x == s)));
+    nilo::limpeza::write_if_changed(&path, &(serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n"))
+}
+
+/// O plano recolhido: cerca de 6 linhas com texto, cortado no fim de um bloco e nunca terminando num título
+/// solto; "…" quando cortou.
+fn plan_short(p: &str) -> String {
+    let lines: Vec<&str> = p.lines().collect();
+    let mut keep = 0;
+    let mut filled = 0;
+    for (i, l) in lines.iter().enumerate() {
+        if !l.trim().is_empty() {
+            filled += 1;
+        }
+        keep = i + 1;
+        let block_end = lines.get(i + 1).is_none_or(|n| n.trim().is_empty());
+        if (filled >= 6 && block_end) || filled >= 9 {
+            break;
+        }
+    }
+    let mut out: Vec<&str> = lines[..keep].to_vec();
+    while out.last().is_some_and(|l| l.trim().is_empty() || l.trim_start().starts_with('#')) {
+        out.pop();
+    }
+    let mut s = out.join("\n");
+    if keep < lines.len() && lines[keep..].iter().any(|l| !l.trim().is_empty()) {
+        s.push_str("\n\n…");
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plan_short;
+
+    #[test]
+    fn comandos_de_tela_respondem_na_ilha() {
+        use super::{Msg, Swamp};
+        let mut s = Swamp { composer: iced::widget::text_editor::Content::with_text("/status"), ..Swamp::default() };
+        let _ = s.update(Msg::Send);
+        assert!(matches!(s.chat.items.last(), Some(crate::chat::Item::Notice { title, .. }) if title == "Como estou"));
+        s.composer = iced::widget::text_editor::Content::with_text("/agents");
+        let _ = s.update(Msg::Send);
+        assert!(s.pending.is_empty() && !s.want, "nada foi para o Claude");
+        assert!(s.slash_matches().is_empty());
+        s.composer = iced::widget::text_editor::Content::with_text("/m");
+        let names: Vec<&str> = s.slash_matches().iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["/model", "/mcp", "/memory"]);
+    }
+
+    #[test]
+    fn desfazer_tira_so_a_regra_do_arquivo() {
+        let lar = std::env::temp_dir().join(format!("wooglet-undo-{}", std::process::id()));
+        std::fs::create_dir_all(lar.join(".claude")).unwrap();
+        let f = lar.join(r".claude\settings.local.json");
+        std::fs::write(&f, r#"{"permissions":{"allow":["Bash(cargo build:*)","Read"],"deny":[]}}"#).unwrap();
+        super::remove_rules(&lar, &["Bash(cargo build:*)".to_string()]).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(v["permissions"]["allow"], serde_json::json!(["Read"]));
+        assert!(super::remove_rules(&lar.join("nada"), &["x".to_string()]).is_ok(), "sem arquivo: nada a fazer");
+        let _ = std::fs::remove_dir_all(&lar);
+    }
+
+    #[test]
+    fn aprovar_logo_que_o_cartao_aparece_e_ignorado() {
+        use super::{Msg, Swamp};
+        let mut s = Swamp::default();
+        let ask = serde_json::json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "cargo build"}}});
+        let _ = s.update(Msg::Session(crate::session::Out::Event(crate::proto::parse(&ask.to_string()))));
+        let _ = s.update(Msg::Allow { id: "r1".into(), always: false });
+        assert!(s.chat.pending().is_some(), "1 apertado junto com a chegada do cartão não aprova");
+    }
+
+    fn event(s: &mut super::Swamp, v: serde_json::Value) {
+        let _ = s.update(super::Msg::Session(crate::session::Out::Event(crate::proto::parse(&v.to_string()))));
+    }
+
+    #[test]
+    fn avisos_de_problema_saem_quando_resolve() {
+        use super::{BYPASS_PROBLEM, LAR_PROBLEM, Msg, Swamp};
+        let mut s = Swamp::default();
+        event(&mut s, serde_json::json!({"type": "system", "subtype": "status", "permissionMode": "bypassPermissions"}));
+        assert!(matches!(&s.problem, Some((t, _)) if t == BYPASS_PROBLEM));
+        event(&mut s, serde_json::json!({"type": "system", "subtype": "status", "permissionMode": "default"}));
+        assert!(s.problem.is_none(), "trocou o modo: o aviso sai");
+        s.want = true;
+        let _ = s.update(Msg::Blocked("settings.json estranho".into()));
+        assert!(matches!(&s.problem, Some((t, _)) if t == LAR_PROBLEM) && !s.want, "lar recusado: aviso e nada de processo");
+        let _ = s.update(Msg::Retry);
+        assert!(s.problem.is_none(), "Tentar de novo limpa e reinstala");
+    }
+
+    #[test]
+    fn desfazer_so_confirma_o_que_gravou() {
+        use super::{Msg, Swamp};
+        use crate::chat::Item;
+        let mut s = Swamp::default();
+        s.chat.allowed(vec!["Bash(cargo build:*)".into()]);
+        let i = s.chat.items.len() - 1;
+        let generation = s.generation;
+        let _ = s.update(Msg::Undone(i, Ok(())));
+        assert!(matches!(&s.chat.items[i], Item::Notice { title, undo, .. } if title == "Desfeito" && undo.is_empty()));
+        assert_eq!(s.generation, generation + 1, "sem turno: a sessão recarrega já");
+        // Com resposta em andamento: recarrega no fim dela, e o aviso diz isso.
+        s.chat.user("roda", 0);
+        s.chat.allowed(vec!["Read".into()]);
+        let j = s.chat.items.len() - 1;
+        let _ = s.update(Msg::Undone(j, Ok(())));
+        assert!(s.reload_pending);
+        assert!(matches!(&s.chat.items[j], Item::Notice { text, .. } if text.contains("quando esta resposta terminar")));
+        // Falhou ao gravar: a regra continua, e o aviso é de erro.
+        let _ = s.update(Msg::Undone(j, Err("arquivo preso".into())));
+        assert!(matches!(s.chat.items.last(), Some(Item::Notice { title, .. }) if title == "Não deu para desfazer"));
+    }
+
+    #[test]
+    fn plano_recolhido_nao_termina_em_titulo() {
+        let p = "# Criar cor.txt\n\nVocê escolheu **verde**.\n\n1. Criar\n2. Gravar\n3. Ler\n\n## Como conferir\n\nLer o arquivo.\n\n## Riscos\n\nNenhum.";
+        let s = plan_short(p);
+        assert!(!s.trim_end_matches(['…', '\n']).trim_end().ends_with("Como conferir"), "{s}");
+        assert!(s.ends_with('…'));
+        assert_eq!(plan_short("# A\n\nb"), "# A\n\nb");
+    }
+}

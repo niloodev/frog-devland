@@ -1,0 +1,719 @@
+//! A tela da Swamp Land (padrões: `docs/DESIGN.md`, seção Swamp Land; mock: `examples/island.html`).
+
+use crate::chat::{self, Card, Item, Run, Tone, ToolRow};
+use crate::island::{Dot, Menu, Msg, SHOWN, Swamp, sprite};
+use crate::mascot::Tool;
+use crate::scene::{self, Palette, Scene};
+use frog_devland_ui::icons::{self, Icon};
+use frog_devland_ui::{self as ui, Look, kit};
+use iced::widget::text::Wrapping;
+use iced::widget::{Column, Row, Space, button, canvas, container, markdown, scrollable, text, text_editor};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Pixels, keyboard};
+
+/// Uma fala ocupa no máximo esta fração da ilha (DESIGN).
+const BUBBLE_FRAC: f32 = 0.86;
+/// Abaixo desta largura o estado do cabeçalho some (o nome e os controles ficam).
+const NARROW: f32 = 460.0;
+/// O plano aberto rola dentro do cartão acima disto.
+const PLAN_MAX: f32 = 320.0;
+const MONO: iced::Font = iced::Font::with_name("Cascadia Mono");
+
+fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
+    bubble_in(l, w, mine, false, content)
+}
+
+/// `queued`: a fala na fila fica a 60% e com contorno terciário (o iced não faz tracejado).
+fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
+    // A fala do usuário: no escuro um degrau de controle; no claro, a superfície elevada com contorno.
+    let (bg, stroke) = match (mine, l.dark) {
+        (true, true) => (l.control_fill()[1], l.card_stroke()),
+        (true, false) => (l.raised(), l.card_stroke_hover()),
+        _ => (l.card(), l.card_stroke()),
+    };
+    let (bg, stroke) = if queued { (Color { a: bg.a * 0.6, ..bg }, l.text_tertiary()) } else { (bg, stroke) };
+    let b = container(content).padding([8, 12]).max_width(w * BUBBLE_FRAC).style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke },
+        ..Default::default()
+    });
+    let row = if mine { Row::new().push(Space::new().width(Length::Fill)).push(b) } else { Row::new().push(b).push(Space::new().width(Length::Fill)) };
+    row.into()
+}
+
+/// Markdown com títulos em semibold (o padrão do iced deixa o título no peso do corpo).
+struct Viewer;
+
+impl<'a> markdown::Viewer<'a, Msg> for Viewer {
+    fn on_link_click(url: markdown::Uri) -> Msg {
+        Msg::Url(url)
+    }
+
+    fn heading(&self, settings: markdown::Settings, level: &'a markdown::HeadingLevel, text: &'a markdown::Text, index: usize) -> Element<'a, Msg> {
+        let mut s = settings;
+        s.style.font = iced::Font { weight: iced::font::Weight::Semibold, ..s.style.font };
+        markdown::heading(s, level, text, index, Msg::Url)
+    }
+}
+
+fn md<'a>(content: &'a markdown::Content, settings: markdown::Settings) -> Element<'a, Msg> {
+    markdown::view_with(content.items(), settings, &Viewer)
+}
+
+/// No plano, todos os títulos no tamanho do corpo (o título do cartão manda).
+fn plan_settings(l: &Look) -> markdown::Settings {
+    let mut s = md_settings(l);
+    s.h1_size = Pixels(ui::BODY.0);
+    s
+}
+
+fn md_settings(l: &Look) -> markdown::Settings {
+    let mut s = markdown::Settings::with_text_size(Pixels(ui::BODY.0), markdown::Style {
+        font: ui::FONT,
+        inline_code_padding: Padding { top: 0.0, right: 4.0, bottom: 0.0, left: 4.0 },
+        inline_code_highlight: markdown::Highlight { background: Background::Color(l.track()), border: Border { radius: 4.0.into(), ..Border::default() } },
+        inline_code_color: l.text(),
+        inline_code_font: MONO,
+        code_block_font: MONO,
+        link_color: l.accent,
+    });
+    // Só degraus da rampa (DESIGN): título de seção = Subtitle; o resto no tamanho do corpo.
+    s.h1_size = Pixels(ui::SUBTITLE.0);
+    for h in [&mut s.h2_size, &mut s.h3_size, &mut s.h4_size, &mut s.h5_size, &mut s.h6_size] {
+        *h = Pixels(ui::BODY.0);
+    }
+    s.code_size = Pixels(ui::CAPTION.0);
+    s.spacing = Pixels(ui::GAP);
+    s
+}
+
+fn tool_icon(t: Tool) -> Icon {
+    match t {
+        Tool::Read => icons::SEARCH,
+        Tool::Edit => icons::EDIT,
+        Tool::Command => icons::TERMINAL,
+        Tool::Web => icons::GLOBE,
+    }
+}
+
+fn tool_rows<'a>(s: &'a Swamp, l: &Look, rows: &'a [ToolRow]) -> Element<'a, Msg> {
+    let mut col = Column::new().spacing(ui::SPACE_XS);
+    // A barra só na última linha rodando (várias barras em paralelo não dizem nada a mais).
+    let last_running = rows.iter().rposition(|r| r.run == Run::Running);
+    for (i, r) in rows.iter().enumerate() {
+        let (fg, ic) = match &r.run {
+            Run::Running => (l.text(), l.accent),
+            Run::Waiting => (l.text(), l.caution()),
+            Run::Done => (l.text_secondary(), l.text_tertiary()),
+            Run::Failed(_) => (l.critical(), l.critical()),
+        };
+        let label: Element<'a, Msg> = match r.run {
+            // Em andamento no gerúndio; o passado só quando acabou.
+            Run::Running | Run::Waiting => ui::caption(l, chat::doing(&r.label)).color(fg).wrapping(Wrapping::WordOrGlyph).into(),
+            _ => ui::caption(l, r.label.as_str()).color(fg).wrapping(Wrapping::WordOrGlyph).into(),
+        };
+        let mut line = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
+        if r.sub {
+            line = line.push(Space::new().width(ui::LIST_LEAD));
+        }
+        line = line.push(icons::icon(if r.sub { icons::ROBOT } else { tool_icon(r.tool) }, ui::ICON, ic)).push(label);
+        if let Some((add, del)) = r.diff {
+            line = line.push(ui::caption(l, format!("+{add}")).color(l.tone(4)));
+            if del > 0 {
+                line = line.push(ui::caption(l, format!("−{del}")).color(l.tone(8)));
+            }
+        }
+        if r.run == Run::Waiting {
+            line = line.push(ui::caption(l, "esperando você").color(l.text_tertiary()));
+        }
+        if let Run::Failed(why) = &r.run {
+            line = line.push(ui::caption(l, why.as_str()).color(l.critical()));
+        }
+        col = col.push(line);
+        if Some(i) == last_running {
+            col = col.push(container(ui::indeterminate(l, s.bar)).height(2).padding(Padding { left: ui::LIST_LEAD + ui::GAP, ..Padding::ZERO }));
+        }
+    }
+    col.into()
+}
+
+fn card_box<'a>(l: &Look, danger: bool, content: Column<'a, Msg>) -> Element<'a, Msg> {
+    let edge = if danger { l.critical() } else { l.accent };
+    let bg = l.card();
+    container(content.spacing(ui::GAP)).padding(ui::PAD).width(Length::Fill).style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: edge },
+        ..Default::default()
+    })
+    .into()
+}
+
+/// Botão do Fluent na altura de controle (28). `None` = desabilitado.
+fn btn<'a>(l: &Look, label: &'a str, primary: bool, m: Option<Msg>) -> Element<'a, Msg> {
+    let enabled = m.is_some();
+    let fg = match (primary, enabled) {
+        (_, false) => l.text_tertiary(),
+        (true, true) => l.on_accent,
+        (false, true) => l.text(),
+    };
+    let face = container(ui::body(l, label).color(fg).wrapping(Wrapping::None)).center_y(ui::CONTROL_H).padding([0.0, ui::PAD]);
+    let b = button(face).padding(0).on_press_maybe(m);
+    // O primário desabilitado mantém a forma de primário (a hierarquia não pula para o vizinho).
+    if primary {
+        return b.style(ui::button_accent(l)).into();
+    }
+    // Botão padrão do Fluent: fundo de controle e moldura (o sutil, sem moldura, lia como texto).
+    let (fills, stroke, hover_stroke, fg) = (l.control_fill(), l.card_stroke(), l.card_stroke_hover(), fg);
+    b.style(move |_, st| {
+        let (bg, edge) = match st {
+            button::Status::Hovered => (fills[1], hover_stroke),
+            button::Status::Pressed => (fills[2], stroke),
+            button::Status::Disabled => (fills[0], stroke),
+            _ => (fills[0], hover_stroke),
+        };
+        button::Style { background: Some(Background::Color(bg)), text_color: fg, border: Border { radius: ui::RADIUS_CONTROL.into(), width: 1.0, color: edge }, ..Default::default() }
+    })
+    .into()
+}
+
+/// Os botões de um cartão de ferramenta pela ação ("Rodar" / "Não rodar").
+fn verbs(title: &str) -> (&'static str, &'static str) {
+    match title.split_whitespace().next().unwrap_or_default() {
+        "Rodar" => ("Rodar", "Não rodar"),
+        "Editar" => ("Editar", "Não editar"),
+        "Criar" => ("Gravar", "Não gravar"),
+        "Abrir" => ("Abrir", "Não abrir"),
+        _ => ("Permitir", "Não permitir"),
+    }
+}
+
+/// Botão com a tecla à direita do rótulo (1, Esc), mais apagada.
+fn keyed<'a>(l: &Look, label: &'a str, key: &'a str, primary: bool, m: Msg) -> Element<'a, Msg> {
+    let (fg, kc) = if primary { (l.on_accent, Color { a: 0.7, ..l.on_accent }) } else { (l.text(), l.text_tertiary()) };
+    let face = container(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::body(l, label).color(fg).wrapping(Wrapping::None)).push(ui::caption(l, key).color(kc).wrapping(Wrapping::None))).center_y(ui::CONTROL_H).padding([0.0, ui::PAD]);
+    let b = button(face).padding(0).on_press(m);
+    if primary {
+        return b.style(ui::button_accent(l)).into();
+    }
+    let (fills, stroke, hover_stroke) = (l.control_fill(), l.card_stroke(), l.card_stroke_hover());
+    b.style(move |_, st| {
+        let (bg, edge) = match st {
+            button::Status::Hovered => (fills[1], hover_stroke),
+            button::Status::Pressed => (fills[2], stroke),
+            _ => (fills[0], hover_stroke),
+        };
+        button::Style { background: Some(Background::Color(bg)), text_color: fg, border: Border { radius: ui::RADIUS_CONTROL.into(), width: 1.0, color: edge }, ..Default::default() }
+    })
+    .into()
+}
+
+/// Linha de botões que quebra quando a ilha estreita.
+fn buttons<'a>(items: impl IntoIterator<Item = Element<'a, Msg>>) -> Element<'a, Msg> {
+    Row::with_children(items).spacing(ui::GAP).align_y(Alignment::Center).wrap().vertical_spacing(ui::GAP).into()
+}
+
+fn mono_box<'a>(l: &Look, t: &'a str, fg: Color) -> Element<'a, Msg> {
+    let bg = l.track();
+    container(text(t).font(MONO).size(ui::CAPTION.0).color(fg).wrapping(Wrapping::WordOrGlyph)).padding([4, 8]).width(Length::Fill).style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() },
+        ..Default::default()
+    })
+    .into()
+}
+
+/// Radio do Fluent: anel; marcado, cheio de destaque com o miolo claro.
+fn radio<'a>(l: &Look, on: bool) -> Element<'a, Msg> {
+    let (fill, ring, dot) = if on { (l.accent, l.accent, l.on_accent) } else { (Color::TRANSPARENT, l.text_secondary(), Color::TRANSPARENT) };
+    let inner = container(Space::new().width(6).height(6)).style(move |_| container::Style { background: Some(Background::Color(dot)), border: Border { radius: 3.0.into(), ..Border::default() }, ..Default::default() });
+    container(inner)
+        .center(ui::ICON)
+        .style(move |_| container::Style { background: Some(Background::Color(fill)), border: Border { radius: (ui::ICON / 2.0).into(), width: 1.0, color: ring }, ..Default::default() })
+        .into()
+}
+
+fn card<'a>(s: &'a Swamp, l: &Look, c: &'a Card, has_text: bool) -> Element<'a, Msg> {
+    match c {
+        Card::Tool { ask, title, target, detail, danger, rules } => {
+            let id = ask.request_id.clone();
+            let mut col = Column::new().push(ui::strong(l, title.as_str())).push(mono_box(l, target, l.text()));
+            if !detail.is_empty() {
+                col = col.push(mono_box(l, detail, l.text_secondary()));
+            }
+            if *danger {
+                col = col.push(ui::caption(l, chat::danger_reason(target)).color(l.critical()).wrapping(Wrapping::WordOrGlyph));
+                let p = frog_devland_ui::hold::progress(s.hold.as_ref(), &id);
+                let hold: Element<'a, Msg> = container(frog_devland_ui::hold::wide(l, icons::WARNING, "Segure para rodar", p, Msg::HoldPress(id.clone()), Msg::HoldEnd)).width(176).into();
+                col = col.push(buttons([keyed(l, "Não rodar", "Esc", true, Msg::Deny(id)), hold]));
+            } else {
+                let (yes, no) = verbs(title);
+                col = col.push(buttons([keyed(l, yes, "1", true, Msg::Allow { id: id.clone(), always: false }), keyed(l, no, "Esc", false, Msg::Deny(id.clone()))]));
+                if !rules.is_empty() {
+                    // A regra exata, antes de gravar (DESIGN: o "sempre" diz o que libera).
+                    let link = button(Row::new().spacing(ui::GAP).push(ui::caption(l, "Sempre permitir neste projeto").color(l.accent)).push(ui::caption(l, "2").color(l.text_tertiary()))).padding([2, 4]).on_press(Msg::Allow { id, always: true }).style(kit::row_style(l));
+                    col = col.push(Column::new().spacing(2).push(kit::tip(l, link, "Grava em .claude\\settings.local.json do lar (⋯ › Abrir as permissões)")).push(ui::caption(l, format!("Libera sem perguntar: {}", chat::rules_text(rules))).color(l.text_tertiary()).wrapping(Wrapping::WordOrGlyph)));
+                }
+            }
+            card_box(l, *danger, col)
+        }
+        Card::Question { ask } => {
+            let id = ask.request_id.clone();
+            let qs = ask.input["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let mut col = Column::new();
+            let mut answered = true;
+            for (qi, q) in qs.iter().enumerate() {
+                let multi = q["multiSelect"].as_bool().unwrap_or(false);
+                let head = Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::strong(l, q["question"].as_str().unwrap_or_default()).wrapping(Wrapping::WordOrGlyph));
+                let head = if qs.len() > 1 { head.push(ui::caption(l, format!("{} de {}", qi + 1, qs.len())).color(l.text_tertiary())) } else { head };
+                col = col.push(head);
+                let chosen = s.picks.get(&(id.clone(), qi));
+                answered &= chosen.is_some_and(|c| !c.is_empty());
+                for (oi, opt) in q["options"].as_array().map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
+                    let label = opt["label"].as_str().unwrap_or_default().to_string();
+                    let on = chosen.is_some_and(|c| c.contains(&label));
+                    // Uma escolha = radio; várias = caixa de seleção. Centrados na 1ª linha (o rótulo).
+                    let mark: Element<'a, Msg> = if multi { icons::icon(if on { icons::CHECKBOX_ON } else { icons::CHECKBOX }, ui::ICON, if on { l.accent } else { l.text_secondary() }).into() } else { radio(l, on) };
+                    let mark = container(mark).center_y(ui::BODY.1).center_x(ui::ICON);
+                    let key = if qs.len() == 1 && oi < 9 { format!("{}", oi + 1) } else { String::new() };
+                    let title = Row::new().spacing(ui::GAP).push(ui::body(l, label.clone()).wrapping(Wrapping::WordOrGlyph)).push(Space::new().width(Length::Fill)).push(ui::caption(l, key).color(l.text_tertiary()));
+                    let body = Column::new().push(title).push(ui::caption(l, opt["description"].as_str().unwrap_or_default()).color(l.text_secondary()).wrapping(Wrapping::WordOrGlyph));
+                    let face = Row::new().spacing(ui::PAD).align_y(Alignment::Start).push(mark).push(body);
+                    col = col.push(button(container(face).padding([6, 8]).width(Length::Fill)).padding(0).width(Length::Fill).on_press(Msg::Pick { id: id.clone(), q: qi, label, multi }).style(kit::row_style(l)));
+                }
+            }
+            let ready = answered || has_text;
+            col = col.push(buttons([btn(l, "Responder", true, ready.then(|| Msg::Answer(id.clone()))), btn(l, "Pular", false, Some(Msg::Deny(id)))]));
+            card_box(l, false, col)
+        }
+        Card::Plan { ask, plan } => {
+            let id = ask.request_id.clone();
+            let body: Element<'a, Msg> = match s.plan_md(&id) {
+                Some(m) => md(m, plan_settings(l)),
+                None => ui::body(l, plan.as_str()).into(),
+            };
+            let more = s.plan_more(&id);
+            let bg = l.control_fill()[0];
+            let shelf = move |_: &iced::Theme| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() }, ..Default::default() };
+            let body: Element<'a, Msg> = if s.plan_open { scrollable(container(body).padding([8, 12]).width(Length::Fill)).height(Length::Shrink).style(kit::scroll_style(l)).into() } else { container(body).padding([8, 12]).width(Length::Fill).into() };
+            let mut col = Column::new().push(ui::strong(l, "Seguir com este plano?")).push(container(body).max_height(PLAN_MAX).width(Length::Fill).clip(true).style(shelf));
+            if more {
+                col = col.push(kit::link(l, if s.plan_open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, if s.plan_open { "Recolher o plano" } else { "Ver o plano inteiro" }, ui::CONTROL_H, Msg::PlanToggle));
+            }
+            col = col.push(buttons([
+                btn(l, "Aprovar e seguir", true, Some(Msg::Plan { id: id.clone(), mode: None, approve: true })),
+                btn(l, "Aprovar com edições automáticas", false, Some(Msg::Plan { id: id.clone(), mode: Some("acceptEdits"), approve: true })),
+                btn(l, "Pedir ajuste", false, Some(Msg::Plan { id, mode: None, approve: false })),
+            ]));
+            col = col.push(ui::caption(l, "Com edições automáticas, ele edita arquivos sem perguntar até terminar o plano. Comandos continuam pedindo.").color(l.text_tertiary()).wrapping(Wrapping::WordOrGlyph));
+            card_box(l, false, col)
+        }
+    }
+}
+
+fn notice_icon(t: Tone) -> Icon {
+    match t {
+        Tone::Info => icons::INFO,
+        Tone::Caution => icons::WARNING,
+        Tone::Critical => icons::WARNING,
+    }
+}
+
+/// Aviso no meio da conversa: ícone na cor do tom sobre uma superfície sutil (não parece texto solto).
+fn notice<'a>(l: &Look, tone: Tone, icon: Icon, title: &'a str, desc: Element<'a, Msg>, action: Option<Element<'a, Msg>>) -> Element<'a, Msg> {
+    let tint = match tone {
+        Tone::Info => l.accent,
+        Tone::Caution => l.caution(),
+        Tone::Critical => l.critical(),
+    };
+    let bg = l.subtle_fill()[0];
+    container(kit::notice_tinted(l, icon, tint, title, desc, action))
+        .width(Length::Fill)
+        .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() }, ..Default::default() })
+        .into()
+}
+
+/// Sugestões do 1º uso: vão para a caixa (o usuário ainda revisa antes de mandar).
+const SUGGESTIONS: [&str; 3] = ["O que tenho pra fazer hoje na Task Land?", "Como está o PC agora?", "Me ajuda a liberar espaço no disco"];
+
+fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> {
+    let mut col = Column::new().spacing(ui::GAP).padding(Padding { top: 4.0, right: ui::LIST_INSET, bottom: 8.0, left: ui::LIST_INSET });
+    if s.chat.items.is_empty() && !s.sleeping {
+        col = col.push(bubble(l, w, false, ui::body(l, "Oi! Eu sou o Wooglet.\nMoro aqui no pântano e sou um Claude Code de uso diário: mexo em arquivos, rodo comandos e lembro do que a gente fez. O que vamos fazer hoje?").into()));
+        let chips = SUGGESTIONS.iter().map(|t| btn(l, t, false, Some(Msg::Fill((*t).to_string()))));
+        col = col.push(buttons(chips));
+    }
+    // Só o fim do dia na tela (o resto está no diário): medir o histórico inteiro a cada delta custa.
+    let skip = s.chat.items.len().saturating_sub(SHOWN);
+    for (i, item) in s.chat.items.iter().enumerate().skip(skip) {
+        let e: Element<'a, Msg> = match item {
+            Item::User { text, queued, .. } => {
+                let mut c = Column::new().push(ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph));
+                if *queued {
+                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, "Na fila: vai depois desta resposta").color(l.text_tertiary())).push(button(ui::caption(l, "Tirar").color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i)).style(kit::row_style(l))));
+                }
+                bubble_in(l, w, true, *queued, c.into())
+            }
+            Item::Woo { id, text } => match s.md_of(*id) {
+                Some(m) => bubble(l, w, false, md(m, md_settings(l))),
+                None => bubble(l, w, false, ui::body(l, text.as_str()).into()),
+            },
+            Item::Tools(rows) => tool_rows(s, l, rows),
+            Item::Card(c) => card(s, l, c, has_text),
+            Item::Notice { tone, title, text, undo } => {
+                let fg = if *tone == Tone::Critical { l.critical() } else { l.text_secondary() };
+                // O "Sempre permitir" tem volta: Desfazer tira a regra.
+                let action = (!undo.is_empty()).then(|| btn(l, "Desfazer", false, Some(Msg::UndoRules(i))));
+                notice(l, *tone, notice_icon(*tone), title.as_str(), ui::caption(l, text.as_str()).color(fg).wrapping(Wrapping::WordOrGlyph).into(), action)
+            }
+        };
+        col = col.push(e);
+    }
+    // O estado (problema, versão, dormindo) fica no fim: o chat é ancorado embaixo, e lá em cima ninguém veria.
+    if let Some((title, detail)) = &s.problem {
+        // Erro com a saída: tentar de novo, ou mudar o modo.
+        let action = match title.as_str() {
+            crate::island::BYPASS_PROBLEM => Some(btn(l, "Mudar o modo", false, Some(Msg::Open(Menu::Mode)))),
+            _ => Some(btn(l, "Tentar de novo", false, Some(Msg::Retry))),
+        };
+        col = col.push(notice(l, Tone::Critical, icons::WARNING, title.as_str(), ui::caption(l, detail.as_str()).color(l.critical()).wrapping(Wrapping::WordOrGlyph).into(), action));
+    }
+    if s.outdated {
+        let v = s.version.clone().unwrap_or_default();
+        col = col.push(notice(l, Tone::Caution, icons::WARNING, "Atualize o Claude Code", ui::caption(l, format!("Esta versão ({v}) é mais antiga que a testada. Rode claude update num terminal.")).color(l.text_secondary()).into(), None));
+    }
+    if s.sleeping {
+        let why = if s.turns >= 3 { "Ficou 20 min sem conversa e guardou o dia no diário. Escreva qualquer coisa para acordar ele." } else { "Ficou um tempo sem conversa e foi descansar. Escreva qualquer coisa para acordar ele." };
+        col = col.push(notice(l, Tone::Info, icons::MOON, "O Wooglet foi dormir", ui::caption(l, why).color(l.text_secondary()).into(), Some(btn(l, "Acordar", false, Some(Msg::Wake)))));
+    }
+    if s.exited {
+        col = col.push(notice(l, Tone::Critical, icons::WARNING, "O Wooglet parou de responder", ui::caption(l, "O processo do Claude Code fechou sozinho. Reabrir continua esta conversa de onde parou.").color(l.critical()).into(), Some(btn(l, "Reabrir", false, Some(Msg::Reopen)))));
+    }
+    col.into()
+}
+
+/// O chat colado no sapo: um vão que cresce em cima e a rolagem (do tamanho do conteúdo, até o espaço
+/// todo) ancorada embaixo. Pouca conversa fica logo acima do sapo; muita rola como sempre.
+/// Altura do esmaecido nas bordas do chat.
+const FADE_H: f32 = 20.0;
+
+/// Faixa que esmaece da cor da ilha para transparente: `toward_top` = a cor fica em cima.
+fn fade<'a>(l: &Look, toward_top: bool) -> Element<'a, Msg> {
+    use iced::gradient::Linear;
+    let (bg, clear) = (l.window_bg(), Color { a: 0.0, ..l.window_bg() });
+    // Ângulo 0: o gradiente vai de baixo (parada 0) para cima (parada 1).
+    let g = if toward_top { Linear::new(iced::Radians(0.0)).add_stop(0.0, clear).add_stop(1.0, bg) } else { Linear::new(iced::Radians(0.0)).add_stop(0.0, bg).add_stop(1.0, clear) };
+    container(Space::new().width(Length::Fill).height(FADE_H)).style(move |_| container::Style { background: Some(Background::Gradient(g.into())), ..Default::default() }).into()
+}
+
+/// O chat colado no sapo: um vão que cresce em cima e a rolagem (do tamanho do conteúdo, até o espaço
+/// todo) ancorada embaixo. Com conversa escondida, a borda esmaece em vez de cortar seco (em cima, sob o
+/// cabeçalho; embaixo, onde o chat encontra o sapo).
+fn chat_area<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> {
+    let scroll = scrollable(chat(s, l, w, has_text))
+        .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(ui::SPACE_XS).scroller_width(ui::SPACE_XS).margin(ui::SPACE_XXS)))
+        .anchor_bottom()
+        .on_scroll(|v| {
+            // Ancorado embaixo: o deslocamento conta a partir de baixo; o invertido, a partir de cima.
+            Msg::ChatScrolled(v.absolute_offset_reversed().y > 1.0, v.absolute_offset().y > 1.0)
+        })
+        .height(Length::Shrink)
+        .width(Length::Fill)
+        .style(kit::scroll_style(l));
+    let (top, bottom) = s.chat_fade;
+    // A camada de cima existe sempre (só o conteúdo muda), e não pega clique (só espaço e faixas).
+    let mut edges = Column::new().height(Length::Fill).width(Length::Fill);
+    edges = if top { edges.push(fade(l, true)) } else { edges.push(Space::new().height(FADE_H)) };
+    edges = edges.push(Space::new().height(Length::Fill));
+    edges = if bottom { edges.push(fade(l, false)) } else { edges.push(Space::new().height(FADE_H)) };
+    Column::new().push(Space::new().height(Length::Fill)).push(iced::widget::stack![scroll, edges]).height(Length::Fill).into()
+}
+
+fn todos<'a>(s: &'a Swamp, l: &Look) -> Option<Element<'a, Msg>> {
+    if s.chat.todos.is_empty() || s.chat.todos.iter().all(|t| t.status == "completed") {
+        return None;
+    }
+    let done = s.chat.todos.iter().filter(|t| t.status == "completed").count();
+    let now = s.chat.todos.iter().find(|t| t.status == "in_progress").map(|t| t.text.as_str()).unwrap_or_default();
+    let head = Row::new()
+        .spacing(ui::GAP)
+        .align_y(Alignment::Center)
+        .push(icons::icon(icons::LIST, ui::ICON, l.text_secondary()))
+        .push(ui::caption(l, format!("Tarefas {done} de {}", s.chat.todos.len())).color(l.text()).wrapping(Wrapping::None))
+        .push(container(ui::caption(l, now).color(l.text_secondary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true))
+        .push(icons::icon(if s.todos_open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, ui::ICON_SM, l.text_secondary()));
+    let mut col = Column::new().push(button(container(head).padding([4, 8]).width(Length::Fill)).padding(0).width(Length::Fill).on_press(Msg::TodosToggle).style(kit::row_style(l)));
+    if s.todos_open {
+        for t in &s.chat.todos {
+            let (ic, fg) = match t.status.as_str() {
+                "completed" => (icons::CHECKBOX_ON, l.text_tertiary()),
+                "in_progress" => (icons::CHECKBOX, l.accent),
+                _ => (icons::CHECKBOX, l.text_secondary()),
+            };
+            col = col.push(Row::new().spacing(ui::GAP).padding([2, 8]).align_y(Alignment::Center).push(icons::icon(ic, ui::ICON_SM, fg)).push(ui::caption(l, t.text.as_str()).color(if t.status == "completed" { l.text_tertiary() } else { l.text() }).wrapping(Wrapping::WordOrGlyph)));
+        }
+    }
+    let (bg, stroke) = (l.subtle_fill()[0], l.card_stroke());
+    let bar = container(col).width(Length::Fill).clip(true).style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CONTROL.into(), width: 1.0, color: stroke }, ..Default::default() });
+    Some(container(bar).padding(Padding { top: 0.0, right: ui::LIST_INSET, bottom: 4.0, left: ui::LIST_INSET }).into())
+}
+
+/// Atalhos da caixa conforme o que está pendente (o rodapé diz o mesmo).
+#[derive(Clone)]
+struct Keys {
+    /// Pergunta única pendente com a caixa vazia: 1–9 escolhem (id, rótulos, multisseleção).
+    pick: Option<(String, Vec<String>, bool)>,
+    /// Shift+Tab: o próximo modo (índice do menu de modos).
+    next_mode: u32,
+    /// Cartão de ferramenta sem perigo, caixa vazia: 1 aprova, 2 "sempre" (id, há regra).
+    approve: Option<(String, bool)>,
+    /// Lista do `/` aberta: os comandos e a linha marcada (setas, Tab, Enter).
+    slash: Option<(Vec<String>, usize)>,
+}
+
+fn keys(s: &Swamp, empty: bool) -> Keys {
+    let pick = match s.chat.pending() {
+        Some(Card::Question { ask }) if empty => {
+            let qs = ask.input["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
+            match qs {
+                [q] => Some((ask.request_id.clone(), q["options"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(|o| o["label"].as_str().unwrap_or_default().to_string()).collect(), q["multiSelect"].as_bool().unwrap_or(false))),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let next_mode = match s.chat.mode.as_str() {
+        "acceptEdits" => 3,
+        "plan" => 4,
+        "auto" => 1,
+        _ => 2,
+    };
+    let approve = match s.chat.pending() {
+        Some(Card::Tool { ask, danger: false, rules, .. }) if empty => Some((ask.request_id.clone(), !rules.is_empty())),
+        _ => None,
+    };
+    let m = s.slash_matches();
+    let slash = (!m.is_empty()).then(|| (m.iter().map(|(n, _)| n.clone()).collect(), s.slash_sel.min(m.len() - 1)));
+    Keys { pick, next_mode, approve, slash }
+}
+
+fn hint(s: &Swamp, k: &Keys, narrow: bool) -> String {
+    let text = match s.chat.pending() {
+        _ if k.slash.is_some() => return (if narrow { "↑↓ · Tab · Enter" } else { "↑↓ escolhe · Tab completa · Enter usa · Esc apaga" }).to_string(),
+        Some(Card::Question { .. }) => match &k.pick {
+            Some((_, labels, _)) if labels.len() > 1 => return format!("1–{} escolhe · Enter responde · Esc pula", labels.len().min(9)),
+            _ => "Enter responde · Esc pula",
+        },
+        Some(Card::Plan { .. }) => "Enter pede ajuste com o seu texto · Esc recusa",
+        Some(Card::Tool { danger: true, .. }) => "Segure o botão para rodar · Esc recusa",
+        Some(Card::Tool { title, rules, .. }) if k.approve.is_some() => {
+            let (yes, no) = verbs(title);
+            return if rules.is_empty() { format!("1 {} · Esc {}", yes.to_lowercase(), no.to_lowercase()) } else { format!("1 {} · 2 sempre · Esc {}", yes.to_lowercase(), no.to_lowercase()) };
+        }
+        Some(Card::Tool { .. }) => "Enter recusa e manda o seu texto · Esc recusa",
+        None if s.chat.busy => "Esc interrompe · Enter põe na fila",
+        None if narrow => "/ comandos · Shift+Tab muda o modo",
+        None => "/ comandos · Shift+Tab muda o modo · Shift+Enter quebra linha",
+    };
+    text.to_string()
+}
+
+fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32) -> Element<'a, Msg> {
+    let busy = s.chat.busy;
+    let has = !typed.trim().is_empty();
+    let (txt, ph, accent) = (l.text(), l.text_tertiary(), l.accent);
+    let placeholder = if s.sleeping {
+        "Escreva para acordar o Wooglet…"
+    } else if s.exited {
+        "Escreva para reabrir e continuar…"
+    } else {
+        match s.chat.pending() {
+            Some(Card::Tool { .. }) => "Ou diga o que fazer em vez disso…",
+            Some(Card::Question { .. }) => "Ou responda com as suas palavras…",
+            Some(Card::Plan { .. }) => "O que mudar no plano?",
+            None => "Fala com o Wooglet…",
+        }
+    };
+    let k = keys(s, !has);
+    let kb = k.clone();
+    let editor = text_editor(&s.composer)
+        .placeholder(placeholder)
+        .on_action(Msg::Edit)
+        .font(ui::FONT)
+        .size(ui::BODY.0)
+        .line_height(text::LineHeight::Absolute(ui::BODY.1.into()))
+        .padding([6, 4])
+        .height(Length::Shrink)
+        .max_height(4.0 * ui::BODY.1 + 12.0)
+        .key_binding(move |kp| {
+            if !matches!(kp.status, text_editor::Status::Focused { .. }) {
+                return None;
+            }
+            match &kp.key {
+                keyboard::Key::Named(keyboard::key::Named::Enter) if !kp.modifiers.shift() => Some(text_editor::Binding::Custom(match &kb.slash {
+                    Some((names, sel)) => Msg::SlashGo(names[*sel].clone()),
+                    None => Msg::Send,
+                })),
+                keyboard::Key::Named(keyboard::key::Named::ArrowUp) if kb.slash.is_some() => Some(text_editor::Binding::Custom(Msg::SlashMove(-1))),
+                keyboard::Key::Named(keyboard::key::Named::ArrowDown) if kb.slash.is_some() => Some(text_editor::Binding::Custom(Msg::SlashMove(1))),
+                keyboard::Key::Named(keyboard::key::Named::Tab) if !kp.modifiers.shift() && kb.slash.is_some() => kb.slash.as_ref().map(|(names, sel)| text_editor::Binding::Custom(Msg::Slash(names[*sel].clone()))),
+                keyboard::Key::Named(keyboard::key::Named::Escape) => Some(text_editor::Binding::Custom(Msg::Escape)),
+                keyboard::Key::Named(keyboard::key::Named::Tab) if kp.modifiers.shift() => Some(text_editor::Binding::Custom(Msg::Picked(Menu::Mode, Some(kb.next_mode)))),
+                keyboard::Key::Character(c) if kp.modifiers.is_empty() => {
+                    let digit = c.parse::<usize>().ok().filter(|d| (1..=9).contains(d));
+                    match (&kb.pick, &kb.approve, digit) {
+                        (Some((id, labels, multi)), _, Some(d)) if d <= labels.len() => Some(text_editor::Binding::Custom(Msg::Pick { id: id.clone(), q: 0, label: labels[d - 1].clone(), multi: *multi })),
+                        (_, Some((id, _)), Some(1)) => Some(text_editor::Binding::Custom(Msg::Allow { id: id.clone(), always: false })),
+                        (_, Some((id, true)), Some(2)) => Some(text_editor::Binding::Custom(Msg::Allow { id: id.clone(), always: true })),
+                        _ => text_editor::Binding::from_key_press(kp),
+                    }
+                }
+                _ => text_editor::Binding::from_key_press(kp),
+            }
+        })
+        .style(move |_, _| text_editor::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), placeholder: ph, value: txt, selection: Color { a: 0.35, ..accent } });
+    // Com um cartão esperando, o texto vai no lugar dele (Enter): o botão é "mandar", não "parar".
+    let send: Element<'a, Msg> = if busy && s.chat.pending().is_none() {
+        // Parar = quadrado cheio (o glifo do Windows é vazado e parece caixa de seleção; DESIGN).
+        let fg = l.text();
+        let square = container(Space::new().width(10).height(10)).style(move |_| container::Style { background: Some(Background::Color(fg)), border: Border { radius: 2.0.into(), ..Border::default() }, ..Default::default() });
+        kit::tip(l, button(container(square).center(ui::CONTROL_H)).padding(0).on_press(Msg::Stop).style(kit::row_style(l)), "Interromper (Esc)")
+    } else {
+        let tip = if s.chat.pending().is_some() { "Mandar no lugar (Enter)" } else { "Enviar (Enter)" };
+        kit::tip(l, kit::icon_button(l, icons::SEND, if has { l.accent } else { l.text_tertiary() }, has.then_some(Msg::Send)), tip)
+    };
+    let line = Row::new().spacing(ui::SPACE_XS).align_y(Alignment::End).push(container(editor).width(Length::Fill)).push(send).padding(Padding { top: 0.0, right: 4.0, bottom: 0.0, left: 8.0 });
+    // Caixa de texto do Fluent: contorno sutil e a linha de baixo (1 px; 2 px de destaque com foco).
+    let (bg, stroke) = (l.control_fill()[0], l.card_stroke_hover());
+    let (bar_h, bar_c) = if s.focused { (2.0, l.accent) } else { (1.0, l.text_tertiary()) };
+    let bar = container(Space::new().height(bar_h)).width(Length::Fill).style(move |_| container::Style { background: Some(Background::Color(bar_c)), ..Default::default() });
+    let field = container(Column::new().push(line).push(Space::new().height(2.0 - bar_h)).push(bar)).width(Length::Fill).clip(true).style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border { radius: ui::RADIUS_CONTROL.into(), width: 1.0, color: stroke },
+        ..Default::default()
+    });
+    let cost = if s.chat.cost_usd > 0.0 { format!("US$ {:.2}", s.chat.cost_usd).replace('.', ",") } else { String::new() };
+    let foot = Row::new().spacing(ui::GAP).push(container(ui::caption(l, hint(s, &k, w < NARROW)).color(l.text_tertiary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true)).push(ui::caption(l, cost).color(l.text_tertiary()));
+    Column::new().spacing(ui::SPACE_XS).push(field).push(foot).padding(Padding { top: 4.0, right: ui::LIST_INSET, bottom: ui::PAD, left: ui::LIST_INSET }).into()
+}
+
+/// Largura da coluna do nome do comando na lista do `/`.
+const SLASH_NAME_W: f32 = 120.0;
+
+/// A lista do `/`: flutua sobre a caixa (não empurra o sapo); a linha marcada segue as setas.
+fn slash_popup<'a>(s: &'a Swamp, l: &Look) -> Option<Element<'a, Msg>> {
+    let m = s.slash_matches();
+    if m.is_empty() {
+        return None;
+    }
+    let sel = s.slash_sel.min(m.len() - 1);
+    let mut pop = Column::new().spacing(0);
+    for (i, (name, desc)) in m.into_iter().enumerate() {
+        let face = Row::new().spacing(ui::PAD).align_y(Alignment::Center).push(container(text(name.as_str()).font(MONO).size(ui::CAPTION.0).color(l.text()).wrapping(Wrapping::None)).width(SLASH_NAME_W).clip(true)).push(ui::caption(l, desc.as_str()).color(l.text_secondary()).wrapping(Wrapping::None));
+        let mark = if i == sel { l.subtle_fill()[1] } else { Color::TRANSPARENT };
+        let row = container(face).padding([0.0, ui::GAP]).center_y(ui::ROW_H_1).width(Length::Fill).clip(true).style(move |_| container::Style { background: Some(Background::Color(mark)), border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() }, ..Default::default() });
+        pop = pop.push(button(row).padding(0).width(Length::Fill).on_press(Msg::Slash(name.clone())).style(kit::row_style(l)));
+    }
+    // Flyout do Fluent: superfície de flyout, contorno e a sombra levantada (sem sombra no renderizador de CPU).
+    let (bg, stroke, shadow) = (l.flyout(), l.card_stroke(), l.shadow(true));
+    Some(container(pop).padding(ui::SPACE_XS).width(Length::Fill).style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, shadow, ..Default::default() }).into())
+}
+
+/// "claude-opus-5-5" → "Opus 5.5" (antes de o `initialize` trazer o nome bonito).
+fn pretty_model(id: &str) -> String {
+    let parts: Vec<&str> = id.trim_start_matches("claude-").split('-').collect();
+    match parts.as_slice() {
+        [] | [""] => "Modelo padrão".into(),
+        [name, rest @ ..] => {
+            let mut n = name.to_string();
+            if let Some(c) = n.get_mut(0..1) {
+                c.make_ascii_uppercase();
+            }
+            let ver: Vec<&str> = rest.iter().copied().take_while(|p| p.chars().all(|c| c.is_ascii_digit()) && p.len() <= 2).collect();
+            if ver.is_empty() { n } else { format!("{n} {}", ver.join(".")) }
+        }
+    }
+}
+
+fn header<'a>(s: &'a Swamp, l: &Look, w: f32) -> Element<'a, Msg> {
+    let (dot, label) = s.status();
+    let color = match dot {
+        Dot::Ok => l.accent,
+        Dot::Wait => l.caution(),
+        Dot::Error => l.critical(),
+        Dot::Off => l.text_tertiary(),
+    };
+    let model = s.models.iter().find(|(v, _)| v != "default" && s.chat.model.contains(v.as_str())).map(|(_, n)| n.clone()).unwrap_or_else(|| pretty_model(&s.chat.model));
+    let mode = match s.chat.mode.as_str() {
+        "acceptEdits" => "Aceitar edições",
+        "plan" => "Plano",
+        "auto" => "Auto",
+        _ => "Padrão",
+    };
+    let pill = |label: String, ic: Option<Icon>, m: Msg, plan: bool| {
+        let mut r = Row::new().spacing(ui::SPACE_XS).align_y(Alignment::Center);
+        if let Some(i) = ic {
+            r = r.push(icons::icon(i, ui::ICON_SM, l.text_secondary()));
+        }
+        r = r.push(ui::caption(l, label).color(if plan { l.accent } else { l.text() }).wrapping(Wrapping::None)).push(icons::icon(icons::CHEVRON_DOWN, ui::ICON_SM, l.text_secondary()));
+        button(container(r).center_y(ui::CONTROL_H).padding([0.0, ui::GAP])).padding(0).on_press(m).style(kit::row_style(l))
+    };
+    let mut row = Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::dot(color, ui::DOT)).push(ui::strong(l, "Wooglet").wrapping(Wrapping::None));
+    // Estreita: o estado some (a bolinha continua dizendo a cor); larga: cortado, nunca empurra os controles.
+    row = row.push(if w >= NARROW { Element::from(container(ui::caption(l, label).color(l.text_tertiary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true)) } else { Space::new().width(Length::Fill).into() });
+    let row = row
+        .push(kit::tip(l, pill(model, None, Msg::Open(Menu::Model), false), "Modelo"))
+        .push(kit::tip(l, pill(mode.to_string(), (mode == "Auto").then_some(icons::BOLT), Msg::Open(Menu::Mode), mode == "Plano"), "Modo de permissão (Shift+Tab)"))
+        .push(kit::tip(l, kit::icon_button(l, icons::MORE, l.text_secondary(), Some(Msg::Open(Menu::More))), "Mais"));
+    container(row).padding(Padding { top: ui::PANEL_INSET, right: 8.0, bottom: 0.0, left: ui::PAD }).center_y(ui::HEADER_H + ui::PANEL_INSET).into()
+}
+
+/// A ilha inteira; a largura decide o estado do cabeçalho e a largura das falas.
+pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
+    let l = *l;
+    iced::widget::responsive(move |size| {
+        let w = size.width;
+        let typed = s.composer.text();
+        let has_text = !typed.trim().is_empty();
+        let (anim, frame) = s.mascot.frame();
+        let sp = sprite();
+        let fr = sp.anim(anim).and_then(|a| a.frames.get(frame)).or_else(|| sp.anim("eye-open").and_then(|a| a.frames.first()));
+        let scene: Element<'a, Msg> = match fr {
+            Some(f) => {
+                // O sapo é clicável (carinho): a folha acordado, o símbolo na água dormindo.
+                let (x0, x1) = if s.sleeping { (18.0, 32.0) } else { (0.0, 19.0) };
+                let cw = scene::cell_w(s.scale);
+                let hit = iced::widget::mouse_area(Space::new().width((x1 - x0) * cw).height(scene::HEIGHT)).on_press(Msg::Pet).interaction(iced::mouse::Interaction::Pointer);
+                let over = Row::new().push(Space::new().width(scene::LEFT + x0 * cw)).push(hit);
+                iced::widget::stack![canvas(Scene { frame: f, palette: Palette::new(s.dark, l.accent), cache: &s.scene, scale: s.scale }).width(Length::Fill).height(scene::HEIGHT), over].into()
+            }
+            None => Space::new().height(scene::HEIGHT).into(),
+        };
+        let mut col = Column::new().push(header(s, &l, w)).push(chat_area(s, &l, w, has_text));
+        // Sempre na mesma posição (vazia = 0 px): se a caixa mudasse de lugar na coluna, o iced a recriaria e o
+        // foco iria embora no meio da digitação.
+        col = col.push(todos(s, &l).unwrap_or_else(|| Space::new().height(0).into()));
+        let main: Element<'a, Msg> = col.push(scene).push(composer(s, &l, &typed, w)).height(Length::Fill).into();
+        // A pilha existe sempre (só a camada de cima muda): trocar a estrutura recriaria a caixa de texto e
+        // tiraria o foco ao digitar "/".
+        let mut over = Column::new().push(Space::new().height(Length::Fill));
+        if let Some(pop) = slash_popup(s, &l) {
+            // Ancorada logo acima da caixa: altura da caixa (1 a 4 linhas) + rodapé + margens.
+            let lines = s.composer.line_count().clamp(1, 4) as f32;
+            let below = lines * ui::BODY.1 + 12.0 + 2.0 + ui::SPACE_XS * 3.0 + ui::CAPTION.1 + ui::PAD;
+            over = over.push(container(pop).padding(Padding { top: 0.0, right: ui::LIST_INSET, bottom: ui::SPACE_XS, left: ui::LIST_INSET })).push(Space::new().height(below));
+        }
+        iced::widget::stack![main, over].into()
+    })
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pretty_model;
+
+    #[test]
+    fn nome_do_modelo() {
+        assert_eq!(pretty_model("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(pretty_model("claude-sonnet-5-5-20261201"), "Sonnet 5.5");
+        assert_eq!(pretty_model(""), "Modelo padrão");
+    }
+}

@@ -1,0 +1,39 @@
+sprite p1-emergindo
+name Emergindo
+note A cabeça saindo da água, como o símbolo: um tom só, a pupila é o buraco do olho.
+note A linha d'água e as ondinhas ficam para os efeitos (bolhas, respingo).
+eye open
+.GGG.
+GG..G
+GG..G
+eye left
+.GGG.
+G..GG
+G..GG
+eye closed
+.GGG.
+GGGGG
+G...G
+grid
+...11111......11111...
+.GG22222GGGGGG22222GG.
+.GG33333GGGGGG33333GG.
+GGGGGGGGGGGGGGGGGGGGGG
+GGGGCCGGG.GG.GGGCCGGGG
+GGGGCCGGGG..GGGGCCGGGG
+.GGGGGGGGGGGGGGGGGGGG.
+..GGGGGGGGGGGGGGGGGG..
+WWWWWWWWWWWWWWWWWWWWWW
+......................
+..W....WW......W...W..
+......................
+end
+anim idle loop
+frame dur=2200 eye=open
+frame dur=120 eye=closed
+frame dur=1400 eye=open
+frame dur=1000 eye=left
+frame dur=1800 eye=open
+frame dur=100 eye=closed
+frame dur=120 eye=open
+frame dur=100 eye=closed

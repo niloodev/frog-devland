@@ -259,6 +259,65 @@ pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<std::process::C
     hidden_command(exe, args)?.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn()
 }
 
+/// Filho sem janela, stdin/stdout em pipe, em `cwd` e sem as variáveis `remove_env`, dentro de um [`Job`]
+/// próprio: soltar o `Job` (ou o app cair) encerra a árvore inteira. Só `.exe` absoluto e local.
+pub fn spawn_duplex(exe: &Path, args: &[&str], cwd: &Path, remove_env: &[&str]) -> std::io::Result<(std::process::Child, Option<Job>)> {
+    use std::process::Stdio;
+    let mut c = hidden_command(exe, args)?;
+    c.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    for k in remove_env {
+        c.env_remove(k);
+    }
+    let child = c.spawn()?;
+    // Janela curta entre o spawn e a entrada no job (fechá-la pediria CREATE_SUSPENDED + o handle da
+    // thread principal, que o `std` não expõe); o claude só cria filhos depois de ler o stdin.
+    let job = Job::new().and_then(|j| j.assign(&child).map(|()| j)).ok();
+    Ok((child, job))
+}
+
+/// Job do Windows com `KILL_ON_JOB_CLOSE`: fechar o handle (soltar, ou o processo do app terminar, até por
+/// crash) encerra todos os processos dele, netos incluídos.
+#[derive(Debug)]
+pub struct Job(isize);
+
+impl Job {
+    fn new() -> windows::core::Result<Job> {
+        use windows::Win32::System::JobObjects::{CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
+        // SAFETY: cria um job sem nome e sem segurança especial; o handle é nosso (fechado no `Drop`).
+        let h = unsafe { CreateJobObjectW(None, None) }?;
+        let job = Job(h.0 as isize);
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `info` é a struct certa para `JobObjectExtendedLimitInformation`, com o tamanho dela; se
+        // falhar, `job` cai no `Drop` e o handle é fechado.
+        unsafe { SetInformationJobObject(job.handle(), JobObjectExtendedLimitInformation, (&raw const info).cast(), std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32) }?;
+        Ok(job)
+    }
+
+    fn handle(&self) -> windows::Win32::Foundation::HANDLE {
+        windows::Win32::Foundation::HANDLE(self.0 as *mut _)
+    }
+
+    fn assign(&self, child: &std::process::Child) -> windows::core::Result<()> {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: o handle do job é nosso e vivo; o do filho o `Child` mantém aberto durante a chamada.
+        unsafe { windows::Win32::System::JobObjects::AssignProcessToJobObject(self.handle(), windows::Win32::Foundation::HANDLE(child.as_raw_handle())) }
+    }
+
+    /// Encerra agora todos os processos do job.
+    pub fn terminate(&self) {
+        // SAFETY: handle do job vivo; encerrar um job vazio ou já encerrado é inofensivo.
+        let _ = unsafe { windows::Win32::System::JobObjects::TerminateJobObject(self.handle(), 1) };
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        // SAFETY: o handle é nosso e fechado uma vez só (aqui).
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.handle()) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::quote_arg;

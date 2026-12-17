@@ -1,0 +1,185 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite p4-na-folha
+name Na folha
+note A Bolinha sentada numa vitória-régia, a folha na cor de destaque.
+note A folha é o chão: dá para ela balançar quando ele pula.
+anim idle loop
+frame dur=2200
+|  ▄▄█▀▀▄▄▄▄█▀▀▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ███▄▄█████▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=120
+|  ▄▄███▄▄▄▄███▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ██▄▄▄████▄▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=1400
+|  ▄▄█▀▀▄▄▄▄█▀▀▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ███▄▄█████▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=1000
+|  ▄▄▀▀█▄▄▄▄▀▀█▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ██▄▄█████▄▄███
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=1800
+|  ▄▄█▀▀▄▄▄▄█▀▀▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ███▄▄█████▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=100
+|  ▄▄███▄▄▄▄███▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ██▄▄▄████▄▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=120
+|  ▄▄█▀▀▄▄▄▄█▀▀▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ███▄▄█████▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+frame dur=100
+|  ▄▄███▄▄▄▄███▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ██▄▄▄████▄▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+anim eye-closed
+frame
+|  ▄▄███▄▄▄▄███▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ██▄▄▄████▄▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+anim eye-left
+frame
+|  ▄▄▀▀█▄▄▄▄▀▀█▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ██▄▄█████▄▄███
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;
+anim eye-open
+frame
+|  ▄▄█▀▀▄▄▄▄█▀▀▄▄
+:..bbbbbbbbbbbbbb
+;
+|  ███▄▄█████▄▄██
+:..bbbbbbbbbbbbbb
+;
+|  █████▄▀▀▄█████
+:..bccbbbbbbbbccb
+;
+|   ▀██▀▀▀▀▀▀██▀
+:...bbbbbbbbbbbb
+;
+|▄█████████████▀██▄
+:wwwwwwwwwwwwwwwwww
+;

@@ -1,0 +1,33 @@
+sprite v2-bolinha-barra
+name Bolinha com a barra
+note Finalista: a Bolinha em formato de pera, em cima da barra da marca (o cursor _ e a linha d'água).
+note Pupila e boca em tinta escura; vão de 2 px entre os olhos como no símbolo; olhos na borda da cabeça.
+note A barra fica neutra; acende no destaque só quando ele ouve ou fala (R3).
+eye open
+.GGG.
+GGPPG
+GGPPG
+eye left
+.GGG.
+GPPGG
+GPPGG
+eye right
+.GGG.
+GGGPP
+GGGPP
+eye closed
+.....
+.GGG.
+GGGGG
+grid
+..11111..11111..
+..22222..22222..
+.G33333GG33333G.
+.GGGGGGGGGGGGGG.
+GGCCGGBGGBGGCCGG
+GGCCGGGBBGGGCCGG
+GGGGGGGGGGGGGGGG
+.GGG........GGG.
+................
+.LLLLLLLLLLLLLL.
+end

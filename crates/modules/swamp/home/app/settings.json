@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "SessionStart": [{ "matcher": "startup|resume|compact|clear", "hooks": [{ "type": "command", "command": "__HOOK__ session-start __LAR__" }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "__HOOK__ pre-compact" }] }]
+  },
+  "statusLine": { "type": "command", "command": "__STATUSLINE__" },
+  "autoCompactWindow": 200000,
+  "permissions": {
+    "allow": ["mcp__frog-devland__devland_get_*", "mcp__frog-devland__devland_list_*", "mcp__frog-devland__tasks_get_*", "mcp__frog-devland__tasks_list_*"],
+    "deny": [
+      "Edit(./.claude/**)", "Write(./.claude/**)",
+      "Edit(./.mcp.json)", "Write(./.mcp.json)",
+      "Edit(./CLAUDE.md)", "Write(./CLAUDE.md)",
+      "Edit(./.wooglet/**)", "Write(./.wooglet/**)",
+      "Edit(//__APP__/**)", "Write(//__APP__/**)",
+      "Edit(//__APPPOSIX__/**)", "Write(//__APPPOSIX__/**)"
+    ]
+  }
+}

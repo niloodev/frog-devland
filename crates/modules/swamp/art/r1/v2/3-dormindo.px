@@ -1,0 +1,20 @@
+sprite v2-dormindo
+name Dormindo (o símbolo)
+note Ideia do crítico: dormindo ou ausente, o Wooglet vira o símbolo exato: só os olhos acima da barra.
+note Quando você chama, ele emerge e vira a Bolinha (a transição entra na R3).
+eye open
+.GGG.
+GG..G
+GG..G
+eye closed
+.....
+.....
+.GGG.
+grid
+..11111..11111..
+..22222..22222..
+..33333..33333..
+................
+.LLLLLLLLLLLLLL.
+.LLLLLLLLLLLLLL.
+end

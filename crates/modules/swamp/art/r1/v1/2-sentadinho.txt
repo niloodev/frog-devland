@@ -1,0 +1,218 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite p2-sentadinho
+name Sentadinho
+note O corpo inteiro, sentado, com as coxas e os pés abertos.
+note Mesma cabeça do Emergindo; o corpo dá onde pôr gestos (mãozinha, pulinho).
+anim idle loop
+frame dur=2200
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄████▄▄█████████▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=120
+| ▄▄▄███▄▄▄▄▄▄▄▄███▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄███▄▄▄████████▄▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=1400
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄████▄▄█████████▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=1000
+| ▄▄▄▀▀█▄▄▄▄▄▄▄▄▀▀█▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄███▄▄█████████▄▄████▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=1800
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄████▄▄█████████▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=100
+| ▄▄▄███▄▄▄▄▄▄▄▄███▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄███▄▄▄████████▄▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=120
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄████▄▄█████████▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+frame dur=100
+| ▄▄▄███▄▄▄▄▄▄▄▄███▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄███▄▄▄████████▄▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+anim eye-closed
+frame
+| ▄▄▄███▄▄▄▄▄▄▄▄███▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄███▄▄▄████████▄▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+anim eye-left
+frame
+| ▄▄▄▀▀█▄▄▄▄▄▄▄▄▀▀█▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄███▄▄█████████▄▄████▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;
+anim eye-open
+frame
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|▄████▄▄█████████▄▄███▄
+:bbbbbbbbbbbbbbbbbbbbbb
+;
+|█████████▄▀▀▄█████████
+:bbbbccbbbbbbbbbbccbbbb
+;
+| ▀██████████████████▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+| ▄███ ██████████ ███▄
+:.bbbb.bbbbbbbbbb.bbbb
+;
+|▀▀▀▀   ▀▀    ▀▀   ▀▀▀▀
+:bbbb...bb....bb...bbbb
+;

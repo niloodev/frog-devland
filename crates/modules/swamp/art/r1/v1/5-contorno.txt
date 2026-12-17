@@ -1,0 +1,152 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite p5-contorno
+name Contorno
+note Só o contorno, como os olhos da marca: mais leve na tela, o fundo aparece por dentro.
+note Bochecha e boca desenhadas por dentro do contorno.
+anim idle loop
+frame dur=2200
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀▀  ▀      ▀▀  ▀  █
+:b..bb..b......bb..b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=120
+| ▄▄ ▄▄▄ ▄▄▄▄▄▄ ▄▄▄ ▄▄
+:.bb.bbb.bbbbbb.bbb.bb
+;
+|█  ▀   ▀      ▀   ▀  █
+:b..b...b......b...b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=1400
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀▀  ▀      ▀▀  ▀  █
+:b..bb..b......bb..b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=1000
+| ▄▄▄▀▀█▄▄▄▄▄▄▄▄▀▀█▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀  ▀▀      ▀  ▀▀  █
+:b..b..bb......b..bb..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=1800
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀▀  ▀      ▀▀  ▀  █
+:b..bb..b......bb..b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=100
+| ▄▄ ▄▄▄ ▄▄▄▄▄▄ ▄▄▄ ▄▄
+:.bb.bbb.bbbbbb.bbb.bb
+;
+|█  ▀   ▀      ▀   ▀  █
+:b..b...b......b...b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=120
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀▀  ▀      ▀▀  ▀  █
+:b..bb..b......bb..b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+frame dur=100
+| ▄▄ ▄▄▄ ▄▄▄▄▄▄ ▄▄▄ ▄▄
+:.bb.bbb.bbbbbb.bbb.bb
+;
+|█  ▀   ▀      ▀   ▀  █
+:b..b...b......b...b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+anim eye-closed
+frame
+| ▄▄ ▄▄▄ ▄▄▄▄▄▄ ▄▄▄ ▄▄
+:.bb.bbb.bbbbbb.bbb.bb
+;
+|█  ▀   ▀      ▀   ▀  █
+:b..b...b......b...b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+anim eye-left
+frame
+| ▄▄▄▀▀█▄▄▄▄▄▄▄▄▀▀█▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀  ▀▀      ▀  ▀▀  █
+:b..b..bb......b..bb..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;
+anim eye-open
+frame
+| ▄▄▄█▀▀▄▄▄▄▄▄▄▄█▀▀▄▄▄
+:.bbbbbbbbbbbbbbbbbbbb
+;
+|█  ▀▀  ▀      ▀▀  ▀  █
+:b..bb..b......bb..b..b
+;
+|█   ██   ▀▄▄▀   ██   █
+:b...cc...bbbb...cc...b
+;
+| ▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▀
+:.bbbbbbbbbbbbbbbbbbbb
+;

@@ -1,0 +1,73 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite v2-emergindo
+name Emergindo
+note Reserva: a cabeça saindo da água, mais estreita, com os olhos na borda e sem as ondinhas soltas.
+note Mais área no rosto para sobrancelha (bravinho, indignado) se a Bolinha não aguentar.
+anim eye-closed
+frame
+|  ▄▄▄          ▄▄▄
+:..bbb..........bbb
+;
+|████████████████████
+:bbbbbbbbbbbbbbbbbbbb
+;
+|████████▀▀▀▀████████
+:bbbccbbbmbbmbbbccbbb
+;........bmmb
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:.bbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:llllllllllllllllllll
+;
+anim eye-left
+frame
+| ▄▀▀█▄        ▄▀▀█▄
+:.bbbbb........bbbbb
+;..pp...........pp
+|██▀▀███████████▀▀███
+:bbppbbbbbbbbbbbppbbb
+;..bb...........bb
+|████████▀▀▀▀████████
+:bbbccbbbmbbmbbbccbbb
+;........bmmb
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:.bbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:llllllllllllllllllll
+;
+anim eye-open
+frame
+| ▄█▀▀▄        ▄█▀▀▄
+:.bbbbb........bbbbb
+;...pp...........pp
+|███▀▀███████████▀▀██
+:bbbppbbbbbbbbbbbppbb
+;...bb...........bb
+|████████▀▀▀▀████████
+:bbbccbbbmbbmbbbccbbb
+;........bmmb
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:.bbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:llllllllllllllllllll
+;
+anim eye-right
+frame
+| ▄██▀▄        ▄██▀▄
+:.bbbbp........bbbbp
+;....p............p
+|████▀▀███████████▀▀█
+:bbbbppbbbbbbbbbbbppb
+;....bb...........bb
+|████████▀▀▀▀████████
+:bbbccbbbmbbmbbbccbbb
+;........bmmb
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:.bbbbbbbbbbbbbbbbbb
+;
+|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+:llllllllllllllllllll
+;

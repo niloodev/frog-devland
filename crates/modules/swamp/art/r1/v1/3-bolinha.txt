@@ -1,0 +1,152 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite p3-bolinha
+name Bolinha
+note Compacto, 4 linhas, com o espaço de 2 pixels entre os olhos da marca.
+note O mais perto do símbolo em tamanho de ícone; cabe ao lado do texto.
+anim idle loop
+frame dur=2200
+|▄▄█▀▀▄▄▄▄█▀▀▄▄
+:bbbbbbbbbbbbbb
+;
+|███▄▄█████▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=120
+|▄▄███▄▄▄▄███▄▄
+:bbbbbbbbbbbbbb
+;
+|██▄▄▄████▄▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=1400
+|▄▄█▀▀▄▄▄▄█▀▀▄▄
+:bbbbbbbbbbbbbb
+;
+|███▄▄█████▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=1000
+|▄▄▀▀█▄▄▄▄▀▀█▄▄
+:bbbbbbbbbbbbbb
+;
+|██▄▄█████▄▄███
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=1800
+|▄▄█▀▀▄▄▄▄█▀▀▄▄
+:bbbbbbbbbbbbbb
+;
+|███▄▄█████▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=100
+|▄▄███▄▄▄▄███▄▄
+:bbbbbbbbbbbbbb
+;
+|██▄▄▄████▄▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=120
+|▄▄█▀▀▄▄▄▄█▀▀▄▄
+:bbbbbbbbbbbbbb
+;
+|███▄▄█████▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+frame dur=100
+|▄▄███▄▄▄▄███▄▄
+:bbbbbbbbbbbbbb
+;
+|██▄▄▄████▄▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+anim eye-closed
+frame
+|▄▄███▄▄▄▄███▄▄
+:bbbbbbbbbbbbbb
+;
+|██▄▄▄████▄▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+anim eye-left
+frame
+|▄▄▀▀█▄▄▄▄▀▀█▄▄
+:bbbbbbbbbbbbbb
+;
+|██▄▄█████▄▄███
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;
+anim eye-open
+frame
+|▄▄█▀▀▄▄▄▄█▀▀▄▄
+:bbbbbbbbbbbbbb
+;
+|███▄▄█████▄▄██
+:bbbbbbbbbbbbbb
+;
+|█████▄▀▀▄█████
+:bccbbbbbbbbccb
+;
+| ▀██▀▀▀▀▀▀██▀
+:.bbbbbbbbbbbb
+;

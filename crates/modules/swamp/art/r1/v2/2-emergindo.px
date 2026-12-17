@@ -1,0 +1,32 @@
+sprite v2-emergindo
+name Emergindo
+note Reserva: a cabeça saindo da água, mais estreita, com os olhos na borda e sem as ondinhas soltas.
+note Mais área no rosto para sobrancelha (bravinho, indignado) se a Bolinha não aguentar.
+eye open
+.GGG.
+GGPPG
+GGPPG
+eye left
+.GGG.
+GPPGG
+GPPGG
+eye right
+.GGG.
+GGGPP
+GGGPP
+eye closed
+.....
+.GGG.
+GGGGG
+grid
+.11111........11111.
+.22222........22222.
+G33333GGGGGGGG33333G
+GGGGGGGGGGGGGGGGGGGG
+GGGCCGGGBGGBGGGCCGGG
+GGGCCGGGGBBGGGGCCGGG
+.GGGGGGGGGGGGGGGGGG.
+....................
+LLLLLLLLLLLLLLLLLLLL
+....................
+end

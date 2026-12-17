@@ -1,5 +1,5 @@
 //! Ilha Claude Land (`module = "claude"`): limites da conta (sessão de 5 h e semana, pela status line do
-//! Claude Code), tokens por dia e projeto e sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
+//! Claude Code) e as sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
 mod data;
 mod index;
@@ -20,14 +20,6 @@ use watch::{Burst, Source};
 const ERROR_FOR: std::time::Duration = std::time::Duration::from_secs(8);
 /// Intervalo mínimo entre gravações do `index.json` fora das varreduras completas.
 const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// Sub-abas.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Usage,
-    Sessions,
-}
 
 /// Leitura do índice que terminou.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,8 +63,6 @@ pub enum Msg {
     Usage(Box<Usage>, Option<WslSide>, Stage),
     /// Arquivos mudaram (vigia).
     Changed(Burst),
-    /// Trocar de sub-aba.
-    Tab(Tab),
     /// "Ligar" → pede confirmação.
     AskTurnOn,
     /// Desistiu de ligar.
@@ -161,7 +151,6 @@ pub struct Claude {
     pins: Arc<Mutex<Option<Vec<String>>>>,
     /// Reset marcado por janela (um despertador por janela).
     scheduled: [Option<i64>; 2],
-    tab: Tab,
     visible: bool,
     dark: bool,
     error: Option<Shown>,
@@ -209,7 +198,7 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
         index::save(idx, &path);
         *last = Some(std::time::Instant::now());
     }
-    data::summarize(idx, data::today_days(), &data::read_live(), data::now(), &pins)
+    data::summarize(idx, &data::read_live(), data::now(), &pins)
 }
 
 fn read_line() -> Result<Line, String> {
@@ -277,8 +266,7 @@ impl Claude {
             self.indexing = true;
             return bg(move || {
                 let Some(home) = paths::claude_home() else { return Msg::Usage(Box::default(), None, Stage::Wsl) };
-                let today = frog_devland_win::system::today();
-                Msg::Usage(Box::new(with_index(&shared, &pins, true, |i| index::scan(i, &[(home.join("projects"), false)], today))), None, Stage::Windows)
+                Msg::Usage(Box::new(with_index(&shared, &pins, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
             });
         }
         let files = std::mem::take(&mut self.pending);
@@ -307,8 +295,7 @@ impl Claude {
             // Só com a distro rodando (`home` não toca o `\\wsl.localhost` com ela parada).
             let home = data::wsl::home(&distro);
             let roots: Vec<_> = home.iter().map(|h| (h.join("projects"), true)).collect();
-            let today = frog_devland_win::system::today();
-            let usage = with_index(&shared, &pins, !roots.is_empty(), |i| index::scan(i, &roots, today));
+            let usage = with_index(&shared, &pins, !roots.is_empty(), |i| index::scan(i, &roots));
             let wsl = home.map(|h| WslSide { line: settings::read(&h.join("settings.json")).map(|(v, _)| settings::state(&v)), home: h });
             Msg::Usage(Box::new(usage), wsl, Stage::Wsl)
         })
@@ -467,10 +454,6 @@ impl Claude {
                 t.push(self.drain());
                 Task::batch(t)
             }
-            Msg::Tab(t) => {
-                self.tab = t;
-                Task::none()
-            }
             Msg::AskTurnOn => {
                 self.confirm = true;
                 Task::none()
@@ -602,9 +585,8 @@ impl Claude {
         }
     }
 
-    /// Só para a captura de depuração (`debug-shot`): rodada ímpar mostra Sessões.
-    pub fn debug_open(&mut self, n: usize) -> Task<Msg> {
-        self.tab = if n % 2 == 1 { Tab::Sessions } else { Tab::Usage };
+    /// Captura de depuração (`debug-shot`): a ilha tem uma tela só (Limites e Sessões), nada a trocar.
+    pub fn debug_open(&mut self, _n: usize) -> Task<Msg> {
         Task::none()
     }
 

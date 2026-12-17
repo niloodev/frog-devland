@@ -1,0 +1,27 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite v2-dormindo
+name Dormindo (o símbolo)
+note Ideia do crítico: dormindo ou ausente, o Wooglet vira o símbolo exato: só os olhos acima da barra.
+note Quando você chama, ele emerge e vira a Bolinha (a transição entra na R3).
+anim eye-closed
+frame
+|
+:
+;
+|   ▀▀▀    ▀▀▀
+:...bbb....bbb
+;
+| ██████████████
+:.llllllllllllll
+;
+anim eye-open
+frame
+|  ▄█▀▀▄  ▄█▀▀▄
+:..bbbbb..bbbbb
+;
+|  ▀▀  ▀  ▀▀  ▀
+:..bb..b..bb..b
+;
+| ██████████████
+:.llllllllllllll
+;

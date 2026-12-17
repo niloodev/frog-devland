@@ -18,6 +18,10 @@ mod views_dev;
 mod views_procs;
 
 pub use actions::{claude_exe, claude_resume, claude_resume_wsl, distro_running_checked, session_id_ok, wsl_home};
+/// Limpeza compartilhada com o Wooglet (lar em `swamp`): a skill, as notas da máquina e a escrita segura.
+pub mod limpeza {
+    pub use crate::cleanup::{SKILL, ensure_notes, notes_dir, real_dir, write_if_changed};
+}
 pub use options::Ctx;
 
 use frog_devland_config::Nilo as Cfg;
@@ -115,6 +119,8 @@ pub enum Msg {
     Procs(procs::Msg),
     /// Portas TCP em escuta: (porta, pid, processo).
     Ports(Vec<Port>),
+    /// Pedido ao Wooglet (Swamp Land): o app entrega o texto à ilha. Ex.: a Limpeza manda `/limpeza-pc`.
+    AskWooglet(String),
 }
 
 /// Porta em escuta.
@@ -172,6 +178,8 @@ impl Ring {
 #[derive(Debug)]
 pub struct Nilo {
     cfg: Cfg,
+    /// A Swamp Land está no layout: a Limpeza pede ao Wooglet em vez de abrir o Windows Terminal.
+    pub wooglet: bool,
     /// "WSL · <distro>" (montado na config, não por view).
     title: String,
     last: Option<Sample>,
@@ -220,6 +228,7 @@ impl Default for Nilo {
         let now = Instant::now();
         Self {
             cfg: Cfg::default(),
+            wooglet: false,
             title: String::new(),
             last: None,
             cpu: Ring::default(),
@@ -544,6 +553,7 @@ impl Nilo {
                 let ready = self.wsl_ready();
                 return self.options.update(m, &self.cfg, ready).map(Msg::Options);
             }
+            Msg::Cleanup(m) if wooglet_handoff(self.wooglet, &m).is_some() => return Task::done(Msg::AskWooglet(wooglet_handoff(true, &m).unwrap_or_default().into())),
             Msg::Cleanup(m) => {
                 let ready = self.wsl_ready();
                 let refresh = matches!(m, cleanup::Msg::Refresh | cleanup::Msg::Done(_));
@@ -553,6 +563,8 @@ impl Nilo {
             }
             Msg::Procs(m) => return self.procs.update(m, self.options.ctx.mode).map(Msg::Procs),
             Msg::Ports(p) => self.ports = Some(p),
+            // O app intercepta antes; sem a Swamp Land não chega aqui.
+            Msg::AskWooglet(_) => {}
         }
         Task::none()
     }
@@ -985,6 +997,11 @@ fn gib(b: u64) -> String {
     format!("{} GB", gib_n(b))
 }
 
+/// Com a Swamp Land no layout, "Limpar com o Claude" vira um pedido ao Wooglet (o texto que ele recebe).
+fn wooglet_handoff(wooglet: bool, m: &cleanup::Msg) -> Option<&'static str> {
+    (wooglet && matches!(m, cleanup::Msg::Claude)).then_some("/limpeza-pc")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1015,6 +1032,13 @@ mod tests {
     }
 
     #[test]
+    fn limpeza_vai_ao_wooglet_so_com_a_swamp_land() {
+        assert_eq!(wooglet_handoff(true, &cleanup::Msg::Claude), Some("/limpeza-pc"));
+        assert_eq!(wooglet_handoff(false, &cleanup::Msg::Claude), None, "sem a ilha: o terminal de antes");
+        assert_eq!(wooglet_handoff(true, &cleanup::Msg::Refresh), None, "só o botão do Claude");
+    }
+
+    #[test]
     fn hold_to_shutdown() {
         let mut n = Nilo::default();
         let _ = n.update(Msg::HoldStart(Target::Wsl));
@@ -1025,7 +1049,7 @@ mod tests {
         assert!(n.wsl_ready());
         let _ = n.update(Msg::HoldStart(Target::Wsl));
         let since = n.now;
-        let _ = n.update(Msg::Frame(since + hold::HOLD / 2));
+        let _ = n.update(Msg::Frame(since + frog_devland_ui::hold::HOLD / 2));
         assert!(n.hold.as_ref().is_some_and(|h| (h.p - 0.5).abs() < 0.01));
         let _ = n.update(Msg::HoldEnd);
         assert!(n.hold.is_none(), "soltar antes cancela");

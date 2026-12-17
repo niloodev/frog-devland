@@ -62,6 +62,8 @@ enum Msg {
     Tasks(tasks::Msg),
     /// Claude Land.
     Claude(claude::Msg),
+    /// Swamp Land.
+    Swamp(swamp::Msg),
     /// Pedido do servidor MCP à UI.
     Mcp(mcp::Pending),
     /// Servidor MCP subiu (porta) ou falhou.
@@ -107,6 +109,7 @@ struct App {
     nilo: nilo::Nilo,
     tasks: tasks::Tasks,
     claude: claude::Claude,
+    swamp: swamp::Swamp,
     desktop_shown: bool,
     /// Todas as ilhas cobertas por outras janelas.
     covered: bool,
@@ -150,7 +153,19 @@ impl App {
         let claude_cfg = if has_claude { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
         let mut wanted: BTreeMap<(String, Option<String>), Island> =
             self.wanted().into_iter().map(|(s, d)| ((s.id.clone(), d), s)).collect();
-        let mut tasks = vec![configured, tasks_cfg, claude_cfg];
+        // Swamp Land: a Limpeza passa a pedir ao Wooglet; o lar só é montado com a ilha na config.
+        let has_swamp = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "swamp");
+        self.nilo.wooglet = has_swamp;
+        let mcp = &self.loaded.config.mcp;
+        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port), animate: true };
+        let swamp_cfg = if has_swamp {
+            self.swamp.configure(sc, visible).map(Msg::Swamp)
+        } else {
+            // Sem a ilha: nada do Wooglet fica vivo (processo, relógio).
+            self.swamp.shutdown();
+            Task::none()
+        };
+        let mut tasks = vec![configured, tasks_cfg, claude_cfg, swamp_cfg];
         let ids: Vec<window::Id> = self.live.keys().copied().collect();
         for wid in ids {
             let key = self.live[&wid].key();
@@ -197,6 +212,8 @@ impl App {
             Some("nilo")
         } else if self.tasks.keyboard_wanted() {
             Some("tasks")
+        } else if self.swamp.keyboard_wanted() {
+            Some("swamp")
         } else {
             None
         };
@@ -213,6 +230,7 @@ impl App {
         }
         // O Windows negou o foco: os campos fecham (sem modo teclado preso).
         self.nilo.keyboard_lost();
+        self.swamp.keyboard_lost();
         self.tasks.keyboard_lost().map(Msg::Tasks)
     }
 
@@ -337,7 +355,7 @@ impl App {
         nilo::set_paused(!v);
         self.nilo.set_visible(v);
         self.tasks.set_visible(v);
-        self.claude.set_visible(v).map(Msg::Claude)
+        Task::batch([self.claude.set_visible(v).map(Msg::Claude), self.swamp.set_visible(v).map(Msg::Swamp)])
     }
 
     /// Manda ao vigia os HWNDs das ilhas (para "coberta").
@@ -350,6 +368,7 @@ impl App {
         self.iced_theme = ui::base(&self.look);
         self.tasks.set_dark(self.look.dark);
         self.claude.set_dark(self.look.dark);
+        self.swamp.set_dark(self.look.dark);
         self.sync_layout();
     }
 }
@@ -384,6 +403,10 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             app.sync_watch();
             app.sync_layout();
+            // A cena do Wooglet arredonda os pixels no pixel físico: precisa da escala do monitor da ilha.
+            if app.live.get(&wid).is_some_and(|l| l.island.module == "swamp") {
+                return window::scale_factor(wid).map(|s| Msg::Swamp(swamp::Msg::Scale(s)));
+            }
             Task::none()
         }
         Msg::Layered(r) => {
@@ -509,6 +532,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Unfocused => {
             app.nilo.keyboard_lost();
+            app.swamp.keyboard_lost();
             let t = app.tasks.keyboard_lost().map(Msg::Tasks);
             Task::batch([t, app.sync_keyboard()])
         }
@@ -522,6 +546,12 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Task::batch([t, app.sync_keyboard()])
         }
         Msg::Claude(m) => app.claude.update(m).map(Msg::Claude),
+        Msg::Swamp(m) => {
+            let t = app.swamp.update(m).map(Msg::Swamp);
+            Task::batch([t, app.sync_keyboard()])
+        }
+        // Pedido da Dev ao Wooglet (ex.: Limpeza › Pedir ao Wooglet).
+        Msg::Nilo(nilo::Msg::AskWooglet(text)) => Task::batch([app.swamp.ask(&text).map(Msg::Swamp), app.sync_keyboard()]),
         Msg::Nilo(m) => {
             let t = app.nilo.update(m).map(Msg::Nilo);
             Task::batch([t, app.sync_keyboard()])
@@ -530,7 +560,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let shots = debug::shots(n, app.live.keys().copied().collect());
             if n + 1 >= nilo::TAB_COUNT { shots } else { Task::batch([shots, debug::later(Msg::DebugTab(n + 1))]) }
         }
-        Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), app.claude.debug_open(n).map(Msg::Claude), debug::later(Msg::DebugShot(n))]),
+        Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), app.claude.debug_open(n).map(Msg::Claude), app.swamp.debug_open(n).map(Msg::Swamp), debug::later(Msg::DebugShot(n))]),
     }
 }
 
@@ -547,6 +577,7 @@ fn view(app: &App, wid: window::Id) -> Element<'_, Msg> {
         Some(x) if x.island.module == "nilo" => app.nilo.view(l).map(Msg::Nilo),
         Some(x) if x.island.module == "tasks" => app.tasks.view(l).map(Msg::Tasks),
         Some(x) if x.island.module == "claude" => app.claude.view(l).map(Msg::Claude),
+        Some(x) if x.island.module == "swamp" => app.swamp.view(l).map(Msg::Swamp),
         _ => ui::caption(l, "").into(),
     };
     // Rolagem suave (e roda → horizontal quando nada rola na vertical) na janela toda.
@@ -558,6 +589,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
     let nilo = app.live.values().any(|l| l.island.module == "nilo");
     let tasks = app.live.values().any(|l| l.island.module == "tasks");
     let claude = app.live.values().any(|l| l.island.module == "claude");
+    let swamp = app.live.values().any(|l| l.island.module == "swamp");
     Subscription::batch([
         Subscription::run_with(app.dir.clone(), watch_config),
         window::close_events().map(Msg::Closed),
@@ -570,6 +602,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if app.kbd.is_some() { iced::event::listen_with(unfocused) } else { Subscription::none() },
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
         if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
+        if swamp { app.swamp.subscription().map(Msg::Swamp) } else { Subscription::none() },
         if app.loaded.config.mcp.enabled { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
         if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
@@ -737,6 +770,7 @@ fn main() -> iced::Result {
                 nilo: nilo::Nilo::default(),
                 tasks: tasks::Tasks::default(),
                 claude: claude::Claude::default(),
+                swamp: swamp::Swamp::default(),
                 desktop_shown: false,
                 covered: false,
                 screen: true,
@@ -746,6 +780,7 @@ fn main() -> iced::Result {
             };
             app.tasks.set_dark(app.look.dark);
             app.claude.set_dark(app.look.dark);
+            app.swamp.set_dark(app.look.dark);
             let task = app.reconcile(false);
             (app, task)
         },

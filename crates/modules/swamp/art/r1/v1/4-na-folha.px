@@ -1,0 +1,37 @@
+sprite p4-na-folha
+name Na folha
+note A Bolinha sentada numa vitória-régia, a folha na cor de destaque.
+note A folha é o chão: dá para ela balançar quando ele pula.
+eye open
+.GGG.
+GG..G
+GG..G
+eye left
+.GGG.
+G..GG
+G..GG
+eye closed
+.GGG.
+GGGGG
+G...G
+grid
+...11111..11111...
+..G22222GG22222G..
+..G33333GG33333G..
+..GGGGGGGGGGGGGG..
+..GCCGG.GG.GGCCG..
+..GCCGGG..GGGCCG..
+...GGGGGGGGGGGG...
+....GG......GG....
+.WWWWWWWWWWWWWWWW.
+WWWWWWWWWWWWWW.WWW
+end
+anim idle loop
+frame dur=2200 eye=open
+frame dur=120 eye=closed
+frame dur=1400 eye=open
+frame dur=1000 eye=left
+frame dur=1800 eye=open
+frame dur=100 eye=closed
+frame dur=120 eye=open
+frame dur=100 eye=closed
