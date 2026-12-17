@@ -60,6 +60,8 @@ enum Msg {
     Nilo(nilo::Msg),
     /// Task Land.
     Tasks(tasks::Msg),
+    /// Claude Land.
+    Claude(claude::Msg),
     /// Pedido do servidor MCP à UI.
     Mcp(mcp::Pending),
     /// Servidor MCP subiu (porta) ou falhou.
@@ -104,6 +106,7 @@ struct App {
     live: BTreeMap<window::Id, Live>,
     nilo: nilo::Nilo,
     tasks: tasks::Tasks,
+    claude: claude::Claude,
     desktop_shown: bool,
     /// Todas as ilhas cobertas por outras janelas.
     covered: bool,
@@ -139,9 +142,15 @@ impl App {
     fn reconcile(&mut self, force: bool) -> Task<Msg> {
         let configured = self.nilo.configure(&self.loaded.config.nilo, self.options_ctx()).map(Msg::Nilo);
         let tasks_cfg = self.tasks.configure(&self.dir).map(Msg::Tasks);
+        // A Claude Land só lê algo com a ilha na config (a 1ª leitura dos transcripts é cara).
+        let has_claude = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
+        let n = &self.loaded.config.nilo;
+        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify };
+        let visible = !self.paused();
+        let claude_cfg = if has_claude { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
         let mut wanted: BTreeMap<(String, Option<String>), Island> =
             self.wanted().into_iter().map(|(s, d)| ((s.id.clone(), d), s)).collect();
-        let mut tasks = vec![configured, tasks_cfg];
+        let mut tasks = vec![configured, tasks_cfg, claude_cfg];
         let ids: Vec<window::Id> = self.live.keys().copied().collect();
         for wid in ids {
             let key = self.live[&wid].key();
@@ -322,6 +331,15 @@ impl App {
         self.covered || !self.screen
     }
 
+    /// Repassa "visível" aos módulos (pausa da coleta da Dev, animações, índice da Claude Land).
+    fn sync_visible(&mut self) -> Task<Msg> {
+        let v = !self.paused();
+        nilo::set_paused(!v);
+        self.nilo.set_visible(v);
+        self.tasks.set_visible(v);
+        self.claude.set_visible(v).map(Msg::Claude)
+    }
+
     /// Manda ao vigia os HWNDs das ilhas (para "coberta").
     fn sync_watch(&self) {
         frog_devland_win::winevents::watch(self.live.values().filter(|l| l.hwnd != 0).map(|l| l.hwnd).collect());
@@ -331,6 +349,7 @@ impl App {
         self.look = Look::new(&self.loaded.theme, self.sys);
         self.iced_theme = ui::base(&self.look);
         self.tasks.set_dark(self.look.dark);
+        self.claude.set_dark(self.look.dark);
         self.sync_layout();
     }
 }
@@ -421,19 +440,15 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 frog_devland_win::overlay::stop();
             }
             log_pause(was, app.paused(), if on { "tela visível" } else { "tela apagada/bloqueada" });
-            nilo::set_paused(app.paused());
-            app.nilo.set_visible(!app.paused());
-            app.tasks.set_visible(!app.paused());
-            app.sync_keyboard()
+            let v = app.sync_visible();
+            Task::batch([v, app.sync_keyboard()])
         }
         Msg::Win(frog_devland_win::winevents::Event::Covered(c)) => {
             let was = app.paused();
             app.covered = c;
             log_pause(was, app.paused(), if c { "ilhas cobertas" } else { "ilhas visíveis" });
-            nilo::set_paused(app.paused());
-            app.nilo.set_visible(!app.paused());
-            app.tasks.set_visible(!app.paused());
-            app.sync_keyboard()
+            let v = app.sync_visible();
+            Task::batch([v, app.sync_keyboard()])
         }
         Msg::Win(frog_devland_win::winevents::Event::Desktop(d)) => {
             app.desktop_shown = d;
@@ -459,10 +474,8 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if app.front.is_some() {
                 // À frente alguém vê a ilha: retoma coleta e animações mesmo se estava "coberta".
                 app.covered = false;
-                nilo::set_paused(app.paused());
-                app.nilo.set_visible(!app.paused());
-                app.tasks.set_visible(!app.paused());
-                return Task::batch([app.sync_keyboard(), app.relayer()]);
+                let v = app.sync_visible();
+                return Task::batch([v, app.sync_keyboard(), app.relayer()]);
             }
             app.relayer()
         }
@@ -508,6 +521,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let t = app.tasks.update(m).map(Msg::Tasks);
             Task::batch([t, app.sync_keyboard()])
         }
+        Msg::Claude(m) => app.claude.update(m).map(Msg::Claude),
         Msg::Nilo(m) => {
             let t = app.nilo.update(m).map(Msg::Nilo);
             Task::batch([t, app.sync_keyboard()])
@@ -516,7 +530,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let shots = debug::shots(n, app.live.keys().copied().collect());
             if n + 1 >= nilo::TAB_COUNT { shots } else { Task::batch([shots, debug::later(Msg::DebugTab(n + 1))]) }
         }
-        Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), debug::later(Msg::DebugShot(n))]),
+        Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), app.claude.debug_open(n).map(Msg::Claude), debug::later(Msg::DebugShot(n))]),
     }
 }
 
@@ -532,6 +546,7 @@ fn view(app: &App, wid: window::Id) -> Element<'_, Msg> {
     let body: Element<'_, Msg> = match app.live.get(&wid) {
         Some(x) if x.island.module == "nilo" => app.nilo.view(l).map(Msg::Nilo),
         Some(x) if x.island.module == "tasks" => app.tasks.view(l).map(Msg::Tasks),
+        Some(x) if x.island.module == "claude" => app.claude.view(l).map(Msg::Claude),
         _ => ui::caption(l, "").into(),
     };
     // Rolagem suave (e roda → horizontal quando nada rola na vertical) na janela toda.
@@ -542,6 +557,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
     let any = !app.live.is_empty();
     let nilo = app.live.values().any(|l| l.island.module == "nilo");
     let tasks = app.live.values().any(|l| l.island.module == "tasks");
+    let claude = app.live.values().any(|l| l.island.module == "claude");
     Subscription::batch([
         Subscription::run_with(app.dir.clone(), watch_config),
         window::close_events().map(Msg::Closed),
@@ -553,6 +569,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
         // Teclado ligado (pesquisa): clicar fora da ilha devolve tudo.
         if app.kbd.is_some() { iced::event::listen_with(unfocused) } else { Subscription::none() },
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
+        if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
         if app.loaded.config.mcp.enabled { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
         if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
@@ -652,15 +669,32 @@ fn config_arg(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
 }
 
 fn main() -> iced::Result {
+    // Cada partida fica no log (gravada já): sem ela, um "não iniciou com o Windows" não deixa rastro.
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    applog::write_now("info", &format!("iniciando (pid {}, {exe})", std::process::id()));
+    // Sem console (`windows_subsystem`), um pânico sairia sem rastro: vai ao log, gravado já (o processo
+    // está morrendo; a fila do log não chegaria ao disco).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        applog::write_now("erro", &format!("pânico: {info}"));
+        default_hook(info);
+    }));
     // `--config` relativo vira absoluto (o Bloco de Notas abriria o arquivo errado).
     let dir = config_arg(std::env::args().skip(1)).and_then(|d| std::path::absolute(d).ok());
     let Some(dir) = dir.or_else(frog_devland_config::default_dir) else {
-        applog::write("erro", "APPDATA ausente; sem config");
+        applog::write_now("erro", "APPDATA ausente; sem config");
         return Ok(());
     };
-    let Some(_instance) = frog_devland_win::instance::acquire("devland-ilhas") else {
-        applog::write("aviso", "o Frog Devland já está rodando");
-        return Ok(());
+    let _instance = match frog_devland_win::instance::acquire("devland-ilhas") {
+        frog_devland_win::instance::Acquired::Mine(l) => l,
+        frog_devland_win::instance::Acquired::Taken => {
+            applog::write_now("aviso", "o Frog Devland já está rodando; esta cópia sai");
+            return Ok(());
+        }
+        frog_devland_win::instance::Acquired::Failed(e) => {
+            applog::write_now("erro", &format!("instância única indisponível ({e}); esta cópia sai"));
+            return Ok(());
+        }
     };
     let mut loaded = initial(&dir);
     // Config de antes da grade: grava `area` (e a ilha de tarefas) uma vez; ainda fora da UI.
@@ -702,6 +736,7 @@ fn main() -> iced::Result {
                 live: BTreeMap::new(),
                 nilo: nilo::Nilo::default(),
                 tasks: tasks::Tasks::default(),
+                claude: claude::Claude::default(),
                 desktop_shown: false,
                 covered: false,
                 screen: true,
@@ -710,6 +745,7 @@ fn main() -> iced::Result {
                 mcp: None,
             };
             app.tasks.set_dark(app.look.dark);
+            app.claude.set_dark(app.look.dark);
             let task = app.reconcile(false);
             (app, task)
         },

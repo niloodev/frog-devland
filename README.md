@@ -24,6 +24,7 @@
   - **Cleanup**: C: drive space, known caches, Docker images, Android emulator wipe, and a one-click **Claude Code** session with a bundled `limpeza-pc` skill for the parts that need judgment.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - A **Task Land island**: kanban boards in the Fluent look of the Dev island, with the task opening in a side panel (multiple boards, drag-and-drop columns and cards, Markdown descriptions with pasted images, labels, priority, due dates, checklists).
+- A **Claude Land island**: your Claude plan limits (5-hour session and weekly, with reset times and toasts at 80% / 95%) read from the Claude Code status line, tokens per day and per project, and your Claude Code sessions (pin favorites, resume in Windows Terminal). Windows and WSL Claude Code are summed; WSL is only read while the distro is running.
 - A **12 × 8 grid** for the islands: each one takes a rectangle of cells and they never overlap. Resize by dragging an edge (it snaps), or press **Win+Shift+G** for layout mode.
 - A local **MCP server** (`http://127.0.0.1:7457/mcp`, loopback only) exposing everything the app knows (system, WSL, Docker, Android, projects, processes, services, windows, ports, layout) plus full Task Land editing; one click in Options registers it with Claude Code.
 - Native and light: no Electron / WebView, idle RAM budget of **≤ 200 MB**, no polling loops (one documented 1 s tick), nothing runs on the UI thread.
@@ -41,13 +42,13 @@
 
 ## Install
 
-1. Download `frog-devland-<version>-windows-x64.exe` from the [latest release](https://github.com/niloodev/frog-devland/releases/latest) (check it against `SHA256SUMS.txt` if you like).
-2. Move it to a folder of your own, e.g. `%LOCALAPPDATA%\Programs\frog-devland\frog-devland.exe`, and run it. It's a single unsigned file, so SmartScreen may ask for confirmation on the first run.
-3. Turn on **Start with Windows** in the Options tab. To update, close the app and replace the `.exe`; your config in `%APPDATA%\frog-devland` stays.
+1. Download `frog-devland-<version>-windows-x64.zip` from the [latest release](https://github.com/niloodev/frog-devland/releases/latest) (check it against `SHA256SUMS.txt` if you like).
+2. Extract both files (`frog-devland.exe` and `frog-statusline.exe`, the Claude Land status line) into a folder of your own, e.g. `%LOCALAPPDATA%\Programs\frog-devland\`, and run `frog-devland.exe`. Keep them in the same folder. They are unsigned, so SmartScreen may ask for confirmation on the first run.
+3. Turn on **Start with Windows** in the Options tab. To update, close the app and replace both `.exe` files; your config in `%APPDATA%\frog-devland` stays.
 
 ## Production
 
-Releases are built by GitHub Actions ([`release.yml`](./.github/workflows/release.yml)) on every `v*` tag: lint, tests, release build, then the `.exe` and its checksum are attached to the release.
+Releases are built by GitHub Actions ([`release.yml`](./.github/workflows/release.yml)) on every `v*` tag: lint, tests, release build, then a `.zip` with both executables and its checksum are attached to the release.
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
@@ -56,10 +57,10 @@ git tag v0.1.0 && git push origin v0.1.0
 Or build the optimized executable locally:
 
 ```bash
-cargo build --release -p frog-devland
+cargo build --release -p frog-devland -p frog-statusline
 ```
 
-The binary is written to `target/release/frog-devland.exe` (single file, no runtime needed). Enable "Start with Windows" in the Options tab.
+The binaries are written to `target/release/` (`frog-devland.exe` and `frog-statusline.exe`, side by side; no runtime needed). Enable "Start with Windows" in the Options tab.
 
 ## Architecture
 

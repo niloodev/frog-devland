@@ -1,0 +1,267 @@
+//! Ligar/desligar a `statusLine` do Claude Code (`~/.claude/settings.json`, no Windows e no WSL) no
+//! `frog-statusline.exe`. Só a chave `statusLine` muda; o resto do arquivo fica como está (ordem das chaves
+//! mantida). Antes de ligar, o arquivo inteiro vai para `settings<tag>.backup.json` e a status line anterior
+//! para `previous-statusline<tag>.json`, em `%LOCALAPPDATA%\frog-devland\claude` (desligar a devolve).
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+/// Teto do `settings.json` lido.
+const MAX_SETTINGS: u64 = 1024 * 1024;
+
+/// Status line configurada hoje.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    /// Nenhuma.
+    None,
+    /// A nossa (`frog-statusline.exe`).
+    Ours,
+    /// Outra (o comando, só para mostrar).
+    Other(String),
+}
+
+/// Comando da status line de um `settings.json` já lido.
+fn current(v: &Value) -> Option<&str> {
+    v.get("statusLine").filter(|s| !s.is_null()).map(|s| s.get("command").and_then(Value::as_str).unwrap_or_default())
+}
+
+/// O comando roda o nosso exe: o programa (1ª palavra, sem aspas) termina em `frog-statusline.exe`.
+/// Um script do usuário que só cita o nome não conta.
+fn is_ours(cmd: &str) -> bool {
+    let c = cmd.trim();
+    let prog = match c.chars().next() {
+        Some(q @ ('"' | '\'')) => c[1..].split(q).next().unwrap_or_default(),
+        _ => c.split_whitespace().next().unwrap_or_default(),
+    };
+    let name = prog.rsplit(['/', '\\']).next().unwrap_or_default();
+    name.eq_ignore_ascii_case(claude_status::EXE) && prog.len() == c.len() - if c.starts_with(['"', '\'']) { 2 } else { 0 }
+}
+
+/// Estado da `statusLine` num `settings.json` já lido.
+pub fn state(v: &Value) -> Line {
+    match current(v) {
+        None => Line::None,
+        Some(cmd) if is_ours(cmd) => Line::Ours,
+        Some(cmd) => Line::Other(cmd.chars().filter(|c| !c.is_control()).take(120).collect()),
+    }
+}
+
+/// Caminho que pode ir num comando de shell sem virar outra coisa (sh e cmd): sem `$`, crase, aspas, `%`,
+/// `!` nem controle.
+fn shell_safe(s: &str) -> bool {
+    !s.chars().any(|c| c.is_control() || matches!(c, '$' | '`' | '"' | '\'' | '%' | '!'))
+}
+
+/// Comando da status line para o `exe` no Windows: barras normais e entre aspas (Git Bash e cmd).
+pub fn command(exe: &Path) -> String {
+    format!("\"{}\"", exe.to_string_lossy().replace('\\', "/"))
+}
+
+/// Põe a nossa status line; devolve a anterior (para guardar).
+pub fn install(v: &mut Value, cmd: &str) -> Result<Option<Value>, String> {
+    let obj = v.as_object_mut().ok_or("settings.json não é um objeto")?;
+    let mut line = Map::new();
+    line.insert("type".into(), Value::String("command".into()));
+    line.insert("command".into(), Value::String(cmd.into()));
+    line.insert("padding".into(), Value::from(0));
+    Ok(obj.insert("statusLine".into(), Value::Object(line)))
+}
+
+/// Tira a nossa e devolve a anterior (se havia).
+pub fn remove(v: &mut Value, previous: Option<Value>) -> Result<(), String> {
+    let obj = v.as_object_mut().ok_or("settings.json não é um objeto")?;
+    match previous {
+        Some(p) if !p.is_null() => {
+            obj.insert("statusLine".into(), p);
+        }
+        _ => {
+            obj.remove("statusLine");
+        }
+    }
+    Ok(())
+}
+
+/// JSON com o recuo que o arquivo já usava (4 ou 2 espaços).
+pub fn render(v: &Value, original: &str) -> Result<String, String> {
+    let indent: &[u8] = if original.contains("\n    \"") { b"    " } else { b"  " };
+    let mut out = Vec::new();
+    let fmt = serde_json::ser::PrettyFormatter::with_indent(indent);
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, fmt);
+    serde::Serialize::serialize(v, &mut ser).map_err(|e| e.to_string())?;
+    out.push(b'\n');
+    String::from_utf8(out).map_err(|e| e.to_string())
+}
+
+/// `~/.claude/settings.json`.
+pub fn path() -> Option<PathBuf> {
+    crate::data::paths::claude_home().map(|h| h.join("settings.json"))
+}
+
+/// Lê o `settings.json` (ausente = objeto vazio). Devolve o texto original junto.
+pub fn read(p: &Path) -> Result<(Value, String), String> {
+    match std::fs::metadata(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Value::Object(Map::new()), String::new())),
+        Err(e) => return Err(e.to_string()),
+        Ok(m) if m.len() > MAX_SETTINGS => return Err("settings.json grande demais".into()),
+        Ok(_) => {}
+    }
+    let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("settings.json inválido: {e}"))?;
+    Ok((v, text))
+}
+
+/// Grava (tmp + rename ao lado). Se o `settings.json` é um link (dotfiles), grava no alvo e o link fica.
+fn write(p: &Path, text: &str) -> Result<(), String> {
+    let target = match std::fs::symlink_metadata(p) {
+        Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(p).map_err(|e| format!("link do settings.json: {e}"))?,
+        _ => p.to_path_buf(),
+    };
+    let tmp = target.with_extension("json.devland.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+/// Um `settings.json` do Claude Code: o do Windows ou o de um `~/.claude` do WSL.
+pub struct Target {
+    /// O arquivo (no WSL, pelo `\\wsl.localhost`).
+    pub settings: PathBuf,
+    /// Comando que aponta para o `frog-statusline.exe` (no WSL, pelo `/mnt/…`).
+    pub command: String,
+    /// Sufixo dos arquivos guardados ("" no Windows, ver [`wsl_tag`]).
+    pub tag: String,
+}
+
+/// `frog-statusline.exe` ao lado do app, num caminho que pode ir no comando.
+pub fn exe() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(claude_status::EXE);
+    if !exe.is_file() {
+        return Err(format!("{} não encontrado ao lado do Frog Devland", claude_status::EXE));
+    }
+    if !shell_safe(&exe.to_string_lossy()) {
+        return Err("a pasta do Frog Devland tem caracteres que a status line não aceita ($, %, !, aspas)".into());
+    }
+    Ok(exe)
+}
+
+/// O do Windows (`~/.claude/settings.json`).
+pub fn windows() -> Result<Target, String> {
+    Ok(Target { settings: path().ok_or("pasta do usuário indisponível")?, command: command(&exe()?), tag: String::new() })
+}
+
+/// Sufixo dos arquivos guardados do WSL (por distro: trocar de distro não devolve a status line errada).
+pub fn wsl_tag(distro: &str) -> String {
+    format!(".wsl.{distro}")
+}
+
+/// O do WSL (`home` = `~/.claude` da distro, pelo `\\wsl.localhost`): o exe do Windows roda pelo interop.
+/// Aspas simples: o `sh` não expande nada dentro delas.
+pub fn wsl(home: &Path, distro: &str) -> Result<Target, String> {
+    let mnt = crate::data::wsl::mnt_path(&exe()?).ok_or("o Frog Devland precisa estar numa unidade local")?;
+    Ok(Target { settings: home.join("settings.json"), command: format!("'{mnt}'"), tag: wsl_tag(distro) })
+}
+
+/// Liga: backup, guarda a anterior, grava. Já é a nossa noutro caminho (app movido): só troca o comando.
+/// `local` = `%LOCALAPPDATA%\frog-devland\claude`. Bloqueia (disco): fora da UI.
+pub fn turn_on(local: &Path, t: &Target) -> Result<Line, String> {
+    let (mut v, original) = read(&t.settings)?;
+    let was_ours = state(&v) == Line::Ours;
+    if was_ours && current(&v) == Some(t.command.as_str()) {
+        return Ok(Line::Ours);
+    }
+    std::fs::create_dir_all(local).map_err(|e| e.to_string())?;
+    if !original.is_empty() {
+        std::fs::write(local.join(format!("settings{}.backup.json", t.tag)), &original).map_err(|e| format!("backup: {e}"))?;
+    }
+    let previous = install(&mut v, &t.command)?;
+    // A anterior só é guardada se não era a nossa (senão desligar devolveria o caminho velho).
+    if !was_ours {
+        let prev = serde_json::to_string(&previous.unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+        std::fs::write(local.join(format!("previous-statusline{}.json", t.tag)), prev).map_err(|e| e.to_string())?;
+    }
+    write(&t.settings, &render(&v, &original)?)?;
+    Ok(Line::Ours)
+}
+
+/// Desliga: devolve a status line anterior (ou nenhuma). Bloqueia (disco): fora da UI.
+pub fn turn_off(local: &Path, settings: &Path, tag: &str) -> Result<Line, String> {
+    let (mut v, original) = read(settings)?;
+    if state(&v) != Line::Ours {
+        return Ok(state(&v));
+    }
+    let prev_path = local.join(format!("previous-statusline{tag}.json"));
+    let previous = crate::data::read_small(&prev_path).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|p| state(&serde_json::json!({ "statusLine": p })) != Line::Ours);
+    remove(&mut v, previous)?;
+    write(settings, &render(&v, &original)?)?;
+    let _ = std::fs::remove_file(prev_path);
+    Ok(state(&v))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_keeps_order_and_previous() {
+        let text = "{\n    \"z\": 1,\n    \"statusLine\": {\"type\": \"command\", \"command\": \"bash x.sh\"},\n    \"a\": [1, 2]\n}";
+        let mut v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(state(&v), Line::Other("bash x.sh".into()));
+        let prev = install(&mut v, &command(Path::new(r"C:\a b\frog-statusline.exe"))).unwrap();
+        assert_eq!(state(&v), Line::Ours);
+        assert_eq!(v["statusLine"]["command"], "\"C:/a b/frog-statusline.exe\"");
+        let out = render(&v, text).unwrap();
+        assert!(out.find("\"z\"").unwrap() < out.find("\"a\"").unwrap(), "ordem mantida: {out}");
+        assert!(out.contains("\n    \"z\""), "recuo de 4 mantido");
+        remove(&mut v, prev).unwrap();
+        assert_eq!(state(&v), Line::Other("bash x.sh".into()));
+    }
+
+    #[test]
+    fn remove_without_previous_drops_key() {
+        let mut v = serde_json::json!({ "x": true });
+        assert_eq!(state(&v), Line::None);
+        let prev = install(&mut v, "\"C:/f/frog-statusline.exe\"").unwrap();
+        assert!(prev.is_none());
+        remove(&mut v, prev).unwrap();
+        assert_eq!(v, serde_json::json!({ "x": true }));
+        assert!(install(&mut serde_json::json!([1]), "x").is_err(), "raiz que não é objeto");
+    }
+
+    #[test]
+    fn turn_on_moves_path_and_turn_off_restores() {
+        let dir = std::env::temp_dir().join(format!("devland-claude-settings-{}", std::process::id()));
+        let local = dir.join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        let settings = dir.join("settings.json");
+        std::fs::write(&settings, "{\n  \"statusLine\": {\"type\": \"command\", \"command\": \"bash mine.sh\"},\n  \"x\": 1\n}").unwrap();
+        let t = |cmd: &str| Target { settings: settings.clone(), command: cmd.into(), tag: String::new() };
+        assert_eq!(turn_on(&local, &t("\"C:/old/frog-statusline.exe\"")).unwrap(), Line::Ours);
+        // App movido: o comando troca, e a anterior guardada continua sendo a do usuário.
+        assert_eq!(turn_on(&local, &t("\"C:/new/frog-statusline.exe\"")).unwrap(), Line::Ours);
+        let (v, _) = read(&settings).unwrap();
+        assert_eq!(v["statusLine"]["command"], "\"C:/new/frog-statusline.exe\"");
+        assert_eq!(turn_off(&local, &settings, "").unwrap(), Line::Other("bash mine.sh".into()));
+        let (v, _) = read(&settings).unwrap();
+        assert_eq!(v["x"], 1, "o resto do arquivo fica");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ours_only_when_it_runs_our_exe() {
+        assert!(is_ours("\"C:/a b/frog-statusline.exe\""));
+        assert!(is_ours("'/mnt/c/x/frog-statusline.exe'"));
+        assert!(is_ours("C:/x/FROG-STATUSLINE.EXE"));
+        assert!(!is_ours("bash ~/sl.sh frog-statusline.exe"), "script do usuário que só cita o nome");
+        assert!(!is_ours("\"C:/x/frog-statusline.exe\" && rm x"));
+        assert!(!is_ours("frog-statusline.exe.bak"));
+    }
+
+    #[test]
+    fn shell_unsafe_paths_refused() {
+        assert!(shell_safe(r"C:\Users\eu\Programs\frog-devland\frog-statusline.exe"));
+        for bad in [r"C:\x\$(calc)\a.exe", r"C:\a%PATH%b\a.exe", r"C:\it's\a.exe", "C:\\a`b\\a.exe", r"C:\a!b\a.exe"] {
+            assert!(!shell_safe(bad), "{bad}");
+        }
+    }
+}

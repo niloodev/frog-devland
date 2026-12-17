@@ -17,6 +17,7 @@ mod views_cleanup;
 mod views_dev;
 mod views_procs;
 
+pub use actions::{claude_exe, claude_resume, claude_resume_wsl, distro_running_checked, session_id_ok, wsl_home};
 pub use options::Ctx;
 
 use frog_devland_config::Nilo as Cfg;

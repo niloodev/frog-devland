@@ -8,13 +8,28 @@ use windows::core::HSTRING;
 /// Posse do mutex; liberado no Drop (ou pelo SO se o processo morrer).
 pub struct InstanceLock(#[allow(dead_code)] OwnedHandle);
 
-/// `Some` se esta é a única instância com `name` (prefixo `Local\` aplicado).
-pub fn acquire(name: &str) -> Option<InstanceLock> {
+/// Resultado de [`acquire`].
+pub enum Acquired {
+    /// Esta é a única instância.
+    Mine(InstanceLock),
+    /// Outra instância já tem o mutex.
+    Taken,
+    /// O Windows não criou o mutex (a mensagem diz por quê).
+    Failed(String),
+}
+
+/// Tenta ser a única instância com `name` (prefixo `Local\` aplicado).
+pub fn acquire(name: &str) -> Acquired {
     let name = HSTRING::from(format!(r"Local\{name}"));
-    // SAFETY: nome válido; handle devolvido passa a ter dono RAII imediatamente.
+    // SAFETY: nome válido; handle devolvido passa a ter dono RAII imediatamente. O `GetLastError` vem logo
+    // depois do `CreateMutexW`, sem outra chamada da API no meio.
     unsafe {
-        let h = CreateMutexW(None, true, &name).ok()?;
+        let h = match CreateMutexW(None, true, &name) {
+            Ok(h) => h,
+            Err(e) => return Acquired::Failed(e.message()),
+        };
+        let exists = GetLastError() == ERROR_ALREADY_EXISTS;
         let owned = OwnedHandle::from_raw_handle(h.0);
-        (GetLastError() != ERROR_ALREADY_EXISTS).then_some(InstanceLock(owned))
+        if exists { Acquired::Taken } else { Acquired::Mine(InstanceLock(owned)) }
     }
 }

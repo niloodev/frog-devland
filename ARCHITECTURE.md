@@ -16,6 +16,8 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 | `frog-devland-ui` | `Look` (tema + cores do sistema → tokens Fluent), texto, cartão, botões, `meter`, `sparkline`, tokens `raised`/`flyout`/`tone*`, `kit` (trilho, seletor de sub-abas, pesquisa, painéis, linhas, esqueleto, avisos, chips), ícones (Segoe Fluent do sistema) |
 | `crates/modules/nilo` | ilha Dev (ver `nilo/SUMMARY.md`) |
 | `crates/modules/tasks` | ilha Task Land: quadros kanban no visual Fluent da Dev, tarefa em painel lateral (ver `tasks/SUMMARY.md`) |
+| `crates/modules/claude` | ilha Claude Land: limites (status line do Claude Code), tokens e sessões, Windows + WSL (ver `claude/SUMMARY.md`) |
+| `crates/claude-status` + bin `app/frog-statusline` | puro: entrada da status line → `status.json`; o bin lê o stdin (≤ 64 KiB), grava (tmp por PID + rename) e imprime a linha; nunca falha alto |
 | `frog-devland-mcp` | servidor MCP local (Streamable HTTP em `127.0.0.1`, JSON-RPC; ver `frog-devland-mcp/SUMMARY.md`) |
 
 ## Threads
@@ -25,16 +27,17 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 | `devland-exec` | futures (1 thread) | sempre |
 | `devland-display` | `GetMessageW` (janela oculta: `WM_HOTKEY` Win+Shift+D e G, `WM_DISPLAYCHANGE`, `WM_SETTINGCHANGE`, tela apagada `GUID_CONSOLE_DISPLAY_STATE`, sessão bloqueada `WTS`) | com alguma ilha |
 | `devland-winevents` | `GetMessageW` (hooks de janela; rajadas agrupadas em 150 ms; `Event::Windows` e o hook de títulos só com Processos › Apps à vista) | com alguma ilha |
-| `devland-menu` | laço modal do menu | curta (botão direito em Processos › Apps, menus da Task Land) |
+| `devland-menu` | laço modal do menu | curta (botão direito em Processos › Apps, menus da Task Land, "···" da Claude Land) |
 | `devland-nilo` | `sleep(1 s)` (exceção documentada, ADR 0002; portas a cada 5 com Geral à vista, processos e serviços a cada 2 com a sub-aba à vista); pausada: `Condvar` | com ilha Dev aberta (pausada se coberta/tela apagada/bloqueada) |
 | `devland-watch` (+ thread do notify) | `ReadDirectoryChangesW`; debounce 150 ms, parse ali | sempre |
 | `devland-log` | canal | ao 1º log |
 | `devland-anim` | `sleep` 16/33 ms | só enquanto algo anima com a ilha visível |
 | `devland-docker` (+ `-ev`) | leitura bloqueante do `docker events` | ilha visível e WSL + distro rodando |
-| `devland-io` | — | curta (Task Land: ler/gravar `tasks.json`, imagens e colar; registrar o MCP (`claude mcp add`); janelas, bandeja, ícones e descrições, `kill_all`, disco, adb, pastas, versões, Opções, gravar config, iniciar/parar serviço (UAC do `sc.exe` se negado), `fstrim` do disco esparso, diskpart elevado — espera o UAC; Limpeza: tamanhos, `docker system df`/prune, limpar caches, wipe, preparar a pasta do Claude) |
+| `devland-io` | — | curta (Task Land: ler/gravar `tasks.json`, imagens e colar; registrar o MCP (`claude mcp add`); janelas, bandeja, ícones e descrições, `kill_all`, disco, adb, pastas, versões, Opções, gravar config, iniciar/parar serviço (UAC do `sc.exe` se negado), `fstrim` do disco esparso, diskpart elevado — espera o UAC; Limpeza: tamanhos, `docker system df`/prune, limpar caches, wipe, preparar a pasta do Claude; Claude Land: índice dos transcripts, `status.json`, plano, `settings.json`, pins, ligar/desligar a status line, `wsl --list --running`) |
 | `devland-mcp` | `accept` bloqueante (`tiny_http`) | com `[mcp] enabled` (padrão); pedidos à UI por canal (teto 10 s) |
-| `devland-wait` | `sleep` (uma por rajada) | Task Land: grava `tasks.json` 400 ms depois da última mudança |
-| `devland-launch` | — | curta (link `http(s)` da descrição de tarefa, terminais, `wsl --shutdown`, `docker stop/start/restart/logs`, `compose -p`, emulador, `adb emu kill`, VS Code, Claude Code (WT), Explorer, navegador, toasts, encerrar processo) |
+| `devland-wait` | `sleep` | Task Land: grava `tasks.json` 400 ms depois da última mudança (uma por rajada); Claude Land: dorme até o reset de cada janela de limite (uma por janela) e tira o aviso de erro após 8 s |
+| `devland-claude-watch` (+ thread do notify) | `ReadDirectoryChangesW` (rajada: 700 ms de silêncio, no máx. 2 s) | com a Claude Land: `status.json`, `~/.claude` (settings, credenciais), `projects` (recursivo), `sessions`; pasta criada depois só vale ao reiniciar a ilha |
+| `devland-launch` | — | curta (link `http(s)` da descrição de tarefa, terminais, `wsl --shutdown`, `docker stop/start/restart/logs`, `compose -p`, emulador, `adb emu kill`, VS Code, Claude Code (WT; retomar sessão no Windows ou no WSL), Explorer, navegador, toasts, encerrar processo) |
 
 ## Fluxos
 - **Ilha**: `reconcile` → `window::open` (oculta) → `style_task`: estilo (`TOOLWINDOW`, `NOACTIVATE`), camada (fundo da ordem Z, pinada pela subclass), células da grade no monitor (`monitors::place_cells`), bordas que redimensionam (`set_resize_edges`), DWM (Mica/Acrylic só na GPU, cantos `Round`, escuro) → mostra.
@@ -53,6 +56,7 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 - **Dev**: amostra 1 s → `Msg::Sample`; Docker por eventos; Android, Projetos e Limpeza sob demanda; ações destrutivas = segurar 0,9 s (apagar arquivos: só a aba Limpeza; regras em `nilo/SUMMARY.md`). Detalhes em `crates/modules/nilo/SUMMARY.md`.
 - **Teclado**: campo de texto aberto (Dev: pesquisa; Task Land: qualquer campo) → `keyboard_wanted()` do módulo → app `style::set_keyboard(true)` só nas janelas daquele módulo (tira `NOACTIVATE`, ativa a ilha sob o cursor, senão a 1ª) e assina `Unfocused`; Esc, Enter, clicar fora ou ilha coberta → `set_keyboard(false)`. Fora disso a ilha nunca pega o foco.
 - **Task Land**: store em memória na UI (dona); toda mudança é `tasks::store::Op` (UI e MCP); `tasks.json` gravado em `devland-io` (tmp + rename) 400 ms após a última mudança; imagens (Ctrl+V na descrição → `clipboard::image` → PNG) em `tasks\img`, decodificadas só as da tarefa aberta (painel); cartões sem capa. Detalhes em `crates/modules/tasks/SUMMARY.md`.
+- **Claude Land**: `frog-statusline.exe` (status line do Claude Code no Windows e no WSL, ligada pela ilha com confirmação) grava `status.json` → vigia → ilha; toasts em 80/95% e no reset (despertador). Transcripts → índice incremental em `devland-io`, só com a ilha visível: varredura completa no início (Windows, depois WSL); depois só os `.jsonl` que o vigia apontou e, do WSL (não vigiado), o `transcript_path` que a status line de lá manda. WSL só com a distro rodando (consultada antes de cada acesso). Detalhes em `crates/modules/claude/SUMMARY.md`.
 - **MCP**: `Subscription::run_with(port, mcp::events)` sobe o servidor (`devland-mcp`); `devland_*` leem o sistema na própria thread (processos, serviços, janelas, portas, disco) ou pedem à UI o que ela já tem (`Nilo::mcp_snapshot`, `devland_get_layout`); `tasks_*` vão à UI (`Msg::Mcp`), que aplica a `Op`, grava e redesenha. Porta/ligado mudaram → a assinatura troca e o servidor antigo cai. ADR 0003.
 
 ## Invariantes
@@ -61,9 +65,10 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 - Com o WSL (ou a distro) desligado, nada chama `wsl -d` nem toca `\\wsl.localhost` (não religa). WSL = só `vmmemWSL` (`vmmem` pode ser outra VM).
 - Processo filho longo (`docker events`) só enquanto vale a condição; morto no `Drop`.
 - Dados do Android seguem as variáveis do SDK (`ANDROID_AVD_HOME`, `ANDROID_USER_HOME`; só caminho local) e `%TEMP%`; programas, nunca.
-- Config só é gravada por `edit::apply`. Fora dela, o app só grava em `%APPDATA%\frog-devland` / `%LOCALAPPDATA%\frog-devland` (log, estado, `cleanup.log`, pasta do Claude); `limpeza\NOTAS.md` é do usuário e nunca é sobrescrito. Tudo o que o app usa vem do repo (a skill da limpeza vai embutida). Registro: só HKCU (Run, AppUserModelId). UAC só para compactar o disco não esparso do WSL, com ele parado (esparso: `fstrim` sem admin), e para iniciar/parar serviço negado ao usuário (`sc.exe`).
+- Config só é gravada por `edit::apply`. Fora dela, o app só grava em `%APPDATA%\frog-devland` / `%LOCALAPPDATA%\frog-devland` (log, estado, `cleanup.log`, pasta do Claude; exceção: a chave `statusLine` da Claude Land, abaixo); `limpeza\NOTAS.md` é do usuário e nunca é sobrescrito. Tudo o que o app usa vem do repo (a skill da limpeza vai embutida). Registro: só HKCU (Run, AppUserModelId). UAC só para compactar o disco não esparso do WSL, com ele parado (esparso: `fstrim` sem admin), e para iniciar/parar serviço negado ao usuário (`sc.exe`).
 - PATH só serve para achar o `.exe` e ler a versão do recurso; nada é executado por ele.
 - `nvml.dll` só de System32.
 - MCP só em loopback, sem token; nenhuma ferramenta muda o sistema (encerrar, parar, limpar ficam só na UI com "segurar"). ADR 0003.
 - Task Land só grava em `%APPDATA%\frog-devland\tasks` (`tasks.json`, `img\`); imagem só com nome `[0-9a-f]{1,32}.png`, sem seguir link.
+- Claude Land só grava em `%APPDATA%\frog-devland\claude` (`status.json`, `alerts.json`, `pins.json`), `%LOCALAPPDATA%\frog-devland\claude-land` (índice, backups) e, com confirmação, na chave `statusLine` do `settings.json` do Claude Code no Windows e, com a distro rodando, no do usuário padrão do WSL; nunca lê o token OAuth (do `.credentials.json` só `subscriptionType`/`rateLimitTier`).
 - Captura do renderer (`debug-shot`) não existe no build normal.

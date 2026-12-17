@@ -5,12 +5,12 @@ use crate::{Msg, Nilo, SPIN, WslOp, frac, gib, gib_n, pct};
 use frog_devland_ui::icons::{self, Icon};
 use frog_devland_ui::{self as ui, Look, kit};
 use frog_devland_win::sysinfo::{Sample, Wsl};
-use iced::widget::{Row, button, container};
+use iced::widget::{Row, container};
 use iced::{Alignment, Element, Length};
 
 /// Colunas da linha de métrica: rótulo (com a temperatura da GPU) e valor (alinhado à direita).
-const LABEL_W: f32 = 76.0;
-const VALUE_W: f32 = 96.0;
+const LABEL_W: f32 = ui::METRIC_LABEL_W;
+const VALUE_W: f32 = ui::METRIC_VALUE_W;
 
 /// Linha do painel Portas: do Windows (tabela TCP) ou publicada por um container.
 #[derive(Clone, Copy)]
@@ -191,10 +191,7 @@ impl Nilo {
 
 /// Botão compacto (ícone + rótulo, 28). `accent` = principal; `None` = desabilitado.
 pub(crate) fn action<'a>(l: &Look, i: Icon, label: &'a str, m: Option<Msg>, accent: bool) -> iced::widget::Button<'a, Msg> {
-    let fg = if m.is_none() { l.text_tertiary() } else if accent { l.on_accent } else { l.text() };
-    let content = Row::new().push(icons::icon(i, ui::ICON, fg)).push(ui::body(l, label).color(fg)).spacing(ui::GAP).align_y(Alignment::Center);
-    let b = button(container(content).center_x(Length::Fill).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press_maybe(m);
-    if accent { b.style(ui::button_accent(l)) } else { b.style(ui::button_subtle(l, false)) }
+    kit::action(l, i, label, m, accent)
 }
 
 /// Botão dos avisos que se resolvem no `config.toml`.

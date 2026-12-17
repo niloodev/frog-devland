@@ -53,6 +53,17 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 | Atenção / erro | `l.caution()` / `l.critical()` (só para isso) |
 | Conteúdo do usuário com cor própria (bolinha da coluna, etiquetas, prioridade da Task Land) | tons do Notion (`l.tone*`); não são estado do sistema |
 
+## Claude Land
+| Peça | Padrão |
+|---|---|
+| Estrutura | cartão "Limites" fixo no topo; `selector_bar` Uso \| Sessões; o cartão da sub-aba estica até o fim e só ele rola (cabeçalho fixo) |
+| Limite | a linha de métrica da Dev (Memória): rótulo secundário (76), % em `body` na coluna de valores (96, à direita; cor de nível só ≥ 80%) e `meter` no resto; embaixo, legenda terciária "Janela de 5 h · renova às 15:00"; reset passado = 0% "renovou…". **Nunca número grande** (`subtitle`/hero) |
+| Horários | absolutos ("às 15:30", "amanhã às 09:00", "qui às 18:30"), nunca "há X min" (pediria um relógio) |
+| Gráfico de dias | colunas sem canvas (vão `SPACE_XS`), hoje no destaque cheio e os outros a 50% (65% no claro, senão somem no cartão branco); dia vazio = traço no tom do trilho; dica com o dia e o total; eixo só com o 1º dia e "hoje" |
+| Sessões | "Fixadas" (subcabeçalho) no topo e "Recentes" depois (abertas primeiro); alfinete por linha: solto em terciário, fixada cheio no destaque; ▷ retoma; sem título = "Sem título" em secundário e o projeto na 2ª linha |
+| Erro de ação | aviso no cartão de onde a ação saiu, título pela origem ("Não deu para retomar a sessão"), detalhe em `critical`; leitura que falhou tem "Tentar de novo" |
+| Mudar arquivo de outro programa | aviso com o botão da ação; confirmação inline (aviso + Ligar/Cancelar, mesma largura), nunca modal; "Ligando…/Desligando…" com barra indeterminada |
+
 ## Task Land (Fluent, como a Dev)
 | Peça | Padrão |
 |---|---|

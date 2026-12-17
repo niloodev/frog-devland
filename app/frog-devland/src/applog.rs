@@ -38,17 +38,30 @@ fn sender() -> Option<&'static SyncSender<String>> {
     .as_ref()
 }
 
-/// Enfileira uma linha (`nível: mensagem`); fila cheia (64) descarta. Uma entrada por linha.
-pub fn write(level: &str, msg: &str) {
-    eprintln!("[frog-devland] {level}: {msg}");
+/// Linha pronta: `<unix> nível: mensagem` numa linha só (erros do TOML vêm multilinha), com teto.
+fn line(level: &str, msg: &str) -> String {
     let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    // Erros do TOML vêm multilinha.
     let mut one = msg.split_whitespace().collect::<Vec<_>>().join(" ");
     if let Some((i, _)) = one.char_indices().nth(MAX_LINE) {
         one.truncate(i);
         one.push_str(" …");
     }
+    format!("{ts} {level}: {one}")
+}
+
+/// Enfileira uma linha (`nível: mensagem`); fila cheia (64) descarta. Uma entrada por linha.
+pub fn write(level: &str, msg: &str) {
+    eprintln!("[frog-devland] {level}: {msg}");
     if let Some(tx) = sender() {
-        let _ = tx.try_send(format!("{ts} {level}: {one}"));
+        let _ = tx.try_send(line(level, msg));
+    }
+}
+
+/// Grava já, na thread atual. Só no início do `main`, antes da UI: uma saída logo depois (outra instância,
+/// sem pasta) perderia a linha enfileirada em [`write`], já que o processo acaba antes da thread do log.
+pub fn write_now(level: &str, msg: &str) {
+    eprintln!("[frog-devland] {level}: {msg}");
+    if let Some(p) = path() {
+        append(&p, &line(level, msg));
     }
 }

@@ -71,3 +71,42 @@ pub fn today() -> (u16, u8, u8) {
     let t = unsafe { GetLocalTime() };
     (t.wYear, t.wMonth as u8, t.wDay as u8)
 }
+
+/// Hora local de um instante Unix (segundos), com o fuso e o horário de verão do Windows naquela data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+/// [`LocalTime`] de `secs` (Unix). `None` antes de 1970 ou se a conversão falhar.
+pub fn local_time(secs: i64) -> Option<LocalTime> {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // FILETIME: intervalos de 100 ns desde 1601-01-01 (11 644 473 600 s antes de 1970).
+    let ticks = u64::try_from(secs).ok()?.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: structs locais passadas por referência; as duas funções só leem a entrada e escrevem a saída.
+    unsafe {
+        FileTimeToSystemTime(&ft, &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
+    }
+    Some(LocalTime { year: local.wYear, month: local.wMonth as u8, day: local.wDay as u8, hour: local.wHour as u8, minute: local.wMinute as u8 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_time_converts() {
+        let t = local_time(1_700_000_000).expect("data válida");
+        // 2023-11-14 22:13 UTC: em qualquer fuso cai em 14 ou 15 de novembro.
+        assert!(t.year == 2023 && t.month == 11 && (14..=15).contains(&t.day));
+        assert!(local_time(-1).is_none());
+    }
+}

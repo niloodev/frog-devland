@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app/frog-devland", "crates/frog-devland-win", "crates/frog-devland-config", "crates/frog-devland-ui", "crates/frog-devland-mcp", "crates/modules/nilo", "crates/modules/tasks"]
+members = ["app/frog-devland", "crates/frog-devland-win", "crates/frog-devland-config", "crates/frog-devland-ui", "crates/frog-devland-mcp", "crates/modules/nilo", "crates/modules/tasks", "crates/modules/claude", "crates/claude-status", "app/frog-statusline"]
 
 [workspace.package]
 edition = "2024"
@@ -17,6 +17,8 @@ frog-devland-ui = { path = "crates/frog-devland-ui" }
 frog-devland-mcp = { path = "crates/frog-devland-mcp" }
 nilo = { path = "crates/modules/nilo" }
 tasks = { path = "crates/modules/tasks" }
+claude = { path = "crates/modules/claude" }
+claude-status = { path = "crates/claude-status" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"   # frog-devland-win não herda: é o único crate com FFI

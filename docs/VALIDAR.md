@@ -1,5 +1,15 @@
 # Validação visual (acumulada)
 
+## I9: Claude Land (2026-12-17)
+- [x] **Ligar** (Limites): pede confirmação; grava a `statusLine` no Windows e no WSL (backup em `%LOCALAPPDATA%\frog-devland\claude-land`). Feito pelo usuário em 2026-12-17.
+- [ ] **Limites**: linha compacta como a de Memória da Dev (sem número grande); Sessão e Semana batem com o `/usage`; "renova às…" certo; ≥ 80% em amarelo, ≥ 95% em vermelho.
+- [ ] **Avisos**: toast ao passar de 80% e 95% (uma vez por faixa) e "renovado" no reset; desligando "Notificações" nas Opções, nada aparece.
+- [ ] **Uso**: Hoje / 7 dias, colunas dos 14 dias (dica com o total), projetos dos 7 dias somando Windows e WSL.
+- [ ] **Sessões**: alfinete fixa no topo ("Fixadas") e solta; abertas (só as do Windows) com bolinha; as do WSL com "WSL"; ▷ retoma no Terminal (no WSL, na distro).
+- [ ] **WSL desligado**: a ilha não religa a distro (nem ao ligar/desligar a status line); os números do WSL já lidos continuam.
+- [ ] **··· › Desligar**: "Desligando…" e devolve a status line anterior (Windows; WSL só com a distro rodando).
+- [ ] Claro e escuro; ilha estreita (3 colunas): cabeçalho de Limites numa linha só.
+
 ## I8.3: tela cinza no resize e hierarquia visual (2026-12-12)
 Arrasto refeito (o laço modal do Windows parava o app): conferido com mouse real (grade na tela em 34 ms, com o botão apertado) e validado pelo usuário. Mensagens simuladas não bastam para testar isto.
 - [x] **Clicar na borda sem arrastar** (rápido e devagar, várias vezes): nada fica na tela.

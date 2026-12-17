@@ -11,6 +11,7 @@ frog-devland-config.workspace = true
 frog-devland-ui.workspace = true
 nilo.workspace = true
 tasks.workspace = true
+claude.workspace = true
 frog-devland-mcp.workspace = true
 serde_json = "1"
 

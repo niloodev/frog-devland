@@ -123,6 +123,16 @@ pub const SERVER: Icon = Icon("\u{E968}");
 pub const ARROW_LEFT: Icon = Icon("\u{E72B}");
 /// Seta à direita (mover).
 pub const ARROW_RIGHT: Icon = Icon("\u{E72A}");
+/// Velocímetro (limites de uso).
+pub const GAUGE: Icon = Icon("\u{EC4A}");
+/// Gráfico de área (uso por dia).
+pub const CHART: Icon = Icon("\u{E9D2}");
+/// Histórico (sessões).
+pub const HISTORY: Icon = Icon("\u{E81C}");
+/// Alfinete (fixar).
+pub const PIN: Icon = Icon("\u{E718}");
+/// Alfinete cheio (fixada).
+pub const PINNED: Icon = Icon("\u{E841}");
 
 static FAMILY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 

@@ -569,3 +569,11 @@ pub const BUTTON_W: f32 = 88.0;
 pub fn busy<'a, M: 'a>(l: &Look, label: &'a str, phase: f32) -> Element<'a, M> {
     Column::new().push(caption(l, label)).push(crate::indeterminate(l, phase)).spacing(SPACE_XS).width(Length::Fill).into()
 }
+
+/// Botão compacto de ação (ícone + rótulo, altura `CONTROL_H`). `accent` = principal; `None` = desabilitado.
+pub fn action<'a, M: Clone + 'a>(l: &Look, i: Icon, label: &'a str, m: Option<M>, accent: bool) -> button::Button<'a, M> {
+    let fg = if m.is_none() { l.text_tertiary() } else if accent { l.on_accent } else { l.text() };
+    let content = Row::new().push(icons::icon(i, crate::ICON, fg)).push(crate::body(l, label).color(fg)).spacing(crate::GAP).align_y(Alignment::Center);
+    let b = button(container(content).center_x(Length::Fill).center_y(Length::Fill)).height(crate::CONTROL_H).padding([0.0, PAD]).on_press_maybe(m);
+    if accent { b.style(crate::button_accent(l)) } else { b.style(crate::button_subtle(l, false)) }
+}

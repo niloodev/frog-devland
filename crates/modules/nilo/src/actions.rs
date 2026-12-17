@@ -53,6 +53,16 @@ pub fn distro_running_checked(distro: &str) -> Option<bool> {
     Some(running_in(&crate::docker::decode(&out), distro))
 }
 
+/// `$HOME` do usuário padrão da distro (`wsl -d <distro> --exec printenv HOME`). Só chamar com a distro
+/// rodando (o comando a ligaria). Bloqueia: fora da UI.
+pub fn wsl_home(distro: &str) -> Option<String> {
+    let wsl = wsl_exe()?;
+    let (ok, out, _) = launch::output(&wsl, &["-d", distro, "--exec", "printenv", "HOME"], 4096).ok()?;
+    let h = String::from_utf8(out).ok()?.trim().to_owned();
+    let safe = h.starts_with('/') && h.len() <= 256 && !h.split('/').any(|p| p == "..") && h.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    (ok && safe).then_some(h)
+}
+
 /// `distro` aparece na saída do `wsl --list --quiet`. Puro.
 fn running_in(list: &str, distro: &str) -> bool {
     list.lines().any(|l| l.trim().trim_matches('\u{feff}').eq_ignore_ascii_case(distro))
@@ -145,6 +155,39 @@ pub fn claude_cleanup(claude: PathBuf, dir: PathBuf) -> Result<(), String> {
     let args = ["new-tab", "--title", "Limpeza", "-d", &d, &claude.to_string_lossy(), "/limpeza-pc"].map(|s| s.to_string()).to_vec();
     open(Target::Exe(wt, args), "claude");
     Ok(())
+}
+
+/// Retoma a sessão `id` do Claude Code numa aba nova do Windows Terminal na pasta `dir` (`--resume`).
+/// `id` = UUID da sessão (hex e `-`); título só exibição (sem `;`, até 60 caracteres).
+pub fn claude_resume(claude: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
+    let wt = wt_exe().ok_or("Windows Terminal não encontrado")?;
+    let d = dir.to_string_lossy().into_owned();
+    let local = crate::android::local_path;
+    if !session_id_ok(id) || d.contains(';') || claude.to_string_lossy().contains(';') || !local(&dir) || !local(&claude) || !dir.is_dir() {
+        return Err("sessão ou pasta inválida".into());
+    }
+    // Sem `;` (separa subcomandos no `wt`) e sem `-` no início (o `wt` leria como opção).
+    let title: String = title.chars().filter(|c| *c != ';' && !c.is_control()).take(60).collect::<String>().trim_start_matches(['-', ' ']).to_owned();
+    let title = if title.trim().is_empty() { "Claude".to_owned() } else { title };
+    let args = ["new-tab", "--title", &title, "-d", &d, &claude.to_string_lossy(), "--resume", id].map(|s| s.to_string()).to_vec();
+    open(Target::Exe(wt, args), "claude --resume");
+    Ok(())
+}
+
+/// Retoma a sessão `id` do Claude Code do WSL: aba nova do WT no `profile`, `wsl -d <distro> --cd <dir>`
+/// rodando `claude --resume <id>` num shell de login (o PATH do usuário acha o `claude`).
+pub fn claude_resume_wsl(profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
+    let (wt, wsl) = (wt_exe().ok_or("Windows Terminal não encontrado")?, wsl_exe().ok_or("wsl.exe não encontrado")?);
+    let mut args = wsl_terminal_args(&wsl, profile, distro, dir).filter(|_| session_id_ok(id)).ok_or("sessão, distro ou pasta inválida")?;
+    // O id já foi validado (só hex e `-`): não há como virar outro comando no shell.
+    args.extend(["--".into(), "bash".into(), "-lc".into(), format!("exec claude --resume {id}")]);
+    open(Target::Exe(wt, args), "claude --resume (WSL)");
+    Ok(())
+}
+
+/// Id de sessão do Claude Code: 8–64 de hex e `-`, sem começar com `-` (não vira opção).
+pub fn session_id_ok(id: &str) -> bool {
+    (8..=64).contains(&id.len()) && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// `wsl.exe --shutdown` (sem janela).
@@ -341,6 +384,14 @@ pub fn localhost(port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_ids() {
+        assert!(session_id_ok("c00ea624-a8e4-4eb5-afe4-772481c7b033"));
+        assert!(!session_id_ok("--dangerously-skip-permissions"), "não vira opção");
+        assert!(!session_id_ok("abc"), "curto");
+        assert!(!session_id_ok("c00ea624 & calc"), "só hex e -");
+    }
 
     #[test]
     fn running_list() {

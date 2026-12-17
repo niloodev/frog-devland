@@ -212,6 +212,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
+name = "claude"
+version = "0.5.0"
+dependencies = [
+ "claude-status",
+ "frog-devland-ui",
+ "frog-devland-win",
+ "iced",
+ "memchr",
+ "nilo",
+ "notify",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "claude-status"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -606,6 +629,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 name = "frog-devland"
 version = "0.5.0"
 dependencies = [
+ "claude",
  "embed-resource",
  "frog-devland-config",
  "frog-devland-mcp",
@@ -649,6 +673,14 @@ name = "frog-devland-win"
 version = "0.5.0"
 dependencies = [
  "windows 0.62.2",
+]
+
+[[package]]
+name = "frog-statusline"
+version = "0.5.0"
+dependencies = [
+ "claude-status",
+ "frog-devland-win",
 ]
 
 [[package]]
@@ -2327,6 +2359,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

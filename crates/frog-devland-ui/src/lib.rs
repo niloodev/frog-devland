@@ -340,6 +340,9 @@ pub const ROW_H_2: f32 = 40.0;
 pub const ROW_H_3: f32 = 48.0;
 /// Linha de métrica (rótulo, valor, gráfico).
 pub const METRIC_H: f32 = 28.0;
+/// Colunas da linha de métrica: rótulo e valor (alinhado à direita). Dev › Sistema e Claude Land › Limites.
+pub const METRIC_LABEL_W: f32 = 76.0;
+pub const METRIC_VALUE_W: f32 = 96.0;
 /// Margem da janela.
 pub const WIN_PAD: f32 = 8.0;
 /// Trilho de navegação: largura e item (quadrado).
