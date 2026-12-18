@@ -210,10 +210,15 @@ pub struct Usage {
 
 const WEEKDAYS: [&str; 7] = ["qui", "sex", "sáb", "dom", "seg", "ter", "qua"]; // 1970-01-01 foi quinta
 
-/// Monta as sessões a partir do índice.
-pub fn summarize(i: &Index, live: &[Live], now: i64, pins: &[String]) -> Usage {
+/// Pasta no formato de comparação (sem barra no fim, `\`, minúsculas): `C:/Users/x/swamp/` = `c:\users\x\swamp`.
+pub fn norm_cwd(p: &str) -> String {
+    p.trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
+}
+
+/// Monta as sessões a partir do índice, sem as das pastas em `hide` (já passadas por [`norm_cwd`]).
+pub fn summarize(i: &Index, live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
-    let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty();
+    let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty() && !hide.contains(&norm_cwd(&s.cwd));
     let mut pinned: Vec<&Session> = i.sessions.values().filter(ok).filter(|s| pins.contains(&s.id)).collect();
     pinned.sort_by_key(|s| std::cmp::Reverse(s.last));
     let mut recent: Vec<&Session> = i.sessions.values().filter(ok).filter(|s| !pins.contains(&s.id)).collect();
@@ -398,7 +403,9 @@ mod tests {
         let mut i = Index::default();
         i.sessions.insert("a".into(), Session { id: "a".into(), cwd: r"C:\p\frog".into(), last: 10, ..Session::default() });
         i.sessions.insert("b".into(), Session { id: "b".into(), cwd: r"C:\p\site".into(), last: 20, ..Session::default() });
-        let u = summarize(&i, &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()]);
+        let u = summarize(&i, &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()], &[]);
+        let sem_site = summarize(&i, &[], 0, &[], &[norm_cwd("C:/P/Site/")]);
+        assert!(sem_site.sessions.iter().all(|s| s.id != "b"), "pasta escondida (o lar do Wooglet) não entra");
         assert_eq!((u.sessions[0].id.as_str(), u.sessions[0].pinned), ("b", true), "fixada primeiro");
         assert_eq!(u.sessions[0].project, "site");
         assert_eq!((u.sessions[1].id.as_str(), u.sessions[1].live), ("a", Some(true)), "depois as recentes, aberta primeiro");

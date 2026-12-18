@@ -19,9 +19,9 @@ Pedido do usuário: a Swamp Land (I10), com um sapinho de pixel (começou como A
 - **Processo**: `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --permission-mode <modo> --settings <app>\settings.json --append-system-prompt-file <app>\persona.md [--mcp-config <app>\mcp.json]`, com cwd = `%USERPROFILE%\swamp` (o lar do Wooglet).
 - **Ciclo de vida**:
   - sobe sob demanda, na 1ª mensagem;
-  - um dia, uma sessão;
+  - um dia, uma sessão; as conversas são efêmeras: a conversa nova apaga os transcripts dos dias anteriores (`~\.claude\projects\<lar>`, conferindo o `cwd`; a `memory/` fica);
   - no mesmo dia, volta com `--resume`;
-  - 20 min sem conversa: guarda o dia (`/diario`, com ≥ 3 turnos) e encerra;
+  - 20 min sem conversa: guarda no diário o que importa (`/diario`, com ≥ 3 turnos; triagem, não registro de tudo) e encerra;
   - mensagem com turno em andamento fica na fila **da ilha** (não no stdin), para o "Tirar" funcionar; sai junta no fim do turno.
 - **Autenticação**: usa o login da assinatura. As variáveis de credencial e de aninhamento (lista em ARCHITECTURE › Invariantes) saem do ambiente do filho para o CLI não cobrar pela API. Validado no spike: `docs/swamp/SPIKE.md`.
 - **Aprovação de ferramenta**:
@@ -38,6 +38,7 @@ Pedido do usuário: a Swamp Land (I10), com um sapinho de pixel (começou como A
 | "Sempre permitir" liberar demais (`setMode`, `Bash(git push:*)`) | Só `addRules` em `localSettings`/`session`, nunca para comando perigoso; o botão mostra a regra; com Desfazer (tira a regra do `settings.local.json` do lar e recarrega a sessão) |
 | Aprovar às cegas (MCP, conectores) | O cartão mostra o input resumido; invisíveis e bidi aparecem escapados e viram perigo |
 | Memória perdida ao compactar | `SessionStart(compact)` reinjeta `memoria/agora.md` e o diário. `PreCompact` diz o que preservar |
+| Apagar o que não é do Wooglet | Só a pasta do lar em `projects`, só `*.jsonl` com `cwd` no lar e as pastas de sessão deles, de dias anteriores, sem seguir link; `memory/` fica |
 | Processo filho órfão | Job object próprio com `KILL_ON_JOB_CLOSE`: "Nova conversa", dormir e o app caindo encerram a árvore inteira (comandos longos, servidores MCP) |
 
 **Lar e hooks**: `home/` vai embutido no exe (qualquer PC com o Claude Code logado); os hooks de memória são o `frog-swamp-hook.exe` ao lado do app (sem ele, settings sem hooks). Persona por `--append-system-prompt-file`, para manter as ferramentas do Claude Code.

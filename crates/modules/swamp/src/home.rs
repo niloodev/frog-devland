@@ -140,6 +140,59 @@ pub(crate) fn checked_dir(d: &Path, base: &Path) -> Result<(), String> {
     if std::fs::canonicalize(d).is_ok_and(|c| c.starts_with(base)) { Ok(()) } else { Err(format!("{}: caminho desviado por link", d.display())) }
 }
 
+/// Pasta dos transcripts do lar no Claude Code: `~\.claude\projects\<lar>`, com cada caractere não alfanumérico do
+/// caminho trocado por `-`.
+pub fn transcripts_dir(lar: &Path) -> Option<PathBuf> {
+    // Como o Claude Code (JS): cada unidade UTF-16 que não é alfanumérica ASCII vira `-` (emoji = dois).
+    let name: String = lar.display().to_string().encode_utf16().map(|u| char::from_u32(u32::from(u)).filter(char::is_ascii_alphanumeric).unwrap_or('-')).collect();
+    frog_devland_win::system::user_profile().map(|p| p.join(".claude").join("projects").join(name))
+}
+
+/// As conversas do Wooglet são efêmeras: a memória fica no diário e no `agora.md`. Apaga os transcripts do lar
+/// de dias anteriores (`*.jsonl` e a pasta de cada sessão), sem seguir link; a `memory/` do Claude Code e as
+/// conversas de hoje ficam. `day_of` dá o dia local de um instante. Devolve quantos itens saíram.
+pub fn prune_transcripts(dir: &Path, lar: &Path, today: (u16, u8, u8), day_of: impl Fn(std::time::SystemTime) -> Option<(u16, u8, u8)>) -> usize {
+    // A própria pasta como link: não segue (apagaria no destino).
+    if std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut gone = 0;
+    for e in entries.flatten() {
+        let path = e.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let session_dir = meta.is_dir() && name.len() == 36 && name.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+        let transcript = meta.is_file() && name.ends_with(".jsonl");
+        if !(session_dir || transcript) {
+            continue; // memory/ e o resto ficam
+        }
+        if meta.modified().ok().and_then(&day_of).is_none_or(|d| d >= today) {
+            continue;
+        }
+        // O nome da pasta não é único (`x\swamp` e `x-swamp` dão o mesmo): só sai o que é mesmo do lar.
+        let jsonl = if session_dir { dir.join(format!("{name}.jsonl")) } else { path.clone() };
+        if !written_in(&jsonl, lar) {
+            continue;
+        }
+        let ok = if session_dir { std::fs::remove_dir_all(&path).is_ok() } else { std::fs::remove_file(&path).is_ok() };
+        gone += usize::from(ok);
+    }
+    gone
+}
+
+/// O transcript foi gravado com o cwd no lar? (lê no máximo 256 KiB; ilegível ou sem `cwd` = não).
+fn written_in(jsonl: &Path, lar: &Path) -> bool {
+    use std::io::{BufRead, Read};
+    let norm = |p: &str| p.trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
+    let want = norm(&lar.display().to_string());
+    let Ok(f) = std::fs::File::open(jsonl) else { return false };
+    std::io::BufReader::new(f.take(256 * 1024)).lines().map_while(Result::ok).find_map(|l| serde_json::from_str::<Value>(&l).ok()?.get("cwd")?.as_str().map(norm)).is_some_and(|cwd| cwd == want)
+}
+
 /// Antes de cada sessão: o `.claude` do lar só pode ter permissões. Um `settings.json` ali (que o app nunca
 /// grava) recusa a sessão; do `settings.local.json` sai tudo o que não for `permissions` (hooks, env, MCP…),
 /// caso algo tenha passado pelo `deny` (caixa de letra, caminho alternativo).
@@ -289,6 +342,35 @@ mod tests {
         std::fs::write(dot.join("settings.json"), "{}").unwrap();
         assert!(sanitize_lar(&base).is_err(), "settings.json no lar recusa a sessão");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn conversas_de_dias_anteriores_saem_e_a_memoria_fica() {
+        let dir = tmp("d");
+        std::fs::create_dir_all(dir.join("memory")).unwrap();
+        std::fs::create_dir_all(dir.join("73df42e4-2224-433d-8c11-a6b8d3901367").join("subagents")).unwrap();
+        let lar = Path::new(r"C:\Users\x\swamp");
+        let mine = "{\"type\":\"user\",\"cwd\":\"C:\\\\Users\\\\x\\\\swamp\"}\n";
+        for f in ["velha.jsonl", "hoje.jsonl", "73df42e4-2224-433d-8c11-a6b8d3901367.jsonl"] {
+            std::fs::write(dir.join(f), mine).unwrap();
+        }
+        // Outro projeto com o mesmo nome de pasta (`x-swamp`): não é do lar, fica mesmo velho.
+        std::fs::write(dir.join("alheia.jsonl"), "{\"cwd\":\"C:\\\\Users\\\\x-swamp\"}\n").unwrap();
+        std::fs::write(dir.join("memory/MEMORY.md"), "x").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+        for f in ["velha.jsonl", "alheia.jsonl"] {
+            std::fs::File::options().write(true).open(dir.join(f)).unwrap().set_modified(old).unwrap();
+        }
+        // Dia por instante: antes de "ontem" = dia 1; o resto = hoje (dia 2).
+        let cut = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        let day = |t: std::time::SystemTime| Some(if t < cut { (2026, 12, 1) } else { (2026, 12, 2) });
+        assert_eq!(prune_transcripts(&dir, lar, (2026, 12, 2), day), 1);
+        assert!(!dir.join("velha.jsonl").exists() && dir.join("hoje.jsonl").exists());
+        assert!(dir.join("alheia.jsonl").exists(), "pasta de mesmo nome de outro projeto: não apaga");
+        assert!(dir.join(r"memory\MEMORY.md").exists(), "a memória do Claude Code fica");
+        assert!(dir.join("73df42e4-2224-433d-8c11-a6b8d3901367").exists(), "a pasta de hoje fica");
+        assert!(transcripts_dir(Path::new(r"C:\Users\x\swamp")).is_some_and(|p| p.ends_with("C--Users-x-swamp")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

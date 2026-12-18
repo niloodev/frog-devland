@@ -1,7 +1,7 @@
 //! A tela da Swamp Land (padrões: `docs/DESIGN.md`, seção Swamp Land; mock: `examples/island.html`).
 
 use crate::chat::{self, Card, Item, Run, Tone, ToolRow};
-use crate::island::{Dot, Menu, Msg, SHOWN, Swamp, sprite};
+use crate::island::{Dot, Menu, Msg, SHOWN, SleepWhy, Swamp, sprite};
 use crate::mascot::Tool;
 use crate::scene::{self, Palette, Scene};
 use frog_devland_ui::icons::{self, Icon};
@@ -381,7 +381,14 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
         col = col.push(notice(l, Tone::Caution, icons::WARNING, "Atualize o Claude Code", ui::caption(l, format!("Esta versão ({v}) é mais antiga que a testada. Rode claude update num terminal.")).color(l.text_secondary()).into(), None));
     }
     if s.sleeping {
-        let why = if s.turns >= 3 { "Ficou 20 min sem conversa e guardou o dia no diário. Escreva qualquer coisa para acordar ele." } else { "Ficou um tempo sem conversa e foi descansar. Escreva qualquer coisa para acordar ele." };
+        // O motivo e se o diário terminou de verdade (nada de "guardou" quando não deu tempo).
+        let why = match s.slept {
+            Some((SleepWhy::Asked, true)) => "Foi dormir quando você pediu e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
+            Some((SleepWhy::Asked, false)) => "Foi dormir quando você pediu. Escreva qualquer coisa para acordar ele.",
+            Some((SleepWhy::Stuck, _)) => "Foi dormir sem terminar o diário. Depois de acordar, use ⋯ › Guardar no diário agora se quiser guardar algo.",
+            Some((SleepWhy::Idle, true)) => "Ficou 20 min sem conversa e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
+            _ => "Ficou um tempo sem conversa e foi descansar. Escreva qualquer coisa para acordar ele.",
+        };
         col = col.push(notice(l, Tone::Info, icons::MOON, "O Wooglet foi dormir", ui::caption(l, why).color(l.text_secondary()).into(), Some(btn(l, "Acordar", false, Some(Msg::Wake)))));
     }
     if s.exited {

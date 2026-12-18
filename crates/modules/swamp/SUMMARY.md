@@ -10,7 +10,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 | `proto` | Stream-json do `claude -p` (tolerante: `Event::Other`); constrói os pedidos de controle e o `MoodTag` (tira os `[[humor]]` do começo e do meio, mesmo partidos) |
 | `chat` | Redutor puro: eventos → itens, tarefas e o `Beat` do sapo; a fila fica na ilha. Segurança do cartão: `dangerous`, `visible`, `safe_rules`, input de MCP à vista; "Sempre permitir" com Desfazer (`allowed`/`undone`); `user_mood` (reação à fala do usuário); histórico com teto (passou de 400, ficam os 300 mais novos, cortado no começo do turno; o Markdown das falas cortadas sai junto) |
 | `session` | O processo: `spawn_duplex` num `Job` próprio (a árvore morre no `kill`/`Drop`), sem as variáveis de credencial (lista em ARCHITECTURE › Invariantes), config do app por flag, modo explícito. Threads `devland-swamp-out`/`-in` |
-| `home` | Instala o lar (`%USERPROFILE%\swamp`: `CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\frog-devland\swamp`, fora do cwd e sempre regravada) |
+| `home` | Instala o lar (`%USERPROFILE%\swamp`: `CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\frog-devland\swamp`, fora do cwd e sempre regravada); `transcripts_dir`/`prune_transcripts`: apaga as conversas de dias anteriores que são do lar (efêmeras; o que importa fica no diário) |
 | `island` | Estado iced e `update`/`subscription` (abaixo) |
 | `view`, `scene`, `edges` | A tela, o canvas da cena (pixel físico inteiro, cache por quadro) e as bordas do chat que esmaecem (leem a rolagem no redesenho, sem mensagem) |
 
@@ -22,7 +22,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 - `shutdown()`: a ilha saiu do layout; mata a sessão e solta o relógio.
 
 ## API (contrato de `MODULES.md`)
-- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_open}`; `Cfg { claude, mcp_port }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`.
+- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_open}`; `Cfg { claude, mcp_port }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`. `home::dir()` / `home::transcripts_dir`: o app usa para a Claude Land esconder e não reler as conversas dele.
 - `ask(texto)`: a Dev manda `/limpeza-pc` por `nilo::Msg::AskWooglet` (vira mensagem; na fila se ocupado; nunca responde cartão nem apaga o rascunho).
 
 ## Arquivos de dados

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-/// Sem conversa por este tempo, o Wooglet guarda o dia (com ≥ 3 turnos) e vai dormir (fecha o processo).
+/// Sem conversa por este tempo, o Wooglet guarda no diário o que importa (com ≥ 3 turnos) e vai dormir.
 const SLEEP_AFTER: Duration = Duration::from_secs(20 * 60);
 /// Barra da ação em andamento: um passo a cada… (4 por segundo, por prazo), só nos primeiros `BAR_FOR`.
 const BAR_STEP: Duration = Duration::from_millis(250);
@@ -27,7 +27,7 @@ const BAR_FOR: Duration = Duration::from_secs(30);
 const CARD_GUARD: Duration = Duration::from_millis(300);
 /// O diário de antes de dormir tem este tempo; depois, o processo fecha assim mesmo.
 const DIARY_MAX: Duration = Duration::from_secs(120);
-/// A conversa mostra no máximo estes itens (o resto fica no diário).
+/// A conversa mostra no máximo estes itens.
 pub(crate) const SHOWN: usize = 150;
 
 /// Títulos dos problemas que a ilha sabe limpar quando a situação muda.
@@ -259,6 +259,8 @@ pub struct Swamp {
     reload_pending: bool,
     /// Desde quando o diário de antes de dormir está rodando.
     diary_since: Option<Instant>,
+    /// Por que dormiu e se o diário terminou (o aviso de dormindo diz a verdade).
+    pub(crate) slept: Option<(SleepWhy, bool)>,
     /// Linha marcada na lista do `/`.
     pub(crate) slash_sel: usize,
     /// Servidores MCP do `system/init` (nome, estado), para o `/mcp`.
@@ -324,6 +326,7 @@ impl Default for Swamp {
             card_since: None,
             reload_pending: false,
             diary_since: None,
+            slept: None,
             slash_sel: 0,
             mcp_servers: Vec::new(),
             native_cmds: NATIVE.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
@@ -377,7 +380,7 @@ fn today() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// A sessão de hoje (um dia, uma sessão: a do dia anterior fica no diário).
+/// A sessão de hoje (um dia, uma sessão: a do dia anterior é apagada; o que importava fica no diário).
 fn read_day() -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(day_file()?).ok()?).ok()?;
     (v.get("dia")?.as_str()? == today()).then(|| v.get("id")?.as_str().map(str::to_string)).flatten().filter(|id| nilo::session_id_ok(id))
@@ -390,6 +393,17 @@ fn write_day(id: &str) {
     {
         let _ = nilo::limpeza::write_if_changed(&f, &serde_json::json!({"dia": today(), "id": id}).to_string());
     }
+}
+
+/// Por que o Wooglet foi dormir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SleepWhy {
+    /// 20 min sem conversa.
+    Idle,
+    /// Você mandou (⋯ › Mandar dormir, `/exit`).
+    Asked,
+    /// O diário travou ou um cartão esperou demais: dormiu sem terminar.
+    Stuck,
 }
 
 /// O que mostrar no cabeçalho e a cor da bolinha.
@@ -660,11 +674,11 @@ impl Swamp {
                 Some(Task::none())
             }
             "/exit" | "/quit" => {
-                self.go_to_sleep();
+                self.go_to_sleep(true);
                 Some(self.reschedule())
             }
             "/resume" => {
-                self.chat.info("Um dia, uma conversa", "A conversa de hoje continua sozinha quando eu acordo. As de outros dias estão no diário (/memory).");
+                self.chat.info("Um dia, uma conversa", "A conversa de hoje continua sozinha quando eu acordo. Das de outros dias, o que importava ficou no diário (/memory).");
                 Some(Task::none())
             }
             "/help" => {
@@ -828,6 +842,10 @@ impl Swamp {
                 self.send_line(proto::user(&queued.join("\n\n")));
                 self.activity(Activity::Thinking);
             } else if self.going_to_sleep {
+                // O diário terminou bem (o turno acabou com resposta) ou não.
+                if let Some((_, saved)) = self.slept.as_mut() {
+                    *saved = finished.is_some();
+                }
                 self.fall_asleep();
             } else if let Some(mood) = finished {
                 let now = self.now();
@@ -871,8 +889,10 @@ impl Swamp {
         (!self.chat.busy || self.chat.pending().is_some()).then_some(self.last_seen + SLEEP_AFTER)
     }
 
-    /// Hora de dormir: guarda o dia num turno oculto (se houve conversa) e depois fecha o processo.
-    fn go_to_sleep(&mut self) {
+    /// Hora de dormir: guarda no diário o que importa num turno oculto (se houve conversa) e depois fecha o
+    /// processo. `asked` = você mandou.
+    fn go_to_sleep(&mut self, asked: bool) {
+        self.slept = Some((if asked { SleepWhy::Asked } else { SleepWhy::Idle }, false));
         if self.link.is_some() && self.turns >= 3 && !self.chat.busy {
             self.going_to_sleep = true;
             self.diary_since = Some(Instant::now());
@@ -990,9 +1010,10 @@ impl Swamp {
                 if self.sleep_due().is_some_and(|t| Instant::now() >= t) {
                     if self.going_to_sleep || self.chat.pending().is_some() {
                         // O diário travou, ou um cartão esperou demais sem ninguém: dorme assim mesmo.
+                        self.slept = Some((SleepWhy::Stuck, false));
                         self.fall_asleep();
                     } else {
-                        self.go_to_sleep();
+                        self.go_to_sleep(false);
                     }
                 }
                 self.reschedule()
@@ -1274,7 +1295,7 @@ impl Swamp {
                     Task::none()
                 }
                 5 => {
-                    self.go_to_sleep();
+                    self.go_to_sleep(true);
                     self.reschedule()
                 }
                 6 => {
@@ -1564,6 +1585,10 @@ fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
     let spec = k.spec.clone();
     iced::stream::channel(64, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
         let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
+        // Conversa nova (dia novo ou "Nova conversa"): as dos dias anteriores saem (a memória fica no diário).
+        if spec.resume.is_none() {
+            prune_old_conversations(&spec.lar);
+        }
         // O `.claude` do lar só pode ter permissões (nada de hook ou env plantado): confere antes de subir.
         if let Err(e) = home::sanitize_lar(&spec.lar) {
             let _ = out.send(Msg::Blocked(e)).await;
@@ -1639,6 +1664,17 @@ fn clock_stream() -> impl iced::futures::Stream<Item = Msg> + use<> {
             }
         }
     })
+}
+
+/// As conversas do Wooglet de dias anteriores saem dos transcripts do Claude Code (efêmeras: o que importa
+/// ficou no diário). Faz I/O: só fora da UI.
+fn prune_old_conversations(lar: &std::path::Path) {
+    let Some(dir) = home::transcripts_dir(lar) else { return };
+    let day = |t: std::time::SystemTime| {
+        let secs = i64::try_from(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()).ok()?;
+        frog_devland_win::system::local_time(secs).map(|l| (l.year, l.month, l.day))
+    };
+    home::prune_transcripts(&dir, lar, frog_devland_win::system::today(), day);
 }
 
 /// Tira as regras de `permissions.allow` do `.claude\settings.local.json` do lar (o Desfazer do "Sempre
@@ -1799,6 +1835,15 @@ mod tests {
         assert!(rx.try_recv().is_err(), "o mesmo prazo não acorda a thread de novo");
         let _ = s.update(Msg::Tick);
         assert!(rx.try_recv().is_ok(), "depois do disparo, o próximo prazo vai (mesmo se for igual)");
+    }
+
+    #[test]
+    fn aviso_de_dormir_diz_o_motivo_de_verdade() {
+        use super::{Menu, Msg, SleepWhy, Swamp};
+        let mut s = Swamp::default();
+        let _ = s.update(Msg::Picked(Menu::More, Some(5)));
+        assert!(s.sleeping);
+        assert_eq!(s.slept, Some((SleepWhy::Asked, false)), "mandou dormir sem conversa: nada de \"guardou no diário\"");
     }
 
     #[test]

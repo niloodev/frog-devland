@@ -11,6 +11,7 @@
 - [ ] Trocar a escala do Windows com a ilha aberta: o sapo continua com pixels iguais. Trocar a cor de destaque: os efeitos da cena acompanham na hora.
 - [ ] Comandos: `/model`, `/permissions`, `/mcp` abrem menu; `/status` mostra o aviso; `/agents` avisa que é só do terminal; digitar `/` não tira o foco da caixa.
 - [ ] Mandar dormir logo depois de uma resposta: o pulo para a água sai inteiro, sem voltar à folha no meio.
+- [ ] Conversas do Wooglet não aparecem nas Sessões da Claude Land; as de dias anteriores somem dos transcripts (a `memory/` fica); o diário guarda só o que foi pedido ou importa.
 - [ ] Persona: classifica tudo como sapo (pato é impostor), farpa simpática sem repetir bordão; sem farpa em erro, perda de dados ou cansaço; espécie batizada volta no dia seguinte (Catálogo do brejo).
 - [ ] Clicar no sapo: corações e carinha feliz; dormindo, ele acorda **inteiro** (pulo da água) e o carinho vem depois. Mandar mensagem enquanto ele acorda não corta o pulo.
 - [ ] Emoções no meio: "valeu" deixa apaixonado, "kkk" rindo, teste que passou orgulhoso, erro preocupado; depois de 10 min parado ele fica sonolento.

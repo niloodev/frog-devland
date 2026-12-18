@@ -108,6 +108,10 @@ pub struct Cfg {
     pub profile: String,
     /// Notificações do Windows ligadas (Opções › Notificações).
     pub notify: bool,
+    /// Pastas cujas sessões não entram na lista (o lar do Wooglet: as conversas dele são efêmeras).
+    pub hide: Vec<std::path::PathBuf>,
+    /// Pastas de transcripts que o vigia ignora (as do lar do Wooglet: reler seria trabalho jogado fora).
+    pub skip: Vec<std::path::PathBuf>,
 }
 
 /// Erro na tela.
@@ -124,6 +128,8 @@ pub struct Shown {
 pub struct Claude {
     started: bool,
     cfg: Cfg,
+    /// `cfg.hide` já normalizado (feito no `configure`, não a cada leitura).
+    hide: std::sync::Arc<[String]>,
     /// WSL da última leitura (`None` = distro parada ou sem Claude Code).
     wsl: Option<WslSide>,
     status: Option<Status>,
@@ -184,7 +190,7 @@ fn toast(title: String, body: String) {
 
 /// Com o índice (carregado na 1ª vez): `f`, grava (sempre com `force`, senão no máximo a cada
 /// [`SAVE_EVERY`]) e resume. Bloqueia (disco): fora da UI.
-fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, force: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
+fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
     // Pins lidos do disco antes da 1ª poda (senão uma fixada antiga sairia do índice).
     let pins = pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| paths::data().map(|d| data::read_pins(&d)).unwrap_or_default()).clone();
     static SAVED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -198,7 +204,7 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
         index::save(idx, &path);
         *last = Some(std::time::Instant::now());
     }
-    data::summarize(idx, &data::read_live(), data::now(), &pins)
+    data::summarize(idx, &data::read_live(), data::now(), &pins, hide)
 }
 
 fn read_line() -> Result<Line, String> {
@@ -213,6 +219,7 @@ impl Claude {
     /// vista agora (escondida, o índice só é lido quando aparecer).
     pub fn configure(&mut self, cfg: Cfg, visible: bool) -> Task<Msg> {
         let distro_changed = self.cfg.distro != cfg.distro;
+        self.hide = cfg.hide.iter().map(|p| data::norm_cwd(&p.to_string_lossy())).collect();
         self.cfg = cfg;
         if self.started {
             return if distro_changed { self.reindex() } else { Task::none() };
@@ -260,13 +267,14 @@ impl Claude {
         }
         let shared = self.index.clone();
         let pins = self.pins.clone();
+        let hide = self.hide.clone();
         if std::mem::take(&mut self.full) {
             self.pending.clear();
             self.resummarize = false;
             self.indexing = true;
             return bg(move || {
                 let Some(home) = paths::claude_home() else { return Msg::Usage(Box::default(), None, Stage::Wsl) };
-                Msg::Usage(Box::new(with_index(&shared, &pins, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
+                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
             });
         }
         let files = std::mem::take(&mut self.pending);
@@ -282,7 +290,7 @@ impl Claude {
             if let Some(p) = wsl_path.and_then(|p| data::wsl::unc(&distro, &p)) {
                 files.push((p, true));
             }
-            Msg::Usage(Box::new(with_index(&shared, &pins, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
+            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
         })
     }
 
@@ -290,12 +298,13 @@ impl Claude {
     fn scan_wsl(&self) -> Task<Msg> {
         let shared = self.index.clone();
         let pins = self.pins.clone();
+        let hide = self.hide.clone();
         let distro = self.cfg.distro.clone();
         bg(move || {
             // Só com a distro rodando (`home` não toca o `\\wsl.localhost` com ela parada).
             let home = data::wsl::home(&distro);
             let roots: Vec<_> = home.iter().map(|h| (h.join("projects"), true)).collect();
-            let usage = with_index(&shared, &pins, !roots.is_empty(), |i| index::scan(i, &roots));
+            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), |i| index::scan(i, &roots));
             let wsl = home.map(|h| WslSide { line: settings::read(&h.join("settings.json")).map(|(v, _)| settings::state(&v)), home: h });
             Msg::Usage(Box::new(usage), wsl, Stage::Wsl)
         })
@@ -442,6 +451,10 @@ impl Claude {
                         Source::Transcripts if b.files.is_empty() => self.full = true,
                         Source::Transcripts => {
                             for f in &b.files {
+                                // Conversas do Wooglet: fora da lista, nada a ler.
+                                if self.cfg.skip.iter().any(|d| f.starts_with(d)) {
+                                    continue;
+                                }
                                 if !self.pending.iter().any(|(p, _)| p == f) {
                                     self.pending.push((f.clone(), false));
                                 }
@@ -639,4 +652,18 @@ fn watch_files(d: &watch::Dirs) -> impl iced::futures::Stream<Item = Msg> + use<
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn vigia_ignora_as_conversas_do_wooglet() {
+        let mut c = Claude { cfg: Cfg { skip: vec![PathBuf::from(r"C:\u\.claude\projects\C--u-swamp")], ..Cfg::default() }, ..Claude::default() };
+        let files = vec![PathBuf::from(r"C:\u\.claude\projects\C--u-swamp\a.jsonl"), PathBuf::from(r"C:\u\.claude\projects\C--p-site\b.jsonl")];
+        let _ = c.update(Msg::Changed(watch::Burst { sources: vec![watch::Source::Transcripts], files }));
+        assert_eq!(c.pending.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), vec![PathBuf::from(r"C:\u\.claude\projects\C--p-site\b.jsonl")]);
+    }
 }

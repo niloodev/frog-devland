@@ -150,7 +150,8 @@ impl App {
         // A Claude Land só lê algo com a ilha na config (a 1ª leitura dos transcripts é cara).
         let has_claude = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
         let n = &self.loaded.config.nilo;
-        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify };
+        // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões da Claude Land.
+        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify, hide: swamp::home::dir().into_iter().collect(), skip: swamp::home::dir().and_then(|l| swamp::home::transcripts_dir(&l)).into_iter().collect() };
         let visible = !self.paused();
         let claude_cfg = if has_claude { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
         let mut wanted: BTreeMap<(String, Option<String>), Island> =
