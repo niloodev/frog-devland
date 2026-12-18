@@ -32,7 +32,7 @@ pub fn tools() -> Vec<Value> {
         t("tasks_get_task", "Tarefa completa: descrição em Markdown, checklist, etiquetas, coluna e quadro. Imagens aparecem como ![](img/<nome>.png) (use tasks_get_task_image).", obj(json!({ "task": id("id da tarefa") }), &["task"])),
         t("tasks_get_task_image", "Imagem (PNG) citada na descrição da tarefa, pela ordem em que aparece (0 = primeira).", obj(json!({ "task": id("id da tarefa"), "index": id("0 = primeira") }), &["task"])),
         t("tasks_add_task_image", "Anexa uma imagem PNG (base64) ao fim da descrição da tarefa.", obj(json!({ "task": id("id da tarefa"), "png_base64": s("PNG em base64 (até ~24 MB)") }), &["task", "png_base64"])),
-        t("tasks_create_board", "Cria um quadro (colunas A fazer / Fazendo / Feito) e o abre.", obj(json!({ "name": s("nome"), "emoji": s("emoji do título") }), &["name"])),
+        t("tasks_create_board", "Cria um quadro (3 colunas padrão com nomes no idioma da interface: A fazer / Fazendo / Feito ou To do / Doing / Done; a de concluídas vem com done: true) e o abre.", obj(json!({ "name": s("nome"), "emoji": s("emoji do título") }), &["name"])),
         t("tasks_update_board", "Renomeia o quadro ou troca o emoji.", obj(json!({ "board": id("id"), "name": s("nome"), "emoji": s("emoji") }), &["board"])),
         t("tasks_delete_board", "Exclui o quadro e todas as tarefas dele (o último quadro não pode).", obj(json!({ "board": id("id") }), &["board"])),
         t("tasks_open_board", "Abre o quadro na ilha.", obj(json!({ "board": id("id") }), &["board"])),

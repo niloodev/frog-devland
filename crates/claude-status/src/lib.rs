@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_BYTES: usize = 64 * 1024;
 /// Versão do `status.json`.
 pub const VERSION: u32 = 1;
-/// Nome do arquivo gravado em `%APPDATA%\frog-devland\claude`.
+/// Nome do arquivo gravado em `%APPDATA%\<app>\claude`.
 pub const FILE: &str = "status.json";
 /// Nome do executável da status line (detecção no `settings.json` do Claude Code).
 pub const EXE: &str = "frog-statusline.exe";

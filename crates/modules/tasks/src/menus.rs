@@ -2,6 +2,7 @@
 //! `devland-menu` (laço modal fora da UI); a escolha volta como `Msg::Picked(menu, id)`.
 use crate::store::{Op, Priority, Tone};
 use crate::{Edit, Menu, Msg, Tasks, View};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_win::menu::Item;
 use iced::Task;
 
@@ -39,13 +40,13 @@ impl Tasks {
         let active = s.active_board().map(|b| b.id);
         let mut items: Vec<Item> = s.boards.iter().enumerate().map(|(i, b)| check(1000 + i as u32, format!("{} {}", if b.emoji.is_empty() { "📋" } else { &b.emoji }, b.name), Some(b.id) == active)).collect();
         items.push(Item::Separator);
-        items.push(act(1, "Novo quadro"));
-        items.push(act(2, "Renomear quadro"));
-        items.push(Item::Sub { label: "Ícone".into(), items: EMOJIS.iter().enumerate().map(|(i, e)| act(2000 + i as u32, *e)).collect() });
+        items.push(act(1, t!("Novo quadro", "New board")));
+        items.push(act(2, t!("Renomear quadro", "Rename board")));
+        items.push(Item::Sub { label: t!("Ícone", "Icon").into(), items: EMOJIS.iter().enumerate().map(|(i, e)| act(2000 + i as u32, *e)).collect() });
         if s.boards.len() > 1 {
             let n = s.active_board().map_or(0, crate::store::Board::task_count);
             items.push(Item::Separator);
-            items.push(Item::Sub { label: format!("Excluir quadro ({n} tarefas)"), items: vec![act(3, "Confirmar exclusão")] });
+            items.push(Item::Sub { label: if n == 1 { t!("Excluir quadro (1 tarefa)", "Delete board (1 task)").to_owned() } else { fmt(t!("Excluir quadro ({} tarefas)", "Delete board ({} tasks)"), &[&n]) }, items: vec![act(3, t!("Confirmar exclusão", "Confirm delete"))] });
         }
         show(Menu::Board(active.unwrap_or_default()), items, self.dark)
     }
@@ -60,11 +61,11 @@ impl Tasks {
             items.push(Item::Separator);
         }
         for (i, p) in Priority::ALL.iter().enumerate().rev() {
-            items.push(check(2000 + i as u32, format!("Prioridade {}", p.label().to_lowercase()), self.filter.priorities.contains(p)));
+            items.push(check(2000 + i as u32, fmt(t!("Prioridade {}", "Priority: {}"), &[&p.label().to_lowercase()]), self.filter.priorities.contains(p)));
         }
         items.push(Item::Separator);
-        items.push(check(3, "Só atrasadas", self.filter.late));
-        items.push(Item::Action { id: 4, label: "Limpar filtros".into(), enabled: self.filter.active() });
+        items.push(check(3, t!("Só atrasadas", "Only overdue"), self.filter.late));
+        items.push(Item::Action { id: 4, label: t!("Limpar filtros", "Clear filters").into(), enabled: self.filter.active() });
         show(Menu::Filter, items, self.dark)
     }
 
@@ -74,19 +75,19 @@ impl Tasks {
         let n_cols = s.boards[b].columns.len();
         let n = s.boards[b].columns[c].tasks.len();
         let mut items = vec![
-            act(1, "Renomear"),
-            Item::Sub { label: "Cor".into(), items: tones(100) },
-            check(6, "Coluna de concluídas", s.boards[b].columns[c].is_done()),
-            act(5, "Nova tarefa"),
+            act(1, t!("Renomear", "Rename")),
+            Item::Sub { label: t!("Cor", "Color").into(), items: tones(100) },
+            check(6, t!("Coluna de concluídas", "Done column"), s.boards[b].columns[c].is_done()),
+            act(5, t!("Nova tarefa", "New task")),
             Item::Separator,
-            Item::Action { id: 2, label: "Mover para a esquerda".into(), enabled: c > 0 },
-            Item::Action { id: 3, label: "Mover para a direita".into(), enabled: c + 1 < n_cols },
+            Item::Action { id: 2, label: t!("Mover para a esquerda", "Move left").into(), enabled: c > 0 },
+            Item::Action { id: 3, label: t!("Mover para a direita", "Move right").into(), enabled: c + 1 < n_cols },
             Item::Separator,
         ];
         if n == 0 {
-            items.push(act(4, "Excluir coluna"));
+            items.push(act(4, t!("Excluir coluna", "Delete column")));
         } else {
-            items.push(Item::Sub { label: format!("Excluir coluna e {n} {}", if n == 1 { "tarefa" } else { "tarefas" }), items: vec![act(4, "Confirmar exclusão")] });
+            items.push(Item::Sub { label: fmt(if n == 1 { t!("Excluir coluna e {} tarefa", "Delete column and {} task") } else { t!("Excluir coluna e {} tarefas", "Delete column and {} tasks") }, &[&n]), items: vec![act(4, t!("Confirmar exclusão", "Confirm delete"))] });
         }
         show(Menu::Column(col), items, self.dark)
     }
@@ -100,7 +101,7 @@ impl Tasks {
             Menu::Priority => {
                 let mut v: Vec<Item> = Priority::ALL.iter().enumerate().rev().map(|(i, p)| check(1000 + i as u32, p.label(), t.priority == Some(*p))).collect();
                 v.push(Item::Separator);
-                v.push(Item::Action { id: 1, label: "Sem prioridade".into(), enabled: t.priority.is_some() });
+                v.push(Item::Action { id: 1, label: t!("Sem prioridade", "No priority").into(), enabled: t.priority.is_some() });
                 v
             }
             Menu::Labels => {
@@ -108,12 +109,12 @@ impl Tasks {
                 if !v.is_empty() {
                     v.push(Item::Separator);
                 }
-                v.push(act(1, "Nova etiqueta…"));
+                v.push(act(1, t!("Nova etiqueta…", "New label…")));
                 if !board.labels.is_empty() {
                     let colors = board.labels.iter().enumerate().map(|(li, l)| Item::Sub { label: l.name.clone(), items: tones(3000 + li as u32 * 16) }).collect();
-                    v.push(Item::Sub { label: "Cor da etiqueta".into(), items: colors });
+                    v.push(Item::Sub { label: t!("Cor da etiqueta", "Label color").into(), items: colors });
                     let del = board.labels.iter().enumerate().map(|(li, l)| act(4000 + li as u32, &l.name)).collect();
-                    v.push(Item::Sub { label: "Excluir etiqueta".into(), items: del });
+                    v.push(Item::Sub { label: t!("Excluir etiqueta", "Delete label").into(), items: del });
                 }
                 v
             }
@@ -147,7 +148,7 @@ impl Tasks {
             return Task::none();
         }
         let op = match (menu, id) {
-            (Menu::Board(_), 1) => Some(Op::CreateBoard { name: "Novo quadro".into(), emoji: Some("🚀".into()) }),
+            (Menu::Board(_), 1) => Some(Op::CreateBoard { name: t!("Novo quadro", "New board").into(), emoji: Some("🚀".into()) }),
             (Menu::Board(_), 2) if bid != active.id => None,
             (Menu::Board(_), 2) => {
                 let name = board.name.clone();

@@ -1,12 +1,16 @@
 ﻿//! Depuração visual (só com a feature `debug-shot`; sem ela, tudo aqui é no-op).
-//! `DEVLAND_DEBUG_SHOT=<pasta>` (absoluta, local, existente) grava `shot-<aba>-<i>.bmp` do renderer de cada
-//! ilha, uma rodada por aba da Dev a cada [`DELAY`] — vale com a tela bloqueada, onde captura de tela falha.
+//! `DEVLAND_DEBUG_SHOT=<pasta>` (absoluta, local, existente) grava `<passo>-<ilha>.bmp` do renderer de cada
+//! ilha, um passo do roteiro de cada módulo (abas, sub-abas, painéis) a cada [`delay`]: vale com a tela
+//! bloqueada, onde a captura de tela falha. Com `DEVLAND_FIXTURE=<cenário>`, os módulos mostram dados fixos
+//! (o mesmo cenário dá os mesmos pixels), as assinaturas de dados ficam desligadas e o app sai no fim.
 use iced::Task;
 use iced::window;
 
-/// Espera até a captura (dados da 1ª coleta já chegaram).
+/// Espera até a captura: 3 s com dados vivos (a 1ª coleta chegar), 1,2 s com dados fixos (só o layout).
 #[cfg(feature = "debug-shot")]
-const DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+fn delay() -> std::time::Duration {
+    if fixture().is_some() { std::time::Duration::from_millis(1200) } else { std::time::Duration::from_secs(3) }
+}
 
 /// Pasta das capturas: absoluta, sem UNC e já existente (lida uma vez).
 #[cfg(feature = "debug-shot")]
@@ -21,15 +25,48 @@ fn shot_dir() -> Option<&'static std::path::Path> {
     .as_deref()
 }
 
-/// Mensagem `msg` após [`DELAY`] (só com a pasta de capturas definida), sem ocupar o executor.
+/// Cenário de dados fixos (`DEVLAND_FIXTURE`, 1–32 de `a-z0-9-`); só vale com a pasta de capturas.
+#[cfg(feature = "debug-shot")]
+pub fn fixture() -> Option<&'static str> {
+    static F: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        shot_dir()?;
+        // Só numa instância de teste: dados fixos nunca rodam com as pastas da padrão.
+        frog_devland_win::app::instance()?;
+        let v = std::env::var("DEVLAND_FIXTURE").ok()?;
+        ((1..=32).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')).then_some(v)
+    })
+    .as_deref()
+}
+
+/// Ver acima (feature desligada: nunca).
+#[cfg(not(feature = "debug-shot"))]
+pub fn fixture() -> Option<&'static str> {
+    None
+}
+
+/// O roteiro de capturas está ligado (há pasta de capturas)?
+#[cfg(feature = "debug-shot")]
+pub fn active() -> bool {
+    shot_dir().is_some()
+}
+
+/// Ver acima (feature desligada: nunca).
+#[cfg(not(feature = "debug-shot"))]
+pub fn active() -> bool {
+    false
+}
+
+/// Mensagem `msg` após o atraso (só com a pasta de capturas definida), sem ocupar o executor.
 #[cfg(feature = "debug-shot")]
 pub fn later<M: Send + 'static>(msg: M) -> Task<M> {
     if shot_dir().is_none() {
         return Task::none();
     }
     let (tx, rx) = iced::futures::channel::oneshot::channel();
+    let wait = delay();
     let spawned = std::thread::Builder::new().name("devland-shot-timer".into()).stack_size(64 * 1024).spawn(move || {
-        std::thread::sleep(DELAY);
+        std::thread::sleep(wait);
         let _ = tx.send(msg);
     });
     if spawned.is_err() {
@@ -44,12 +81,12 @@ pub fn later<M: Send + 'static>(_msg: M) -> Task<M> {
     Task::none()
 }
 
-/// Captura cada janela de `ids` (na ordem) como `shot-<tag>-<i>.bmp` e grava numa thread curta.
+/// Captura cada janela `(id, ilha)` como `<passo>-<ilha>.bmp` e grava numa thread curta.
 #[cfg(feature = "debug-shot")]
-pub fn shots<M: Send + 'static>(tag: usize, ids: Vec<window::Id>) -> Task<M> {
+pub fn shots<M: Send + 'static>(step: usize, ids: Vec<(window::Id, String)>) -> Task<M> {
     let Some(dir) = shot_dir() else { return Task::none() };
-    Task::batch(ids.into_iter().enumerate().map(move |(i, w)| {
-        let path = dir.join(format!("shot-{tag}-{i}.bmp"));
+    Task::batch(ids.into_iter().map(move |(w, name)| {
+        let path = dir.join(format!("{step:02}-{name}.bmp"));
         window::screenshot(w).then(move |s| {
             let path = path.clone();
             let r = std::thread::Builder::new().name("devland-shot".into()).stack_size(256 * 1024).spawn(move || bmp(&path, &s));
@@ -63,7 +100,7 @@ pub fn shots<M: Send + 'static>(tag: usize, ids: Vec<window::Id>) -> Task<M> {
 
 /// Ver acima (feature desligada: nada).
 #[cfg(not(feature = "debug-shot"))]
-pub fn shots<M: Send + 'static>(_tag: usize, _ids: Vec<window::Id>) -> Task<M> {
+pub fn shots<M: Send + 'static>(_step: usize, _ids: Vec<(window::Id, String)>) -> Task<M> {
     Task::none()
 }
 

@@ -9,6 +9,7 @@ mod island;
 pub mod mascot;
 pub mod proto;
 mod scene;
+mod selectable;
 pub mod session;
 pub mod sprite;
 mod view;

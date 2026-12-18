@@ -1,6 +1,6 @@
 //! Frog Devland: ilhas flutuantes no desktop (iced daemon), no visual do Windows 11, com hot-reload.
-//! Uso: `frog-devland [--config <dir>]`. Config: `%APPDATA%\frog-devland\{config,theme}.toml` (criados no 1º uso).
-//! Log: `%LOCALAPPDATA%\frog-devland\frog-devland.log`.
+//! Uso: `frog-devland [--instance <nome>] [--config <dir>]`. Config: `%APPDATA%\<app>\{config,theme}.toml`
+//! (criados no 1º uso; `<app>` = `frog-devland` ou `frog-devland-<nome>`). Log: `%LOCALAPPDATA%\<app>\frog-devland.log`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod applog;
@@ -8,6 +8,7 @@ mod debug;
 mod layout;
 mod mcp;
 mod surfaces;
+mod update;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -51,7 +52,7 @@ enum Msg {
     Opened(window::Id),
     Styled(window::Id, Result<(isize, Option<String>), String>),
     Layered(Result<(), String>),
-    Reloaded(Result<Loaded, Vec<String>>),
+    Reloaded(Box<Result<Loaded, Vec<String>>>),
     Closed(window::Id),
     /// Monitores ou tema do Windows mudaram.
     Display(frog_devland_win::display::Event),
@@ -64,6 +65,10 @@ enum Msg {
     Claude(claude::Msg),
     /// Swamp Land.
     Swamp(swamp::Msg),
+    /// Janela de configuração (assistente).
+    Setup(setup::Msg),
+    /// Enter (`true`) ou Esc numa janela (só vale na de configuração).
+    SetupKey(window::Id, bool),
     /// Escala (DPI) de uma janela mudou.
     Rescaled(window::Id, f32),
     /// Pedido do servidor MCP à UI.
@@ -72,10 +77,14 @@ enum Msg {
     McpStatus(Result<u16, String>),
     /// Uma janela nossa perdeu o foco (só ouvido com o teclado ligado).
     Unfocused,
-    /// Depuração (feature `debug-shot`): capturar as ilhas na aba `n` da Dev e seguir para a próxima.
+    /// Depuração (feature `debug-shot`): capturar as ilhas no passo `n` do roteiro e seguir para o próximo.
     DebugShot(usize),
-    /// Depuração: ir para a aba `n` da Dev (a captura vem depois).
+    /// Depuração: levar cada módulo à tela `n` do roteiro (a captura vem depois).
     DebugTab(usize),
+    /// Depuração: dados fixos de novo e mais uma espera antes da foto do passo `n`.
+    DebugSettle(usize),
+    /// Depuração com dados fixos: roteiro acabou, o app sai.
+    DebugDone,
     /// Uma janela mudou de tamanho (repassado ao módulo).
     Resized(window::Id, iced::Size),
     /// Áreas novas (borda solta ou Salvar no modo layout).
@@ -123,6 +132,10 @@ struct App {
     kbd: Option<&'static str>,
     /// Estado do servidor MCP (`None` = desligado/subindo).
     mcp: Option<Result<u16, String>>,
+    /// O roteiro de capturas (`debug-shot`) já começou (a 1ª janela aberta dispara; as outras, não).
+    shots_started: bool,
+    /// Janela de configuração aberta (assistente da 1ª execução ou "Revisar configuração").
+    setup: Option<(window::Id, setup::Setup)>,
 }
 
 impl App {
@@ -143,25 +156,101 @@ impl App {
         out
     }
 
+    /// Abre a janela de configuração (ou traz a já aberta para a frente).
+    fn open_setup(&mut self, mode: setup::Mode) -> Task<Msg> {
+        if let Some((id, _)) = &self.setup {
+            return window::gain_focus(*id);
+        }
+        let (s, detect) = setup::Setup::new(mode, &self.loaded.config, self.dir.clone());
+        let (id, open) = window::open(window::Settings {
+            size: iced::Size::new(720.0, 640.0),
+            min_size: Some(iced::Size::new(560.0, 480.0)),
+            position: window::Position::Centered,
+            exit_on_close_request: true,
+            ..Default::default()
+        });
+        self.setup = Some((id, s));
+        // Janela normal (não ilha): o ícone do exe vai junto, como em qualquer app do Windows.
+        let icon = open.then(surfaces::icon_task).discard();
+        Task::batch([icon, detect.map(Msg::Setup)])
+    }
+
+    /// Telas do roteiro de capturas de um módulo.
+    fn module_steps(&self, module: &str) -> usize {
+        match module {
+            "nilo" => self.nilo.debug_steps(),
+            "tasks" => self.tasks.debug_steps(),
+            "claude" => self.claude.debug_steps(),
+            "swamp" => self.swamp.debug_steps(),
+            _ => 1,
+        }
+    }
+
+    /// Passos do roteiro de capturas: o do módulo com mais telas (os outros param na última).
+    fn debug_steps(&self) -> usize {
+        [self.nilo.debug_steps(), self.tasks.debug_steps(), self.claude.debug_steps(), self.swamp.debug_steps()].into_iter().max().unwrap_or(1)
+    }
+
+    /// Dados fixos em todos os módulos (`DEVLAND_FIXTURE`, só com `debug-shot`).
+    #[cfg(feature = "debug-shot")]
+    fn fixture(&mut self) {
+        if let Some(s) = debug::fixture() {
+            // Cenários de idioma: os dados são os do `base`, o texto muda.
+            match s {
+                "en" => frog_devland_i18n::set(frog_devland_i18n::Lang::En),
+                "pseudo" => frog_devland_i18n::set(frog_devland_i18n::Lang::Pseudo),
+                _ => {}
+            }
+            self.nilo.fixture(s);
+            self.tasks.fixture(s);
+            self.claude.fixture(s);
+            self.swamp.fixture(s);
+        }
+    }
+
+    /// Ver acima (feature desligada: nada).
+    #[cfg(not(feature = "debug-shot"))]
+    fn fixture(&mut self) {}
+
+    /// Config da ilha dos agentes: a distro é a efetiva da Dev (a padrão do WSL quando a config deixa vazio).
+    /// A ilha só lê algo estando na config (a 1ª leitura dos transcripts é cara); dados fixos: nada.
+    fn configure_agents(&mut self) -> Task<Msg> {
+        let has = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
+        if !has || debug::fixture().is_some() {
+            return Task::none();
+        }
+        let n = &self.loaded.config.nilo;
+        // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões.
+        let lar = swamp::home::effective_dir(&self.loaded.config.swamp.home);
+        let skip = lar.as_deref().and_then(swamp::home::transcripts_dir).into_iter().collect();
+        let cc = claude::Cfg { claude: n.claude.clone(), codex: self.loaded.config.agents.codex.clone(), distro: self.nilo.distro().to_owned(), profile: n.terminal_profile.clone(), notify: n.notify, hide: lar.into_iter().collect(), skip };
+        let visible = !self.paused();
+        self.claude.configure(cc, visible).map(Msg::Claude)
+    }
+
     /// Fecha as que saíram, reestiliza as mantidas que mudaram (ou todas, com `force`), abre as novas.
     fn reconcile(&mut self, force: bool) -> Task<Msg> {
         let configured = self.nilo.configure(&self.loaded.config.nilo, self.options_ctx()).map(Msg::Nilo);
         let tasks_cfg = self.tasks.configure(&self.dir).map(Msg::Tasks);
-        // A Claude Land só lê algo com a ilha na config (a 1ª leitura dos transcripts é cara).
-        let has_claude = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
+        let claude_cfg = self.configure_agents();
         let n = &self.loaded.config.nilo;
-        // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões da Claude Land.
-        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify, hide: swamp::home::dir().into_iter().collect(), skip: swamp::home::dir().and_then(|l| swamp::home::transcripts_dir(&l)).into_iter().collect() };
-        let visible = !self.paused();
-        let claude_cfg = if has_claude { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
         let mut wanted: BTreeMap<(String, Option<String>), Island> =
             self.wanted().into_iter().map(|(s, d)| ((s.id.clone(), d), s)).collect();
         // Swamp Land: a Limpeza passa a pedir ao Wooglet; o lar só é montado com a ilha na config.
         let has_swamp = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "swamp");
         self.nilo.wooglet = has_swamp;
         let mcp = &self.loaded.config.mcp;
-        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port) };
-        let swamp_cfg = if has_swamp {
+        let sc = swamp::Cfg {
+            claude: n.claude.clone(),
+            mcp_port: mcp.enabled.then_some(mcp.port),
+            mcp_token: if mcp.enabled { mcp.token.clone() } else { String::new() },
+            home: self.loaded.config.swamp.home.clone(),
+        };
+        let swamp_cfg = if has_swamp && debug::fixture().is_some() {
+            // Dados fixos (capturas): nada de instalar o lar nem procurar o Claude.
+            Task::none()
+        } else if has_swamp {
+            let visible = !self.paused();
             self.swamp.configure(sc, visible).map(Msg::Swamp)
         } else {
             // Sem a ilha: nada do Wooglet fica vivo (processo, relógio).
@@ -233,11 +322,11 @@ impl App {
         }
         // O Windows negou o foco: os campos fecham (sem modo teclado preso).
         self.nilo.keyboard_lost();
-        self.swamp.keyboard_lost();
-        self.tasks.keyboard_lost().map(Msg::Tasks)
+        let s = self.swamp.keyboard_lost().map(Msg::Swamp);
+        Task::batch([s, self.tasks.keyboard_lost().map(Msg::Tasks)])
     }
 
-    /// O que a aba Opções precisa da config (fora do `[nilo]`).
+    /// O que a aba Opções precisa da config (fora do `[dev]`).
     fn options_ctx(&self) -> nilo::Ctx {
         use frog_devland_config::{Backdrop, Mode, Renderer};
         let island = self.loaded.config.islands.iter().find(|s| s.module == "nilo").map(|s| (s.id.clone(), s.monitor.key()));
@@ -250,8 +339,10 @@ impl App {
                 _ if !self.loaded.config.mcp.enabled => None,
                 Some(Ok(p)) => Some(Ok(*p)),
                 Some(Err(e)) => Some(Err(e.clone())),
-                None => Some(Err("subindo…".into())),
+                None => Some(Err(frog_devland_i18n::t!("subindo…", "starting…").into())),
             },
+            token: self.loaded.config.mcp.token.clone(),
+            codex: self.loaded.config.agents.codex.clone(),
             mode: match t.mode {
                 Mode::System => "system",
                 Mode::Dark => "dark",
@@ -380,7 +471,11 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         // O iced ignora `close` de janela ainda não criada: a ilha dispensada antes de nascer fecha aqui.
         Msg::Opened(wid) if !app.live.contains_key(&wid) => window::close(wid),
-        Msg::Opened(wid) => Task::batch([app.restyle(wid), debug::later(Msg::DebugShot(0))]),
+        Msg::Opened(wid) => {
+            // Roteiro de capturas: começa uma vez só (com várias ilhas, cada uma abre a sua janela).
+            let start = debug::active() && !std::mem::replace(&mut app.shots_started, true);
+            Task::batch([app.restyle(wid), if start { debug::later(Msg::DebugTab(0)) } else { Task::none() }])
+        }
         Msg::Styled(wid, r) => {
             let h = match r {
                 Ok((h, warn)) => {
@@ -418,7 +513,13 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             Task::none()
         }
-        Msg::Reloaded(Ok(loaded)) => {
+        Msg::Reloaded(r) if r.is_ok() => {
+            let Ok(mut loaded) = *r else { return Task::none() };
+            test_port(&mut loaded);
+            set_language(&loaded);
+            for w in loaded.warnings.iter().filter(|w| !app.loaded.warnings.contains(w)) {
+                applog::write("aviso", w);
+            }
             let theme_changed = loaded.theme != app.loaded.theme;
             app.loaded = loaded;
             if theme_changed {
@@ -430,7 +531,32 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             t
         }
         // Config inválida: mantém a anterior (erros já foram para o log na thread do watcher).
-        Msg::Reloaded(Err(_)) => Task::none(),
+        Msg::Reloaded(_) => Task::none(),
+        Msg::Closed(wid) if app.setup.as_ref().is_some_and(|(id, _)| *id == wid) => {
+            // Fechar pelo X na 1ª execução conta como "Pular" (não volta a cada partida).
+            let Some((_, mut s)) = app.setup.take() else { return Task::none() };
+            if s.wants_close() { Task::none() } else { s.update(setup::Msg::Skip).map(Msg::Setup) }
+        }
+        Msg::SetupKey(wid, enter) => {
+            let Some((id, s)) = app.setup.as_mut().filter(|(id, _)| *id == wid) else { return Task::none() };
+            let id = *id;
+            let t = s.key(enter).map(Msg::Setup);
+            if s.wants_close() {
+                app.setup = None;
+                return Task::batch([t, window::close(id)]);
+            }
+            t
+        }
+        Msg::Setup(m) => {
+            let Some((id, s)) = app.setup.as_mut() else { return Task::none() };
+            let id = *id;
+            let t = s.update(m).map(Msg::Setup);
+            if s.wants_close() {
+                app.setup = None;
+                return Task::batch([t, window::close(id)]);
+            }
+            t
+        }
         Msg::Closed(wid) => {
             app.live.remove(&wid);
             app.sync_watch();
@@ -442,13 +568,17 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.reconcile(true)
         }
         Msg::Display(frog_devland_win::display::Event::Theme(t)) => {
-            let sys = SystemColors {
+            let mut sys = SystemColors {
                 dark: t.dark,
                 accent: t.accent,
                 accent_light: t.accent_light,
                 accent_dark: t.accent_dark,
                 transparency: t.transparency,
             };
+            // Capturas com dados fixos: o azul padrão do Windows 11 (variantes de destaque reais), nunca o do PC.
+            if debug::fixture().is_some() {
+                sys = SystemColors { dark: t.dark, accent: [0x00, 0x78, 0xD4, 255], accent_light: [0x4C, 0xC2, 0xFF, 255], accent_dark: [0x00, 0x5F, 0xB8, 255], transparency: false };
+            }
             if app.sys == Some(sys) {
                 return Task::none();
             }
@@ -523,7 +653,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 applog::write("erro", &format!("grade: {e}"));
                 // Volta ao que está no disco (lido fora da UI).
                 let dir = app.dir.clone();
-                return io(move || frog_devland_config::load(&dir), Msg::Reloaded);
+                return io(move || Box::new(frog_devland_config::load(&dir)), Msg::Reloaded);
             }
             Task::none()
         }
@@ -543,9 +673,9 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::none();
             }
             app.nilo.keyboard_lost();
-            app.swamp.keyboard_lost();
+            let s = app.swamp.keyboard_lost().map(Msg::Swamp);
             let t = app.tasks.keyboard_lost().map(Msg::Tasks);
-            Task::batch([t, app.sync_keyboard()])
+            Task::batch([s, t, app.sync_keyboard()])
         }
         Msg::Mcp(p) => app.mcp_call(p),
         Msg::McpStatus(s) => {
@@ -563,15 +693,60 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         // Pedido da Dev ao Wooglet (ex.: Limpeza › Pedir ao Wooglet).
         Msg::Nilo(nilo::Msg::AskWooglet(text)) => Task::batch([app.swamp.ask(&text).map(Msg::Swamp), app.sync_keyboard()]),
+        // Opções › Revisar configuração: a janela do assistente, já preenchida.
+        Msg::Nilo(nilo::Msg::OpenSetup) => app.open_setup(setup::Mode::Review),
         Msg::Nilo(m) => {
+            let env = matches!(m, nilo::Msg::Env(_));
             let t = app.nilo.update(m).map(Msg::Nilo);
-            Task::batch([t, app.sync_keyboard()])
+            // Ambiente detectado: a distro efetiva pode ter mudado (config com a distro vazia).
+            let agents = if env { app.configure_agents() } else { Task::none() };
+            Task::batch([t, agents, app.sync_keyboard()])
         }
         Msg::DebugShot(n) => {
-            let shots = debug::shots(n, app.live.keys().copied().collect());
-            if n + 1 >= nilo::TAB_COUNT { shots } else { Task::batch([shots, debug::later(Msg::DebugTab(n + 1))]) }
+            // Dados fixos de novo logo antes da foto: algum dado vivo pode ter chegado depois do passo.
+            app.fixture();
+            // Cada ilha só até o fim do roteiro dela (depois repetiria a última tela).
+            let mut ids: Vec<(window::Id, String)> = app.live.iter().filter(|(_, l)| n < app.module_steps(&l.island.module)).map(|(w, l)| (*w, l.island.id.clone())).collect();
+            // Cenário `setup`: a janela de configuração entra no roteiro (uma foto por passo).
+            if let Some((id, s)) = &app.setup
+                && n < s.debug_steps()
+            {
+                ids.push((*id, "setup".into()));
+            }
+            let shots = debug::shots(n, ids);
+            let next = if n + 1 < app.debug_steps() {
+                debug::later(Msg::DebugTab(n + 1))
+            } else if debug::fixture().is_some() {
+                debug::later(Msg::DebugDone)
+            } else {
+                Task::none()
+            };
+            Task::batch([shots, next])
         }
-        Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), app.claude.debug_open(n).map(Msg::Claude), app.swamp.debug_open(n).map(Msg::Swamp), debug::later(Msg::DebugShot(n))]),
+        Msg::DebugTab(n) => {
+            let step = |steps: usize| n.min(steps.saturating_sub(1));
+            if let Some((_, s)) = app.setup.as_mut() {
+                s.debug_step(n);
+            }
+            let t = Task::batch([
+                app.nilo.debug_step(step(app.nilo.debug_steps())).map(Msg::Nilo),
+                app.tasks.debug_step(step(app.tasks.debug_steps())).map(Msg::Tasks),
+                app.claude.debug_step(step(app.claude.debug_steps())).map(Msg::Claude),
+                app.swamp.debug_step(step(app.swamp.debug_steps())).map(Msg::Swamp),
+            ]);
+            app.fixture();
+            Task::batch([t, debug::later(Msg::DebugSettle(n))])
+        }
+        // Um redesenho a mais antes da foto: a 1ª tela depois de uma troca grande (painel, Markdown) pode sair
+        // incompleta no renderer.
+        Msg::DebugSettle(n) => {
+            app.fixture();
+            debug::later(Msg::DebugShot(n))
+        }
+        Msg::DebugDone => {
+            applog::write("info", "capturas com dados fixos: fim do roteiro");
+            iced::exit()
+        }
     }
 }
 
@@ -584,6 +759,9 @@ fn log_pause(was: bool, now: bool, why: &str) {
 
 fn view(app: &App, wid: window::Id) -> Element<'_, Msg> {
     let l = &app.look;
+    if let Some((_, s)) = app.setup.as_ref().filter(|(id, _)| *id == wid) {
+        return ui::window(l, s.view(l).map(Msg::Setup)).into();
+    }
     let body: Element<'_, Msg> = match app.live.get(&wid) {
         Some(x) if x.island.module == "nilo" => app.nilo.view(l).map(Msg::Nilo),
         Some(x) if x.island.module == "tasks" => app.tasks.view(l).map(Msg::Tasks),
@@ -601,8 +779,12 @@ fn subscription(app: &App) -> Subscription<Msg> {
     let tasks = app.live.values().any(|l| l.island.module == "tasks");
     let claude = app.live.values().any(|l| l.island.module == "claude");
     let swamp = app.live.values().any(|l| l.island.module == "swamp");
+    // Dados fixos (capturas comparáveis): sem coleta, vigias, relógios, MCP nem hot-reload.
+    let live_data = debug::fixture().is_none();
+    let swamp_ui = swamp;
+    let (nilo, tasks, claude, swamp) = (nilo && live_data, tasks && live_data, claude && live_data, swamp && live_data);
     Subscription::batch([
-        Subscription::run_with(app.dir.clone(), watch_config),
+        if live_data { Subscription::run_with(app.dir.clone(), watch_config) } else { Subscription::none() },
         window::close_events().map(Msg::Closed),
         if any { window::resize_events().map(|(id, s)| Msg::Resized(id, s)) } else { Subscription::none() },
         if any { Subscription::run(display_events) } else { Subscription::none() },
@@ -611,11 +793,13 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if nilo { app.nilo.subscription().map(Msg::Nilo) } else { frog_devland_win::winevents::watch_windows(false); Subscription::none() },
         // Um ouvinte só para os eventos de janela: foco perdido (teclado ligado: clicar fora devolve tudo) e
         // escala (a cena do Wooglet arredonda no pixel físico).
-        if app.kbd.is_some() || swamp { iced::event::listen_with(window_events) } else { Subscription::none() },
+        if app.kbd.is_some() || swamp_ui { iced::event::listen_with(window_events) } else { Subscription::none() },
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
         if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
         if swamp { app.swamp.subscription().map(Msg::Swamp) } else { Subscription::none() },
-        if app.loaded.config.mcp.enabled { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
+        if app.loaded.config.mcp.enabled && live_data { Subscription::run_with((app.loaded.config.mcp.port, app.loaded.config.mcp.token.clone()), mcp::events) } else { Subscription::none() },
+        // Janela de configuração: Enter/Esc e os quadros do "segurar".
+        if let Some((_, s)) = &app.setup { Subscription::batch([iced::event::listen_with(setup_keys), s.subscription().map(Msg::Setup)]) } else { Subscription::none() },
         if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
 }
@@ -642,7 +826,7 @@ fn watch_config(dir: &PathBuf) -> impl iced::futures::Stream<Item = Msg> + use<>
             }
         };
         while let Some(r) = rx.next().await {
-            if out.send(Msg::Reloaded(r)).await.is_err() {
+            if out.send(Msg::Reloaded(Box::new(r))).await.is_err() {
                 break;
             }
         }
@@ -691,15 +875,44 @@ fn desktop_events() -> impl iced::futures::Stream<Item = Msg> {
     })
 }
 
+/// A config do disco era inválida e o app está nos padrões embutidos (o assistente não abre por cima dela).
+static CONFIG_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Carrega a config inicial; inválida → defaults embutidos (e log).
 fn initial(dir: &Path) -> Loaded {
-    if let Err(e) = frog_devland_config::ensure_defaults(dir) {
+    // MCP da config nova: a porta padrão na do usuário, a de teste nas outras (nunca a mesma).
+    let port = frog_devland_config::effective_mcp_port(&frog_devland_config::Mcp::default(), frog_devland_win::app::is_default());
+    // Instalação nova nasce com token no MCP (ADR 0007); quem já tem config não muda (o token só é gerado
+    // quando não há config).
+    let token = if dir.join("config.toml").exists() {
+        String::new()
+    } else {
+        frog_devland_win::system::random_hex(24).unwrap_or_else(|| {
+            applog::write("aviso", "não deu para gerar o token do MCP: a config nova fica sem token");
+            String::new()
+        })
+    };
+    if let Err(e) = frog_devland_config::ensure_defaults(dir, port, &token) {
         applog::write("erro", &format!("não foi possível criar a config padrão: {e}"));
     }
-    frog_devland_config::load(dir).unwrap_or_else(|errs| {
+    let mut loaded = frog_devland_config::load(dir).unwrap_or_else(|errs| {
         applog::write("erro", &format!("config inválida, usando padrão: {}", errs.join(" | ")));
+        CONFIG_FALLBACK.store(true, std::sync::atomic::Ordering::Relaxed);
         frog_devland_config::parse(frog_devland_config::DEFAULT_CONFIG, frog_devland_config::DEFAULT_THEME).expect("config padrão embutida é válida (testado)")
-    })
+    });
+    test_port(&mut loaded);
+    loaded
+}
+
+/// Idioma da interface: `language` da config (`auto` = o do Windows).
+fn set_language(loaded: &Loaded) {
+    frog_devland_i18n::set(frog_devland_i18n::resolve(&loaded.config.language, frog_devland_win::system::locale_name()));
+}
+
+/// Instância de teste com a porta padrão do MCP (config copiada da do usuário): usa a de teste, para nunca
+/// atender os agentes registrados na padrão (regra em `effective_mcp_port`, a mesma da ponte do WSL).
+fn test_port(loaded: &mut Loaded) {
+    loaded.config.mcp.port = frog_devland_config::effective_mcp_port(&loaded.config.mcp, frog_devland_win::app::is_default());
 }
 
 /// `--config <dir>` (único argumento aceito).
@@ -714,6 +927,18 @@ fn config_arg(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
 }
 
 fn main() -> iced::Result {
+    // A instância vem antes de tudo: o log, as pastas e o mutex dependem do nome dela.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let inst = frog_devland_win::app::instance_arg(&args);
+    let inst_err = match &inst {
+        Ok(n) => frog_devland_win::app::set_instance(n.as_deref()).err(),
+        Err(e) => Some(e.clone()),
+    };
+    if let Some(e) = inst_err {
+        // Sem log: o nome é inválido, e o log da padrão não é desta cópia.
+        eprintln!("[frog-devland] erro: {e}; esta cópia sai");
+        return Ok(());
+    }
     // Cada partida fica no log (gravada já): sem ela, um "não iniciou com o Windows" não deixa rastro.
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     applog::write_now("info", &format!("iniciando (pid {}, {exe})", std::process::id()));
@@ -725,12 +950,23 @@ fn main() -> iced::Result {
         default_hook(info);
     }));
     // `--config` relativo vira absoluto (o Bloco de Notas abriria o arquivo errado).
-    let dir = config_arg(std::env::args().skip(1)).and_then(|d| std::path::absolute(d).ok());
-    let Some(dir) = dir.or_else(frog_devland_config::default_dir) else {
+    let dir = config_arg(args.iter().cloned()).and_then(|d| std::path::absolute(d).ok());
+    let Some(dir) = dir.or_else(frog_devland_win::app::roaming_dir) else {
         applog::write_now("erro", "APPDATA ausente; sem config");
         return Ok(());
     };
-    let _instance = match frog_devland_win::instance::acquire("devland-ilhas") {
+    // Instância de teste: sem atalhos globais (são da padrão) e anotada no log; nunca a config da padrão.
+    if let Some(n) = frog_devland_win::app::instance() {
+        let main_dir = frog_devland_win::system::roaming_app_data().map(|d| d.join(frog_devland_win::app::BASE_NAME));
+        let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if main_dir.is_some_and(|m| canon(&dir).starts_with(canon(&m))) {
+            applog::write_now("erro", &format!("instância de teste \"{n}\" com a config da padrão ({}); esta cópia sai", dir.display()));
+            return Ok(());
+        }
+        frog_devland_win::display::set_hotkeys(false);
+        applog::write_now("info", &format!("instância de teste \"{n}\": atalhos globais desligados"));
+    }
+    let _instance = match frog_devland_win::instance::acquire(frog_devland_win::app::mutex_name()) {
         frog_devland_win::instance::Acquired::Mine(l) => l,
         frog_devland_win::instance::Acquired::Taken => {
             applog::write_now("aviso", "o Frog Devland já está rodando; esta cópia sai");
@@ -742,6 +978,54 @@ fn main() -> iced::Result {
         }
     };
     let mut loaded = initial(&dir);
+    // Config da 0.7.x (v1): backup `config.toml.antes-v1` (sempre o arquivo atual) e migração para a v2 (`[dev]`, nomes
+    // novos; valores e comentários ficam). Voltar para a 0.7.x = restaurar o backup.
+    let cfg_file = dir.join("config.toml");
+    // Link (dotfiles): não migra (gravar trocaria o link por um arquivo); a v1 é lida pelos nomes antigos.
+    let is_link = std::fs::symlink_metadata(&cfg_file).is_ok_and(|m| m.file_type().is_symlink());
+    if loaded.config.version < frog_devland_config::CONFIG_VERSION && cfg_file.is_file() && is_link {
+        applog::write("aviso", "config.toml é um link: fica no formato antigo (a migração para a v2 não mexe em links)");
+    } else if loaded.config.version < frog_devland_config::CONFIG_VERSION && cfg_file.is_file() {
+        // O arquivo atual é v1 por definição: o backup é sempre este (tmp + rename; um antigo de outro ciclo
+        // nunca vale).
+        let backup = dir.join("config.toml.antes-v1");
+        let tmp = dir.join("config.toml.antes-v1.tmp");
+        let len = std::fs::metadata(&cfg_file).map(|m| m.len()).ok();
+        let saved = std::fs::copy(&cfg_file, &tmp).ok() == len && std::fs::rename(&tmp, &backup).is_ok() && backup.is_file();
+        let _ = std::fs::remove_file(&tmp);
+        if saved {
+            match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::MigrateV2) {
+                Ok(()) => {
+                    applog::write("info", "config migrada para a v2 (backup em config.toml.antes-v1)");
+                    // O toast já sai no idioma da config (relida).
+                    loaded = initial(&dir);
+                    set_language(&loaded);
+                    // Convite discreto: quem já usava não cai no assistente, só fica sabendo que ele existe.
+                    let _ = std::thread::Builder::new().name("devland-launch".into()).stack_size(256 * 1024).spawn(|| {
+                        let _com = frog_devland_win::launch::com_sta();
+                        let _ = frog_devland_win::notify::show(
+                            frog_devland_i18n::t!("Frog Devland 1.0", "Frog Devland 1.0"),
+                            frog_devland_i18n::t!(
+                                "Sua configuração foi mantida. Para revisar (agentes de IA, Docker, idioma): Dev › Opções › Revisar configuração.",
+                                "Your settings were kept. To review them (AI agents, Docker, language): Dev › Options › Review settings."
+                            ),
+                        );
+                    });
+                }
+                Err(e) => applog::write("erro", &format!("migração da config v2: {e}")),
+            }
+        } else {
+            applog::write("erro", "migração da config v2 adiada: não deu para gravar o backup");
+        }
+    }
+    for w in &loaded.warnings {
+        applog::write("aviso", w);
+    }
+    set_language(&loaded);
+    // Aviso de versão nova: só se a pessoa ligou (e nunca nas capturas nem na instância de teste).
+    if loaded.config.updates && frog_devland_win::app::is_default() && !debug::active() {
+        update::check();
+    }
     // Config de antes da grade: grava `area` (e a ilha de tarefas) uma vez; ainda fora da UI.
     if loaded.config.needs_migration() {
         match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Migrate) {
@@ -789,11 +1073,18 @@ fn main() -> iced::Result {
                 front: None,
                 kbd: None,
                 mcp: None,
+                shots_started: false,
+                setup: None,
             };
             app.tasks.set_dark(app.look.dark);
             app.claude.set_dark(app.look.dark);
             app.swamp.set_look(app.look.dark, app.look.accent);
             let task = app.reconcile(false);
+            // 1ª execução (config nova, lida sem erro): o assistente abre junto. Nunca nas capturas.
+            let first = app.loaded.config.setup == 0 && app.loaded.config.version >= frog_devland_config::CONFIG_VERSION && !CONFIG_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) && !debug::active();
+            // Capturas: o cenário `setup` abre a janela em "Revisar" (todos os passos, inclusive Manutenção).
+            let shot_setup = debug::fixture().is_some_and(|s| s == "setup");
+            let task = if first || shot_setup { Task::batch([task, app.open_setup(if shot_setup { setup::Mode::Review } else { setup::Mode::First })]) } else { task };
             (app, task)
         },
         update,
@@ -801,7 +1092,10 @@ fn main() -> iced::Result {
     )
     .executor::<OneThread>()
     .subscription(subscription)
-    .title(|_: &App, _| String::from("frog-devland"))
+    .title(|app: &App, wid| match &app.setup {
+        Some((id, _)) if *id == wid => format!("Frog Devland · {}", frog_devland_i18n::t!("Configuração", "Setup")),
+        _ => String::from(frog_devland_win::app::BASE_NAME),
+    })
     .default_font(ui::FONT)
     .theme(|app: &App, _| app.iced_theme.clone())
     .style(|app: &App, _| theme::Style { background_color: Color::TRANSPARENT, text_color: app.look.text() })
@@ -821,6 +1115,16 @@ fn area_events() -> impl iced::futures::Stream<Item = Msg> {
             }
         }
     })
+}
+
+/// Enter e Esc que nenhum controle usou (a janela de configuração decide se é dela).
+fn setup_keys(e: iced::Event, status: iced::event::Status, id: window::Id) -> Option<Msg> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    match e {
+        iced::Event::Keyboard(KeyPressed { key: Key::Named(Named::Enter), .. }) if status == iced::event::Status::Ignored => Some(Msg::SetupKey(id, true)),
+        iced::Event::Keyboard(KeyPressed { key: Key::Named(Named::Escape), .. }) if status == iced::event::Status::Ignored => Some(Msg::SetupKey(id, false)),
+        _ => None,
+    }
 }
 
 /// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.

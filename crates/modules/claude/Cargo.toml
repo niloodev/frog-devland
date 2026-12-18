@@ -10,11 +10,17 @@ frog-devland-win.workspace = true
 frog-devland-ui.workspace = true
 claude-status.workspace = true
 nilo.workspace = true
+frog-devland-i18n.workspace = true
+agents.workspace = true
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: o settings.json do Claude Code é regravado na mesma ordem de chaves.
 serde_json = { version = "1", features = ["preserve_order"] }
 notify = { version = "9", default-features = false }
 memchr = "2"
+
+[features]
+# Dados fixos para as capturas do renderer (o app liga com a feature `debug-shot`).
+fixture = []
 
 [lints]
 workspace = true

@@ -152,9 +152,14 @@ const LISTEN_HOLD: u64 = 4_000;
 /// Turno a partir do qual o "terminou" é o longo (pulinho).
 const LONG_TURN: u64 = 20_000;
 /// Ocioso: raras só depois disto sem atividade…
-const RARE_AFTER: u64 = 60_000;
+const RARE_AFTER: u64 = 20_000;
+/// Ocioso (ms, mín. e máx. sorteados): piscar, olhar de lado, a 1ª rara (depois de `RARE_AFTER`) e as seguintes.
+const BLINK_EVERY: (u64, u64) = (2_500, 6_000);
+const LOOK_EVERY: (u64, u64) = (10_000, 25_000);
+const RARE_FIRST: (u64, u64) = (15_000, 45_000);
+const RARE_EVERY: (u64, u64) = (35_000, 90_000);
 /// …olhar de lado só antes disto…
-const LOOK_UNTIL: u64 = 3 * 60_000;
+const LOOK_UNTIL: u64 = 6 * 60_000;
 /// …e parado de vez depois disto.
 const STILL_AFTER: u64 = 10 * 60_000;
 /// Loops param numa pose depois deste tempo na tela (sem timer eterno; BIBLIA › Decaimento).
@@ -244,8 +249,8 @@ impl Mascot {
             hold_end: None,
             pending: None,
         };
-        m.next_look = now + m.between(20_000, 60_000);
-        m.next_rare = now + RARE_AFTER + m.between(60_000, 240_000);
+        m.next_look = now + m.between(LOOK_EVERY.0, LOOK_EVERY.1);
+        m.next_rare = now + RARE_AFTER + m.between(RARE_FIRST.0, RARE_FIRST.1);
         m.enter_idle(now);
         m
     }
@@ -610,7 +615,7 @@ impl Mascot {
             self.play = Playing { anim: "sonolento", frame: 0, until: None };
             return;
         }
-        let wait = self.between(3_000, 9_000);
+        let wait = self.between(BLINK_EVERY.0, BLINK_EVERY.1);
         self.play.until = Some(now + wait);
     }
 
@@ -628,10 +633,10 @@ impl Mascot {
                         pick = RARES[(RARES.iter().position(|r| *r == pick).unwrap_or(0) + 1) % RARES.len()];
                     }
                     self.last_rare = Some(pick);
-                    self.next_rare = now + self.between(120_000, 300_000);
+                    self.next_rare = now + self.between(RARE_EVERY.0, RARE_EVERY.1);
                     self.run(pick, now, tl);
                 } else if quiet < LOOK_UNTIL && now >= self.next_look {
-                    self.next_look = now + self.between(20_000, 60_000).max(15_000);
+                    self.next_look = now + self.between(LOOK_EVERY.0, LOOK_EVERY.1);
                     self.idle = Idle::Look;
                     let hold = self.between(700, 1_600);
                     self.play = Playing { anim: "eye-left", frame: 0, until: Some(now + hold) };
@@ -718,14 +723,14 @@ mod tests {
     }
 
     #[test]
-    fn raras_so_depois_de_um_minuto_e_sem_repetir() {
+    fn raras_so_depois_de_20_s_e_sem_repetir() {
         let t = tl();
         let mut m = Mascot::new(0, 7);
-        let seen = run_until(&mut m, &t, 0, 59_000);
-        assert!(!seen.iter().any(|f| RARES.contains(&f.0)), "nada de rara antes de 1 min");
-        let seen = run_until(&mut m, &t, 59_000, 9 * 60_000);
+        let seen = run_until(&mut m, &t, 0, 19_000);
+        assert!(!seen.iter().any(|f| RARES.contains(&f.0)), "nada de rara antes de 20 s");
+        let seen = run_until(&mut m, &t, 19_000, 9 * 60_000);
         let rares: Vec<_> = seen.iter().filter(|f| RARES.contains(&f.0) && f.1 == 1).map(|f| f.0).collect();
-        assert!(!rares.is_empty(), "alguma rara entre 1 e 10 min");
+        assert!(rares.len() >= 3, "várias raras entre 20 s e 10 min (ativo, não parado): {rares:?}");
         assert!(rares.windows(2).all(|w| w[0] != w[1]), "não repete a última");
     }
 

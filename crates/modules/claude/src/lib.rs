@@ -1,7 +1,10 @@
-//! Ilha Claude Land (`module = "claude"`): limites da conta (sessão de 5 h e semana, pela status line do
-//! Claude Code) e as sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
+//! Ilha Agent Land (`module = "agents"`, id interno `claude`): limites e sessões do Claude Code e do Codex
+//! (limites do Claude pela status line; sessões dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
+mod codex;
 mod data;
+#[cfg(feature = "fixture")]
+mod fixture;
 mod index;
 mod settings;
 mod view;
@@ -9,6 +12,7 @@ mod watch;
 
 use claude_status::{Status, Window};
 use data::{Alerts, Kind, Usage};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::Look;
 use iced::{Element, Subscription, Task};
 use settings::Line;
@@ -49,8 +53,10 @@ pub enum Place {
 /// Mensagens.
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// Primeira leitura: status, avisos já dados, plano, status line.
-    Started(Option<Box<Status>>, Alerts, Option<String>, Result<Line, String>),
+    /// Primeira leitura: status, avisos já dados, plano, status line e se o `claude.exe` foi encontrado.
+    Started(Option<Box<Status>>, Alerts, Option<String>, Result<Line, String>, bool),
+    /// `claude.exe` procurado de novo (o `[dev] claude` mudou).
+    Found(bool),
     /// `status.json` relido.
     Status(Option<Box<Status>>),
     /// Plano relido (`.credentials.json`).
@@ -97,11 +103,13 @@ pub struct WslSide {
     pub line: Result<Line, String>,
 }
 
-/// O que a ilha usa da config (`[nilo]`).
+/// O que a ilha usa da config (`[dev]` e `[agents]`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cfg {
     /// `claude.exe` (vazio = procurar).
     pub claude: String,
+    /// `codex.exe` (`[agents] codex`; vazio = procurar).
+    pub codex: String,
     /// Distro do WSL.
     pub distro: String,
     /// Perfil do Windows Terminal do WSL.
@@ -146,6 +154,10 @@ pub struct Claude {
     indexing: bool,
     /// Varredura completa pendente (início, volta de escondida, rajada grande).
     full: bool,
+    /// Só a etapa do WSL pendente (a distro mudou).
+    wsl_only: bool,
+    /// `claude.exe` encontrado (resolvido fora da UI): sem ele, a parte do Claude nos limites some.
+    has_claude: bool,
     /// `.jsonl` apontados pendentes (`é do WSL`) e "só resumir" (sessões abertas mudaram).
     pending: Vec<(PathBuf, bool)>,
     resummarize: bool,
@@ -162,7 +174,19 @@ pub struct Claude {
     error: Option<Shown>,
     errors: u64,
     born: Option<std::time::Instant>,
+    /// Dados fixos: o "agora" congelado (Unix, s); `Some` desliga as leituras e o relógio de verdade.
+    #[cfg(feature = "fixture")]
+    frozen: Option<i64>,
+    /// Dados fixos: passo do roteiro (ver [`Claude::debug_step`]).
+    #[cfg(feature = "fixture")]
+    step: usize,
 }
+
+/// Passos do roteiro de capturas: base, status line de outro, confirmação de ligar, limites altos com o
+/// WSL sem a status line, primeiro uso (nada ainda) e erros (`settings.json` ilegível, ação que falhou).
+const STEPS: usize = 6;
+/// Passo da confirmação inline de ligar (o único que também vale sem dados fixos).
+const STEP_CONFIRM: usize = 2;
 
 /// Roda `f` numa thread curta `devland-io` e entrega a mensagem.
 fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
@@ -172,9 +196,9 @@ fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
             let _ = tx.send(f());
         });
         if ok.is_err() {
-            return Msg::Error(Place::Limits, "Não deu para ler os dados", "thread indisponível".into());
+            return Msg::Error(Place::Limits, t!("Não deu para ler os dados", "Couldn't read the data"), t!("thread indisponível", "thread unavailable").into());
         }
-        rx.await.unwrap_or(Msg::Error(Place::Limits, "Não deu para ler os dados", "thread caiu".into()))
+        rx.await.unwrap_or(Msg::Error(Place::Limits, t!("Não deu para ler os dados", "Couldn't read the data"), t!("thread caiu", "thread crashed").into()))
     })
 }
 
@@ -189,8 +213,8 @@ fn toast(title: String, body: String) {
 }
 
 /// Com o índice (carregado na 1ª vez): `f`, grava (sempre com `force`, senão no máximo a cada
-/// [`SAVE_EVERY`]) e resume. Bloqueia (disco): fora da UI.
-fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
+/// [`SAVE_EVERY`]) e resume. `codex` = reler o Codex (só na varredura do Windows). Bloqueia (disco): fora da UI.
+fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, codex: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
     // Pins lidos do disco antes da 1ª poda (senão uma fixada antiga sairia do índice).
     let pins = pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| paths::data().map(|d| data::read_pins(&d)).unwrap_or_default()).clone();
     static SAVED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -204,11 +228,21 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
         index::save(idx, &path);
         *last = Some(std::time::Instant::now());
     }
-    data::summarize(idx, &data::read_live(), data::now(), &pins, hide)
+    // Codex (só do Windows): relido nas varreduras completas (início, voltar a aparecer), não a cada rajada
+    // do vigia nem na etapa do WSL.
+    static CODEX: Mutex<Option<(Vec<codex::Session>, Option<codex::Limits>)>> = Mutex::new(None);
+    let mut cx = CODEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if codex || cx.is_none() {
+        *cx = Some(codex::read());
+    }
+    let (sessions, limits) = cx.as_ref().map(|(s, l)| (s.as_slice(), *l)).unwrap_or_default();
+    let mut u = data::summarize(idx, sessions, &data::read_live(), data::now(), &pins, hide);
+    u.codex = limits;
+    u
 }
 
 fn read_line() -> Result<Line, String> {
-    let p = settings::path().ok_or("pasta do usuário indisponível")?;
+    let p = settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?;
     settings::read(&p).map(|(v, _)| settings::state(&v))
 }
 
@@ -219,19 +253,31 @@ impl Claude {
     /// vista agora (escondida, o índice só é lido quando aparecer).
     pub fn configure(&mut self, cfg: Cfg, visible: bool) -> Task<Msg> {
         let distro_changed = self.cfg.distro != cfg.distro;
+        let claude_changed = self.cfg.claude != cfg.claude;
         self.hide = cfg.hide.iter().map(|p| data::norm_cwd(&p.to_string_lossy())).collect();
         self.cfg = cfg;
         if self.started {
-            return if distro_changed { self.reindex() } else { Task::none() };
+            let mut t = Vec::new();
+            if claude_changed {
+                let exe = self.cfg.claude.clone();
+                t.push(bg(move || Msg::Found(nilo::claude_exe(&exe).is_some())));
+            }
+            // Só a distro mudou: relê só o lado do WSL (nada de varrer o Windows e o Codex de novo).
+            if distro_changed {
+                self.wsl_only = true;
+                t.push(self.drain());
+            }
+            return Task::batch(t);
         }
         self.started = true;
         self.visible = visible;
         self.born = Some(std::time::Instant::now());
-        let first = bg(|| {
+        let exe = self.cfg.claude.clone();
+        let first = bg(move || {
             let d = paths::data();
             let status = d.as_deref().and_then(data::read_status).map(Box::new);
             let alerts = d.as_deref().map(data::read_alerts).unwrap_or_default();
-            Msg::Started(status, alerts, data::read_plan(), read_line())
+            Msg::Started(status, alerts, data::read_plan(), read_line(), nilo::claude_exe(&exe).is_some())
         });
         Task::batch([first, self.reindex()])
     }
@@ -260,22 +306,64 @@ impl Claude {
         self.drain()
     }
 
+    /// "Agora" congelado dos dados fixos (`None` = relógio de verdade, sem leitura bloqueada).
+    #[cfg(feature = "fixture")]
+    fn frozen_at(&self) -> Option<i64> {
+        self.frozen
+    }
+
+    /// Sem a feature `fixture`: sempre o relógio de verdade.
+    #[cfg(not(feature = "fixture"))]
+    fn frozen_at(&self) -> Option<i64> {
+        None
+    }
+
+    /// Dados fixos ligados (nada de leitura nem de dado vivo).
+    fn fixed(&self) -> bool {
+        self.frozen_at().is_some()
+    }
+
+    /// Agora (Unix, s); congelado com dados fixos.
+    fn now(&self) -> i64 {
+        self.frozen_at().unwrap_or_else(data::now)
+    }
+
+    /// [`data::moment`] para a tela; com dados fixos, em UTC (o mesmo texto em qualquer fuso).
+    fn moment(&self, ts: i64, now: i64) -> Option<data::When> {
+        #[cfg(feature = "fixture")]
+        if self.fixed() {
+            return data::moment_in(ts, now, data::utc_time);
+        }
+        data::moment(ts, now)
+    }
+
+    /// Texto de [`Claude::moment`] no idioma atual ("15:30", "ontem 14:30"; vazio sem relógio).
+    fn when(&self, ts: i64, now: i64) -> String {
+        self.moment(ts, now).map(data::When::text).unwrap_or_default()
+    }
+
     /// Roda o próximo trabalho pendente do índice, se nenhum está em curso e a ilha está à vista.
     fn drain(&mut self) -> Task<Msg> {
-        if self.indexing || !self.visible {
+        if self.indexing || !self.visible || self.fixed() {
             return Task::none();
         }
         let shared = self.index.clone();
         let pins = self.pins.clone();
         let hide = self.hide.clone();
         if std::mem::take(&mut self.full) {
+            // A completa termina pelo WSL: cobre o pedido só do WSL.
+            self.wsl_only = false;
             self.pending.clear();
             self.resummarize = false;
             self.indexing = true;
             return bg(move || {
                 let Some(home) = paths::claude_home() else { return Msg::Usage(Box::default(), None, Stage::Wsl) };
-                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
+                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
             });
+        }
+        if std::mem::take(&mut self.wsl_only) {
+            self.indexing = true;
+            return self.scan_wsl();
         }
         let files = std::mem::take(&mut self.pending);
         let wsl_path = self.wsl_transcript.take();
@@ -290,7 +378,7 @@ impl Claude {
             if let Some(p) = wsl_path.and_then(|p| data::wsl::unc(&distro, &p)) {
                 files.push((p, true));
             }
-            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
+            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
         })
     }
 
@@ -304,7 +392,7 @@ impl Claude {
             // Só com a distro rodando (`home` não toca o `\\wsl.localhost` com ela parada).
             let home = data::wsl::home(&distro);
             let roots: Vec<_> = home.iter().map(|h| (h.join("projects"), true)).collect();
-            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), |i| index::scan(i, &roots));
+            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), false, |i| index::scan(i, &roots));
             let wsl = home.map(|h| WslSide { line: settings::read(&h.join("settings.json")).map(|(v, _)| settings::state(&v)), home: h });
             Msg::Usage(Box::new(usage), wsl, Stage::Wsl)
         })
@@ -322,7 +410,7 @@ impl Claude {
             let Some(w) = claude_status::live(w, now) else { continue };
             if fresh && let Some(band) = self.alerts.crossed(k, w) {
                 if self.cfg.notify {
-                    let (t, b) = data::alert_text(k, band, w, &data::when(w.resets_at, now));
+                    let (t, b) = data::alert_text(k, band, w, data::moment(w.resets_at, now));
                     toast(t, b);
                 }
                 changed = true;
@@ -382,10 +470,10 @@ impl Claude {
         let (wsl_seen, distro) = (self.wsl.is_some(), self.cfg.distro.clone());
         bg(move || {
             let r = (|| {
-                let d = paths::local().ok_or("pasta local indisponível")?;
+                let d = paths::local().ok_or(t!("pasta local indisponível", "local folder unavailable"))?;
                 let win = match t {
                     Toggle::On => settings::turn_on(&d, &settings::windows()?)?,
-                    Toggle::Off => settings::turn_off(&d, &settings::path().ok_or("pasta do usuário indisponível")?, "")?,
+                    Toggle::Off => settings::turn_off(&d, &settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?, "")?,
                 };
                 // Confere a distro de novo agora: parada, o WSL fica como está (nada toca o `\\wsl.localhost`).
                 let home = if wsl_seen { data::wsl::home(&distro) } else { None };
@@ -404,9 +492,14 @@ impl Claude {
 
     /// Atualiza a ilha.
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
+        // Dados fixos: leituras vivas que ainda chegam (de antes do `fixture`) não mexem na tela.
+        if self.fixed() {
+            return Task::none();
+        }
         match m {
-            Msg::Started(s, a, plan, line) => {
+            Msg::Started(s, a, plan, line, found) => {
                 self.ready = true;
+                self.has_claude = found;
                 self.alerts = a;
                 self.plan = plan;
                 self.line = Some(line);
@@ -422,6 +515,10 @@ impl Claude {
             }
             Msg::Plan(p) => {
                 self.plan = p;
+                Task::none()
+            }
+            Msg::Found(found) => {
+                self.has_claude = found;
                 Task::none()
             }
             Msg::Line(l) => {
@@ -487,14 +584,14 @@ impl Claude {
                         Task::none()
                     }
                     Err(e) => {
-                        let title = if was == Some(Toggle::Off) { "Não deu para desligar a status line" } else { "Não deu para ligar a status line" };
+                        let title = if was == Some(Toggle::Off) { t!("Não deu para desligar a status line", "Couldn't turn off the status line") } else { t!("Não deu para ligar a status line", "Couldn't turn on the status line") };
                         self.fail(Place::Limits, title, e)
                     }
                 }
             }
             Msg::Menu => {
                 let ours = matches!(self.line, Some(Ok(Line::Ours)));
-                let items = vec![frog_devland_win::menu::Item::Action { id: 1, label: "Desligar da status line do Claude Code".into(), enabled: ours && self.toggling.is_none() }];
+                let items = vec![frog_devland_win::menu::Item::Action { id: 1, label: t!("Desligar da status line do Claude Code", "Disconnect from the Claude Code status line").into(), enabled: ours && self.toggling.is_none() }];
                 let dark = self.dark;
                 Task::future(async move {
                     let (tx, rx) = iced::futures::channel::oneshot::channel();
@@ -521,7 +618,7 @@ impl Claude {
                         p.push(id);
                     } else {
                         drop(g);
-                        return self.fail(Place::Sessions, "Não deu para fixar", format!("No máximo {} sessões fixadas: solte uma antes.", data::MAX_PINS));
+                        return self.fail(Place::Sessions, t!("Não deu para fixar", "Couldn't pin"), fmt(t!("No máximo {} sessões fixadas: solte uma antes.", "At most {} pinned sessions: unpin one first."), &[&data::MAX_PINS]));
                     }
                     p.clone()
                 };
@@ -532,9 +629,9 @@ impl Claude {
                     }
                 }
                 self.resummarize = true;
-                let save = bg(move || match paths::data().ok_or_else(|| "pasta de dados indisponível".to_owned()).and_then(|d| data::write_pins(&d, &list)) {
+                let save = bg(move || match paths::data().ok_or_else(|| t!("pasta de dados indisponível", "data folder unavailable").to_owned()).and_then(|d| data::write_pins(&d, &list)) {
                     Ok(()) => Msg::Picked(0),
-                    Err(e) => Msg::Error(Place::Sessions, "Não deu para guardar as fixadas", e),
+                    Err(e) => Msg::Error(Place::Sessions, t!("Não deu para guardar as fixadas", "Couldn't save the pinned sessions"), e),
                 });
                 Task::batch([save, self.drain()])
             }
@@ -542,7 +639,12 @@ impl Claude {
                 let Some(row) = self.usage.as_ref().and_then(|u| u.sessions.iter().find(|s| s.id == id)).cloned() else { return Task::none() };
                 let cfg = self.cfg.clone();
                 bg(move || {
-                    let r = if row.wsl {
+                    let r = if row.codex {
+                        match nilo::codex_exe(&cfg.codex) {
+                            Some(exe) => nilo::codex_resume(exe, row.cwd.clone(), &row.id, &row.label()),
+                            None => Err(t!("codex.exe não encontrado", "codex.exe not found").into()),
+                        }
+                    } else if row.wsl {
                         nilo::claude_resume_wsl(&cfg.profile, &cfg.distro, &row.cwd.to_string_lossy(), &row.id)
                     } else {
                         match nilo::claude_exe(&cfg.claude) {
@@ -550,12 +652,12 @@ impl Claude {
                                 let title = row.label();
                                 nilo::claude_resume(exe, row.cwd, &row.id, &title)
                             }
-                            None => Err("claude.exe não encontrado: informe o caminho em nilo.claude na config.".into()),
+                            None => Err(t!("claude.exe não encontrado: informe o caminho em [dev] claude na config.", "claude.exe not found: set its path in [dev] claude in the config.").into()),
                         }
                     };
                     match r {
                         Ok(()) => Msg::Picked(0),
-                        Err(e) => Msg::Error(Place::Sessions, "Não deu para retomar a sessão", e),
+                        Err(e) => Msg::Error(Place::Sessions, t!("Não deu para retomar a sessão", "Couldn't resume the session"), e),
                     }
                 })
             }
@@ -581,10 +683,10 @@ impl Claude {
                 if self.alerts.renewed(k, at) {
                     if self.cfg.notify {
                         let what = match k {
-                            Kind::Session => "Sessão do Claude renovada",
-                            Kind::Week => "Limite semanal do Claude renovado",
+                            Kind::Session => t!("Sessão do Claude renovada", "Claude session reset"),
+                            Kind::Week => t!("Limite semanal do Claude renovado", "Claude weekly limit reset"),
                         };
-                        toast(what.into(), "O uso voltou a 0%.".into());
+                        toast(what.into(), t!("O uso voltou a 0%.", "Usage is back to 0%.").into());
                     }
                     let a = self.alerts;
                     if let Some(d) = paths::data() {
@@ -598,8 +700,23 @@ impl Claude {
         }
     }
 
-    /// Captura de depuração (`debug-shot`): a ilha tem uma tela só (Limites e Sessões), nada a trocar.
-    pub fn debug_open(&mut self, _n: usize) -> Task<Msg> {
+    /// Telas do roteiro de capturas (`debug-shot`): a ilha é uma tela só; os passos mudam o estado.
+    pub fn debug_steps(&self) -> usize {
+        STEPS
+    }
+
+    /// Vai ao passo `i` do roteiro. Os dados de cada passo vêm do `fixture`; sem ele, só a confirmação muda.
+    pub fn debug_step(&mut self, i: usize) -> Task<Msg> {
+        let i = i.min(STEPS - 1);
+        self.confirm = i == STEP_CONFIRM;
+        #[cfg(feature = "fixture")]
+        {
+            self.step = i;
+            // Já com dados fixos: refaz o passo (todo cenário é o `base` nesta ilha).
+            if self.frozen.is_some() {
+                self.fixture("base");
+            }
+        }
         Task::none()
     }
 
@@ -653,6 +770,27 @@ fn watch_files(d: &watch::Dirs) -> impl iced::futures::Stream<Item = Msg> + use<
         }
     })
 }
+
+/// Status line do Claude Code no Windows, para o assistente de configuração: como está hoje. Bloqueia (disco).
+pub fn statusline_state() -> Result<settings::Line, String> {
+    read_line()
+}
+
+/// Liga a nossa status line no Claude Code do Windows (backup e a anterior guardada, como na ilha). Bloqueia.
+pub fn statusline_on() -> Result<(), String> {
+    let local = data::paths::local().ok_or(t!("pasta de dados indisponível", "data folder unavailable"))?;
+    settings::turn_on(&local, &settings::windows()?).map(|_| ())
+}
+
+/// Desliga a nossa status line no Claude Code do Windows (volta a anterior, se havia). Bloqueia.
+pub fn statusline_off() -> Result<(), String> {
+    let local = data::paths::local().ok_or(t!("pasta de dados indisponível", "data folder unavailable"))?;
+    let path = settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?;
+    settings::turn_off(&local, &path, "").map(|_| ())
+}
+
+/// Estado da status line do Claude Code no Windows (ver [`statusline_state`]).
+pub use settings::Line as StatusLine;
 
 #[cfg(test)]
 mod tests {

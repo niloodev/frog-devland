@@ -1,4 +1,4 @@
-﻿//! Log mínimo em `%LOCALAPPDATA%\frog-devland\frog-devland.log` (≤ 256 KiB). `write` só enfileira:
+﻿//! Log mínimo em `%LOCALAPPDATA%\<app>\frog-devland.log` (pasta da instância; ≤ 256 KiB). `write` só enfileira:
 //! a escrita roda na thread `devland-log`, nunca na de UI.
 use std::io::Write;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ const MAX_LINE: usize = 2048;
 static TX: OnceLock<Option<SyncSender<String>>> = OnceLock::new();
 
 fn path() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("frog-devland").join("frog-devland.log"))
+    frog_devland_win::app::local_dir().map(|d| d.join("frog-devland.log"))
 }
 
 fn append(p: &PathBuf, line: &str) {

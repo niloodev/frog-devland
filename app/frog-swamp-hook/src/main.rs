@@ -50,12 +50,12 @@ fn session_start(lar: &Path, yesterday: &str, today: &str) -> String {
     out
 }
 
-/// O lar: o argumento que o app gravou no comando, senão `%USERPROFILE%\swamp` pela API. Nunca o `cwd`
+/// O lar: o argumento que o app gravou no comando, senão o lar padrão (`app::swamp_home`). Nunca o `cwd`
 /// do stdin (a sessão pode estar noutra pasta, e um repo qualquer plantaria "memória").
 fn lar(arg: Option<String>) -> PathBuf {
     let mut input = String::new();
     let _ = std::io::stdin().take(64 * 1024).read_to_string(&mut input);
-    arg.map(PathBuf::from).or_else(|| frog_devland_win::system::user_profile().map(|p| p.join("swamp"))).unwrap_or_default()
+    arg.map(PathBuf::from).or_else(frog_devland_win::app::swamp_home).unwrap_or_default()
 }
 
 fn main() {

@@ -11,7 +11,7 @@ Config antiga é migrada uma vez no boot (`edit::Change::Migrate`: largura por `
 **Arrasto (2026-12-12).** Redimensionar pelo laço modal do Windows parava o iced até soltar (a guia só aparecia no fim). Agora o aperto na borda fica com o app: uma janela nativa transparente captura o mouse, mostra a grade e o destino, e as ilhas só mudam ao soltar. O modo layout usa a mesma janela.
 
 ## MCP
-Pedido do usuário: "servidor MCP local com acesso livre". Decisão: **Streamable HTTP** em `127.0.0.1:7457/mcp` (`[mcp] port`; 47821 estava reservada pelo sistema nesta máquina), respostas JSON (sem SSE), **sem token**.
+Pedido do usuário: "servidor MCP local com acesso livre". Decisão: **Streamable HTTP** em `127.0.0.1:7457/mcp` (`[mcp] port`; 47821 estava reservada pelo sistema nesta máquina), respostas JSON (sem SSE), **sem token** (revisto no ADR 0007: token opcional, instalação nova nasce com um).
 
 | Risco | Mitigação |
 |---|---|
@@ -27,6 +27,6 @@ Registro no Claude Code: botão nas Opções roda `claude mcp remove`/`add --tra
 
 ### Riscos em aberto (revisão de segurança, a decidir com o usuário)
 - Loopback é da máquina toda: outra sessão/usuário do Windows também alcança o servidor. Possível: conferir o SID do processo que conectou (`GetExtendedTcpTable` → PID → token).
-- Com o Frog Devland fechado, outro programa pode ouvir na 7457 e falar com o Claude Code registrado. Possível: segredo aleatório no `claude mcp add --header` (seria um token invisível) ou `SO_EXCLUSIVEADDRUSE`.
+- Com o Frog Devland fechado, outro programa pode ouvir na 7457 e falar com o Claude Code registrado. Possível: segredo aleatório no `claude mcp add --header` (seria um token invisível) ou `SO_EXCLUSIVEADDRUSE` (revisto no ADR 0007: token opcional, instalação nova nasce com um).
 - Texto das tarefas chega ao modelo: as `instructions` dizem que é dado, não instrução.
 - Leitura sem prazo: um cliente lento segura a thread única. Possível: socket próprio com `set_read_timeout`.

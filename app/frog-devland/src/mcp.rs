@@ -211,14 +211,14 @@ impl Provider for App {
 
 /// Assinatura: sobe o servidor na `port`, avisa o estado e repassa os pedidos à UI. Soltar a assinatura
 /// (porta mudou, MCP desligado) derruba o servidor.
-#[allow(clippy::trivially_copy_pass_by_ref)] // assinatura exigida por `Subscription::run_with` (fn(&D))
-pub fn events(port: &u16) -> impl iced::futures::Stream<Item = Msg> + use<> {
-    let port = *port;
+/// `key` = (porta, token): trocar qualquer um troca a assinatura (o servidor antigo cai).
+pub fn events(key: &(u16, String)) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let (port, token) = key.clone();
     iced::stream::channel(8, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
         let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
         let mut tools = devland_tools();
         tools.extend(tasks::mcp::tools());
-        let server = match frog_devland_mcp::start(port, Arc::new(App { ui: tx, tools })) {
+        let server = match frog_devland_mcp::start(port, (!token.is_empty()).then_some(token), Arc::new(App { ui: tx, tools })) {
             Ok(s) => s,
             Err(e) => {
                 crate::applog::write("erro", &format!("MCP: {e}"));

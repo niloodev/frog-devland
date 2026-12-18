@@ -9,9 +9,14 @@ iced.workspace = true
 frog-devland-win.workspace = true
 frog-devland-config.workspace = true
 frog-devland-ui.workspace = true
+frog-devland-i18n.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.18"
 
 [lints]
 workspace = true
+
+[features]
+# Dados fixos para as capturas comparáveis do `debug-shot`.
+fixture = []

@@ -1,16 +1,21 @@
-﻿# Frog Devland — config.toml (%APPDATA%\frog-devland). Hot-reload: salve e veja.
+﻿# Frog Devland — config.toml (pasta do app: %APPDATA%\frog-devland). Hot-reload: salve e veja.
 # Inválido → a config anterior é mantida e o erro vai para %LOCALAPPDATA%\frog-devland\frog-devland.log.
-# Ilhas vivem no desktop (atrás das janelas); "mostrar área de trabalho" (Win+D) traz para cima.
+# Chave que esta versão não conhece só gera um aviso no log. Ilhas vivem no desktop (atrás das janelas);
+# "mostrar área de trabalho" (Win+D) traz para cima.
+version = 2
+language = "auto"            # auto (o idioma do Windows) | pt-BR | en
+setup = 0                    # assistente de configuração concluído (0 = abre na próxima vez)
+updates = false              # avisar quando sair versão nova (consulta o GitHub ao abrir)
 
 # area = [coluna, linha, largura, altura] na grade 12×8 da área de trabalho (0-based); ilhas não se sobrepõem.
 #   Arrume puxando as bordas ou com Win+Shift+G (modo layout).
 # monitor = "primary" (padrão) | "secondary" (1º monitor não principal; com um só, o principal) | "all" (uma cópia por monitor)
-# module = "nilo" (Dev) | "tasks" (Task Land) | "claude" (Claude Land: limites de uso do Claude e sessões) | "swamp" (Swamp Land: o Wooglet, chat com o Claude Code)
+# module = "dev" (Dev) | "tasks" (Task Land) | "agents" (limites e sessões dos agentes de IA) | "swamp" (Swamp Land: o Wooglet)
 [[island]]
 id = "dev"
 area = [9, 0, 3, 8]          # Dev: 3 colunas à direita, altura toda
 monitor = "primary"
-module = "nilo"
+module = "dev"
 
 [[island]]
 id = "tasks"
@@ -19,17 +24,31 @@ monitor = "primary"
 module = "tasks"
 
 # Ilha Dev: Geral, Desenvolvimento (WSL | Windows·Android), Docker, Projetos, Processos, Limpeza e Opções (⚙; grava aqui, comentários mantidos).
-[nilo]
-distro = "Ubuntu"            # distro do WSL (cartão, Docker, pastas e Claude Land)
-terminal_profile = "Ubuntu"  # perfil do Windows Terminal do WSL (também para retomar sessão do WSL na Claude Land)
-msys_profile = ""            # perfil do MSYS no Windows Terminal (ex.: "MSYS / MSYS2"); vazio = sem botão
-projects = ''                # pasta de projetos no Windows (ex.: 'C:\Users\eu\projects'); vazio = esconde
+[dev]
+wsl = "auto"                 # auto (usa se estiver instalado) | off (esconde tudo do WSL)
+distro = ""                  # distro do WSL (cartão, Docker, pastas e sessões); vazio ou inexistente = a padrão do WSL
+terminal_profile = ""        # perfil do Windows Terminal (aparência) do WSL; vazio = o padrão do WT
+docker = "auto"              # auto | windows (Docker Desktop/docker.exe) | wsl (dentro da distro) | off
+terminal = "auto"            # auto (Windows Terminal se houver, senão console) | wt | console
+msys_profile = ""            # perfil de um shell extra no Windows Terminal (ex.: "Git Bash", "MSYS2"); vazio = aparece se o MSYS2 for detectado
+projects = ''                # pasta de projetos no Windows (ex.: 'C:\Users\eu\projects' ou '\\wsl.localhost\Ubuntu\home\eu\projects'); vazio = esconde
 projects_wsl = ""            # pasta de projetos na distro (ex.: "/home/eu/projects"); vazio = esconde
 android_sdk = ''             # vazio = %LOCALAPPDATA%\Android\Sdk
 android_studio = ''          # vazio = C:\Program Files\Android\Android Studio
-vscode = ''                  # Code.exe; vazio = %LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe
-claude = ''                  # claude.exe (Limpeza, MCP, retomar na Claude Land e o Wooglet); vazio = PATH, ~\.local\bin ou home do MSYS
-# Servidor MCP local (Claude Code e outros): http://127.0.0.1:<port>/mcp, só nesta máquina.
+vscode = ''                  # Code.exe; vazio = detectar
+claude = ''                  # claude.exe (Claude Code); vazio = detectar
+
+# Agentes de IA.
+[agents]
+codex = ''                   # codex.exe (Codex CLI); vazio = detectar
+wooglet = "claude"           # cérebro do Wooglet (Swamp Land; na 1.0, só claude)
+
+# Swamp Land.
+[swamp]
+home = ''                    # lar do Wooglet (precisa ficar dentro de %USERPROFILE%); vazio = %USERPROFILE%\.frog-devland\swamp (ou o %USERPROFILE%\swamp de quem já usa)
+
+# Servidor MCP local (agentes de IA): http://127.0.0.1:<port>/mcp, só nesta máquina.
 [mcp]
 enabled = true
 port = 7457
+token = ""                   # exigido no Authorization: Bearer (vazio = sem token; a instalação nova nasce com um)

@@ -14,7 +14,7 @@ Skill do Frog Devland. As tarefas vivem na ilha Task Land e são lidas e alterad
 ## 1. Mapa do quadro (sempre primeiro)
 - `tasks_list_boards` → quadros. Use o aberto (`active`). Se houver mais de um e o pedido não disser qual, pergunte.
 - `tasks_get_board { board }` → colunas em ordem, com as tarefas.
-- Ache as colunas **pelo nome**, nunca por um id fixo.
+- Ache as colunas **pelo nome** (em português ou em inglês: A fazer = To do, Fazendo = Doing, Feito = Done, Backlog, Em validação = In review, Bloqueado = Blocked, Aguardando deploy = Awaiting deploy), nunca por um id fixo. A coluna de concluídas é a que tem `done: true`, qualquer que seja o nome: ela conta como "Feito".
 - Faltou uma coluna do fluxo (quadro novo só tem A fazer / Fazendo / Feito): avise e pergunte se pode criar (`tasks_create_column`). Não use outra no lugar.
 
 ## 2. Fluxo (quem move o quê)

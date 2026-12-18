@@ -1,0 +1,30 @@
+# ADR 0007: vários agentes de IA, token do MCP e ponte do WSL (2026-12-17)
+
+Parte da v1.0.0 (tarefa #194): o app deixa de supor só o Claude Code.
+
+## Agentes
+| Antes | Agora |
+|---|---|
+| `claude.exe` procurado em vários lugares de cada ilha; `claude mcp add` nas Opções; `/tarefas` copiada à mão | crate `agents` (`Kind::{Claude, Codex}`): nome, arquivo de instruções (`CLAUDE.md` × `AGENTS.md`), pasta de skills (`~/.claude/skills` × `~/.agents/skills`), `mcp add/remove`, retomar sessão (`--resume <id>` × `resume <id>`); `frog-devland-env` acha os dois exes (PATH, instalador nativo, WinGet, npm e o `~/.local/bin` do MSYS2) |
+
+- Skills que o app instala levam a marca `Skill do Frog Devland`; uma skill do usuário com o mesmo nome nunca é sobrescrita (a nossa vai para `SKILL.md.novo`).
+- Codex: o `codex.cmd` do npm precisaria de `cmd /c` (proibido); o app usa o `codex.exe` que o pacote traz.
+- Wooglet: na v1.0 só com o Claude Code (o modelo de segurança dele depende de aprovação pelo stdio, `deny` por `--settings` e hooks); o "cérebro" fica atrás de uma interface para o Codex entrar na 1.1.
+- Gemini CLI saiu de cena (jun/2026, virou Antigravity); Copilot, `agy` e opencode entram depois, de preferência por um adaptador ACP.
+
+## Token do MCP
+| Risco | Mitigação |
+|---|---|
+| Programa local qualquer (até de outra conta do Windows) lendo o sistema e editando a Task Land | instalação nova nasce com `[mcp] token` (aleatório); o servidor exige `Authorization: Bearer <token>` (comparação em tempo constante). O registro nos agentes já manda o cabeçalho (Claude: `--header`; Codex: `http_headers` no `config.toml`, só essa chave, com backup) |
+| Quem já usa perder o acesso | a config migrada continua sem token (ADR 0003: pedido do usuário); liga e desliga no assistente ("Exigir token no MCP", em Revisar configuração), não nas Opções |
+| O Wooglet ficar de fora | o `mcp.json` do lar leva o `Authorization: Bearer` quando há token |
+
+## Ponte do WSL
+Um agente dentro do WSL só alcança o `127.0.0.1` do Windows com a rede `mirrored`, que mexe no `.wslconfig`. Em vez disso, `frog-mcp-bridge.exe` (ao lado do app) é registrado como servidor MCP **stdio** no agente do WSL, rodando pelo interop (`/mnt/c/...`): lê cada mensagem JSON-RPC do stdin e repassa ao servidor do Windows (com o token da config da instância). O servidor continua só em loopback.
+
+- O app não registra a ponte sozinho: dentro do WSL, a pessoa registra à mão, ex.: `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` (instância de teste: `... frog-mcp-bridge.exe --instance <nome>`).
+- Codex: só as sessões do Windows (a Agent Land não lê os rollouts do WSL).
+
+## Status line do Claude Code
+- Não encadeia com a de outro programa: rodar as duas precisaria de `cmd /c` (proibido).
+- O assistente troca a de outro programa só se a pessoa ligar; a anterior fica guardada e volta ao desligar (Agent Land › Desligar ou "Remover integrações").

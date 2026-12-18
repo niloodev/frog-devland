@@ -1,0 +1,11 @@
+[package]
+name = "visual-diff"
+description = "Compara capturas BMP do debug-shot com a linha de base e gera um relatório HTML (ferramenta de dev)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

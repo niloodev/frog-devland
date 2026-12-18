@@ -82,7 +82,7 @@ $apps += (Get-AppxPackage).Name; $apps | Where-Object { $_ } | Sort-Object -Uniq
    - **Saves de jogos:** pastas com subpasta `Saved` (Unreal) ou nomes de jogos. Avisar que perde o progresso.
    - **Apps instalados mas pesados:** mostrar só como informação.
 4. Pastas com nome em hash: olhe o conteúdo antes de classificar.
-5. **Nunca apague:** `Microsoft`, `Packages`, `Programs`, `Temp`, `Google`, `Claude*`, `1Password`, `NVIDIA Corporation`, `Android`, `frog-devland`, ferramentas de dev (`.dart*`, `fvm`, `tauri` etc.) nem nada de app que ainda está instalado, salvo pedido explícito. Some a isso o que estiver nas notas.
+5. **Nunca apague:** `Microsoft`, `Packages`, `Programs`, `Temp`, `Google`, `Claude*`, `1Password`, `NVIDIA Corporation`, `Android`, `frog-devland*`, as pastas do Wooglet no perfil (`.frog-devland*`, `swamp`), ferramentas de dev (`.dart*`, `fvm`, `tauri` etc.) nem nada de app que ainda está instalado, salvo pedido explícito. Some a isso o que estiver nas notas.
 
 ## 5. Compactar o WSL
 

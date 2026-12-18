@@ -109,6 +109,30 @@ pub fn local_time(secs: i64) -> Option<LocalTime> {
     Some(LocalTime { year: local.wYear, month: local.wMonth as u8, day: local.wDay as u8, hour: local.wHour as u8, minute: local.wMinute as u8 })
 }
 
+/// `n` bytes aleatórios do gerador do sistema (`BCryptGenRandom`), em hexadecimal (token do MCP).
+pub fn random_hex(n: usize) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+    let mut buf = vec![0u8; n.clamp(1, 64)];
+    // SAFETY: `buf` é local e gravável no tamanho do slice; sem handle de algoritmo (o preferido do sistema).
+    let ok = unsafe { BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok();
+    ok.then(|| buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Idioma da interface do Windows do usuário (ex.: `pt-BR`, `en-US`), não o formato regional:
+/// `GetUserDefaultUILanguage` + `LCIDToLocaleName`. Calculado uma vez.
+pub fn locale_name() -> Option<&'static str> {
+    static L: OnceLock<Option<String>> = OnceLock::new();
+    L.get_or_init(|| {
+        use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+        let mut buf = [0u16; 85]; // LOCALE_NAME_MAX_LENGTH
+        // SAFETY: `GetUserDefaultUILanguage` só lê; `LCIDToLocaleName` escreve no buffer local até o tamanho
+        // dado e devolve o comprimento com o 0 final (0 = erro).
+        let n = unsafe { LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut buf), 0) } as usize;
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..(n - 1).min(buf.len())]))
+    })
+    .as_deref()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

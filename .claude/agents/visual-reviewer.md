@@ -12,6 +12,10 @@ Revise `theme.toml`/`config/*.toml`, `crates/frog-devland-ui` e as `view` altera
 - Escala por DPI e ilha estreita (~400 DIP): nada cortado nem sobreposto.
 - Curvas e durações de animação consistentes.
 
+## 1b. Regressão visual
+- Se o pedido trouxer o relatório do `scripts/visual-check.ps1` (HTML/PNG em `target/visual/`), abra as diferenças: **diferença sem motivo declarado no pedido = P0**.
+- Abra também as capturas em inglês e no pseudo-idioma (textos ~40% maiores) quando vierem: corte, quebra ou sobreposição = P1.
+
 ## 2. Crítica (Impeccable, modo Operate)
 Leia `reference/critique-rubric.md` e `reference/operate.md` na pasta da skill informada no pedido. Se não der, avise e siga só com a parte 1.
 - Dê nota de 0 a 4 às 10 heurísticas só para as telas alteradas (`n/a` quando não couber).

@@ -6,12 +6,15 @@ license.workspace = true
 
 [dependencies]
 unicode-width = "0.2"
+# Markdown leve das falas selecionáveis (a mesma versão que o `iced` já traz).
+pulldown-cmark = { version = "0.12", default-features = false }
 serde_json = "1"
 iced.workspace = true
 frog-devland-win.workspace = true
 frog-devland-ui.workspace = true
 claude-status.workspace = true
 nilo.workspace = true
+frog-devland-i18n.workspace = true
 
 [lints]
 workspace = true
@@ -19,3 +22,7 @@ workspace = true
 [dev-dependencies]
 ttf-parser = "0.25"
 base64 = "0.22"
+
+[features]
+# Dados fixos para as capturas comparáveis do `debug-shot`.
+fixture = []

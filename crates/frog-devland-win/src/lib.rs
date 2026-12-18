@@ -3,6 +3,7 @@
 #![cfg(windows)]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
 
+pub mod app;
 pub mod appicon;
 pub mod apps;
 pub mod clipboard;
@@ -12,6 +13,7 @@ pub mod instance;
 pub mod launch;
 pub mod menu;
 pub mod monitors;
+pub mod net;
 pub mod notify;
 pub mod overlay;
 pub mod procs;

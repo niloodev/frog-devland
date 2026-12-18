@@ -1,6 +1,6 @@
 # swamp: Swamp Land (o Wooglet)
 
-A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o Wooglet, sapinho de pixel numa vitória-régia. Sem `unsafe` (FFI em `frog-devland-win`). Referências: tela em `docs/DESIGN.md` (Swamp Land), sapo em `docs/swamp/BIBLIA.md`, processo e prazos no ADR 0004, protocolo em `docs/swamp/SPIKE.md`.
+A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o Wooglet, sapinho de pixel numa vitória-régia. Sem `unsafe` (FFI em `frog-devland-win`). Referências: tela em `docs/DESIGN.md` (Swamp Land), sapo em `docs/swamp/BIBLIA.md`, processo e prazos no ADR 0004, protocolo em `docs/swamp/SPIKE.md`. Textos da tela em pt-BR e inglês (`t!`, ADR 0006); a persona, o `home/` e o que vai ao `claude -p` (respostas de cartão, `/diario`) ficam em pt-BR.
 
 ## Módulos
 | Módulo | O que faz |
@@ -9,20 +9,21 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 | `mascot` | Máquina de estados pura (ms injetado): atividades, 13 humores, reações na hora (`emote`, `pet`), ocioso, sonolento, decaimento, transições que não se cortam, movimento reduzido. Devolve o quadro e o **próximo prazo** |
 | `proto` | Stream-json do `claude -p` (tolerante: `Event::Other`); constrói os pedidos de controle e o `MoodTag` (tira os `[[humor]]` do começo e do meio, mesmo partidos) |
 | `chat` | Redutor puro: eventos → itens, tarefas e o `Beat` do sapo; a fila fica na ilha. Segurança do cartão: `dangerous`, `visible`, `safe_rules`, input de MCP à vista; "Sempre permitir" com Desfazer (`allowed`/`undone`); `user_mood` (reação à fala do usuário); histórico com teto (passou de 400, ficam os 300 mais novos, cortado no começo do turno; o Markdown das falas cortadas sai junto) |
-| `session` | O processo: `spawn_duplex` num `Job` próprio (a árvore morre no `kill`/`Drop`), sem as variáveis de credencial (lista em ARCHITECTURE › Invariantes), config do app por flag, modo explícito. Threads `devland-swamp-out`/`-in` |
-| `home` | Instala o lar (`%USERPROFILE%\swamp`: `CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\frog-devland\swamp`, fora do cwd e sempre regravada); `transcripts_dir`/`prune_transcripts`: apaga as conversas de dias anteriores que são do lar (efêmeras; o que importa fica no diário) |
+| `session` | `Brain` (quem roda por trás: só `Claude` na 1.0; `args`/`remove_env`/`parse`). O processo: `spawn_duplex` num `Job` próprio (a árvore morre no `kill`/`Drop`), sem as variáveis de credencial (lista em ARCHITECTURE › Invariantes), config do app por flag, modo explícito. Threads `devland-swamp-out`/`-in` |
+| `home` | `effective_dir(cfg)`: o lar de `[swamp] home` (só dentro do perfil, nunca o próprio perfil; a instância de teste ignora) ou, vazio, `app::swamp_home`. Instala o lar (`CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\<app>\swamp`, fora do cwd e sempre regravada); `transcripts_dir`/`prune_transcripts`: apaga as conversas de dias anteriores que são do lar (efêmeras; o que importa fica no diário) |
 | `island` | Estado iced e `update`/`subscription` (abaixo) |
+| `selectable` | Falas selecionáveis: `text_editor` só de leitura (sem edição) + "Markdown leve" (`flatten` com `pulldown-cmark`, marcas por linha num `Highlighter`); nas capturas, a cópia em texto rico (a foto não desenha editor) |
 | `view`, `scene`, `edges` | A tela, o canvas da cena (pixel físico inteiro, cache por quadro) e as bordas do chat que esmaecem (leem a rolagem no redesenho, sem mensagem) |
 
 ### `island`
-- Sessão sob demanda (`want`), a do dia (`sessao.json`), identificada só pela geração; `claude.exe` achado no `devland-io`. Deltas juntados por lote.
+- Falas selecionáveis: `Msg::Select(SelKey, Action)` (só seleção; a fala clicada pede o teclado e `keyboard_lost` solta o foco); falas do Wooglet refeitas por linha no stream (`stream_wait`), as do usuário por índice só se o texto ainda bate. Sessão sob demanda (`want`), a do dia (`sessao.json`), identificada só pela geração; `claude.exe` achado no `devland-io`. Deltas juntados por lote.
 - Relógio `devland-swamp-clock` dorme até o prazo (prazo igual não é reenviado); barra no passo próprio (ADR 0004); oculta, só o prazo do sono (20 min, com o diário antes).
 - Fim de turno: sai a fila, o plano "com edições automáticas" volta ao Padrão, a recarga pedida por um Desfazer acontece.
 - Comandos de tela nativos (`NATIVE`: `/model`, `/mcp`, `/status`…; `TERMINAL_ONLY` avisam); carinho (`Msg::Pet`); Desfazer (`Msg::UndoRules` → `remove_rules` no `settings.local.json` do lar + `reload_session`).
 - `shutdown()`: a ilha saiu do layout; mata a sessão e solta o relógio.
 
 ## API (contrato de `MODULES.md`)
-- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_open}`; `Cfg { claude, mcp_port }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`. `home::dir()` / `home::transcripts_dir`: o app usa para a Claude Land esconder e não reler as conversas dele.
+- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_steps, debug_step, fixture}` (`debug_step`: 7 conversas sintéticas; `fixture`, feature de mesmo nome: movimento reduzido, lar e Claude "prontos" sem disco); `Cfg { claude, mcp_port, mcp_token, home }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`. `home::dir()` / `home::transcripts_dir`: o app usa para a Agent Land esconder e não reler as conversas dele.
 - `ask(texto)`: a Dev manda `/limpeza-pc` por `nilo::Msg::AskWooglet` (vira mensagem; na fila se ocupado; nunca responde cartão nem apaga o rascunho).
 
 ## Arquivos de dados
@@ -30,7 +31,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 |---|---|
 | `sprites/wooglet.txt` | O sprite final (gerado por `art/r5/v3/gen.sh` + `examples/px.rs`) |
 | `art/rN/vK/` | As rodadas de design (ferramenta, fora do runtime) |
-| `home/lar`, `home/app` | O lar (`CLAUDE.md`, skill `diario`, `memoria/`) e a config do app (`settings.json` com hooks, `allow` de leitura do MCP e `deny` da própria config; `persona.md`; `mcp.json`) |
+| `home/lar`, `home/app` | O lar (`CLAUDE.md`, skill `diario`, `memoria/`) e a config do app (`settings.json` com hooks, `allow` de leitura do MCP e `deny` da própria config; `persona.md`; `mcp.json`, com `Authorization: Bearer` quando há token) |
 | `tests/fixtures/*.jsonl` | Stream real do spike, sem dados pessoais |
 
 Ferramentas em `examples/`: `px` (pixel → sprite), `preview` (página das rodadas), `island` (mock R4), `probe` (sonda do protocolo sem gastar token; rode a cada versão nova do Claude Code).

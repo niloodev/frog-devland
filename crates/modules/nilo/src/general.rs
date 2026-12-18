@@ -2,6 +2,7 @@
 //! segurar ⏻). Também o aviso "WSL desligado" das outras abas.
 use crate::hold::{self, Target};
 use crate::{Msg, Nilo, SPIN, WslOp, frac, gib, gib_n, pct};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::icons::{self, Icon};
 use frog_devland_ui::{self as ui, Look, kit};
 use frog_devland_win::sysinfo::{Sample, Wsl};
@@ -38,44 +39,51 @@ impl Nilo {
     /// Painel WSL; `extra` = linhas de informação entre o estado e os botões (largura toda).
     pub(crate) fn wsl_panel<'a>(&'a self, l: &Look, w: Wsl, extra: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {
         let (dot, state) = match (self.wsl_op, w.running) {
-            (WslOp::Stopping(_), _) => (l.caution(), "Desligando…"),
-            (WslOp::Starting(_), false) => (l.caution(), "Ligando…"),
-            (_, true) => (l.accent, "Ligado"),
-            _ => (l.text_tertiary(), "Desligado"),
+            (WslOp::Stopping(_), _) => (l.caution(), t!("Desligando…", "Turning off…")),
+            (WslOp::Starting(_), false) => (l.caution(), t!("Ligando…", "Turning on…")),
+            (_, true) => (l.accent, t!("Ligado", "On")),
+            _ => (l.text_tertiary(), t!("Desligado", "Off")),
         };
         // Estado no padrão único (bolinha + estado depois do título), igual ao Android Studio.
         let head = kit::header(l, icons::TERMINAL, self.title.as_str(), Some(kit::status(l, dot, state)), None);
         // Linha de estado: memória, ou a barra enquanto liga/desliga.
         let info: Element<'_, Msg> = match (self.wsl_op, w.running, w.mem) {
-            (WslOp::Stopping(_), ..) => kit::busy(l, "Encerrando as distros…", self.phase(SPIN)),
-            (WslOp::Starting(_), false, _) => kit::busy(l, "Iniciando a distro…", self.phase(SPIN)),
-            (_, true, Some(m)) => ui::caption(l, format!("{} em uso", gib(m))).into(),
-            (_, true, None) => ui::caption(l, "Em execução").into(),
-            _ => ui::caption(l, "Ligue para usar o Docker e as pastas do WSL").into(),
+            (WslOp::Stopping(_), ..) => kit::busy(l, t!("Encerrando as distros…", "Shutting down the distros…"), self.phase(SPIN)),
+            (WslOp::Starting(_), false, _) => kit::busy(l, t!("Iniciando a distro…", "Starting the distro…"), self.phase(SPIN)),
+            (_, true, Some(m)) => ui::caption(l, fmt(t!("{} em uso", "{} in use"), &[&gib(m)])).into(),
+            (_, true, None) => ui::caption(l, t!("Em execução", "Running")).into(),
+            _ => ui::caption(l, t!("Ligue para usar o Docker e as pastas do WSL", "Turn it on to use Docker and the WSL folders")).into(),
         };
         let mem = match (self.wsl_op, w.mem, self.wsl_limit()) {
             (WslOp::Stopping(_), ..) => None,
-            (_, Some(m), Some(limit)) if w.running => Some(crate::views_dev::usage_row(l, "Memória", m, limit, l.level(frac(m, limit)))),
+            (_, Some(m), Some(limit)) if w.running => Some(crate::views_dev::usage_row(l, t!("Memória", "Memory"), m, limit, l.level(frac(m, limit)))),
             _ => None,
         };
         let info = container(info).padding(iced::Padding { left: ui::LIST_LEAD + ui::PAD, ..iced::Padding::ZERO });
         let stopping = matches!(self.wsl_op, WslOp::Stopping(_));
         let first = if w.running {
             // O perfil do Windows Terminal fica na dica.
-            kit::tip(l, action(l, icons::TERMINAL, "Abrir terminal", (!stopping).then_some(Msg::Terminal), true).width(Length::Fill), self.cfg.terminal_profile.as_str())
+            kit::tip(l, action(l, icons::TERMINAL, t!("Abrir terminal", "Open terminal"), (!stopping).then_some(Msg::Terminal), true).width(Length::Fill), self.cfg.terminal_profile.as_str())
         } else {
-            action(l, icons::PLAY, "Ligar", (self.wsl_op == WslOp::Idle).then_some(Msg::StartWsl), true).width(Length::Fill).into()
+            // Ligar só depois de ler o ambiente (o `wsl.exe` de uma máquina sem WSL ofereceria instalar).
+            action(l, icons::PLAY, t!("Ligar", "Turn on"), (self.wsl_op == WslOp::Idle && self.env.is_some()).then_some(Msg::StartWsl), true).width(Length::Fill).into()
         };
         let mut buttons = Row::new().push(first).spacing(ui::GAP).align_y(Alignment::Center);
         if w.running && !stopping {
             let p = hold::progress(self.hold.as_ref(), &Target::Wsl);
-            buttons = buttons.push(hold::framed(l, icons::POWER, "Segure para desligar", p, Msg::HoldStart(Target::Wsl), Msg::HoldEnd));
+            buttons = buttons.push(hold::framed(l, icons::POWER, t!("Segure para desligar", "Hold to turn off"), p, Msg::HoldStart(Target::Wsl), Msg::HoldEnd));
         }
         // Informações (extra) antes dos botões; os botões ocupam a largura toda (como os Atalhos).
         let mut body = vec![mem.unwrap_or_else(|| kit::line(info, 24.0))];
         body.extend(extra);
+        body.extend(self.launch_note(l));
         body.push(kit::line(buttons, ui::CONTROL_H + ui::GAP));
         kit::panel(l, head, body)
+    }
+
+    /// Erro ao abrir um terminal/programa, na linha de texto do painel do botão (como o erro do Compactar).
+    pub(crate) fn launch_note(&self, l: &Look) -> Option<Element<'_, Msg>> {
+        self.launch_error.as_deref().map(|e| error_line(l, e))
     }
 
     /// Limite de memória do WSL (`memory=` do `.wslconfig`), se legível.
@@ -84,7 +92,7 @@ impl Nilo {
     }
 
     fn system_panel(&self, l: &Look, s: &Sample) -> Element<'_, Msg> {
-        let head = kit::header(l, icons::ACTIVITY, "Sistema", None, None);
+        let head = kit::header(l, icons::ACTIVITY, t!("Sistema", "System"), None, None);
         let spark = |v: Vec<f32>| ui::sparkline(l, v, l.accent, ui::SPARK_H);
         // O gráfico fica no destaque; a partir de 80% o valor leva a cor do nível (nas barras, é a barra).
         let hot = |f: f32| (f >= 0.8).then(|| l.level(f));
@@ -97,7 +105,7 @@ impl Nilo {
                 // Gráfico vazio (mesma altura): nada pula se a GPU aparecer depois.
                 None => metric(l, "GPU", None, "—".to_owned(), None, spark(Vec::new())),
             },
-            metric(l, "Memória", None, format!("{} / {}", gib_n(ru), gib(rt)), None, ui::meter(l, ram_f, l.level(ram_f))),
+            metric(l, t!("Memória", "Memory"), None, format!("{} / {}", gib_n(ru), gib(rt)), None, ui::meter(l, ram_f, l.level(ram_f))),
         ];
         if let Some((used, total)) = s.vram {
             let f = total.map_or(0.0, |t| frac(used, t));
@@ -123,11 +131,11 @@ impl Nilo {
             r.sort_by_key(PortRow::port);
             r
         });
-        let meta = rows.as_ref().filter(|v| !v.is_empty()).map(|v| kit::meta(l, format!("{} em escuta", v.len())));
-        let head = kit::header(l, icons::GLOBE, "Portas", meta, None);
+        let meta = rows.as_ref().filter(|v| !v.is_empty()).map(|v| kit::meta(l, fmt(t!("{} em escuta", "{} listening"), &[&v.len()])));
+        let head = kit::header(l, icons::GLOBE, t!("Portas", "Ports"), meta, None);
         let body: Vec<Element<'_, Msg>> = match rows {
             None => kit::skeleton_rows(l, self.phase(crate::SHINE), 2, ui::ROW_H_1),
-            Some(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, "Nenhuma porta em uso", ui::caption(l, "Servidores locais aparecem aqui.").into(), None)],
+            Some(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, t!("Nenhuma porta em uso", "No ports in use"), ui::caption(l, t!("Servidores locais aparecem aqui.", "Local servers show up here.")).into(), None)],
             Some(v) => v.into_iter().map(|r| self.port_row(l, r)).collect(),
         };
         kit::panel_ext(l, head, body, self.stretch)
@@ -136,7 +144,7 @@ impl Nilo {
     /// Portas TCP publicadas dos containers ativos (sem repetir), com o container.
     fn docker_ports(&self) -> Vec<(u16, &crate::docker::Container)> {
         let crate::docker::State::Ready(cs) = &self.docker.state else { return Vec::new() };
-        if !self.wsl_ready() {
+        if !self.docker_ready() {
             return Vec::new();
         }
         let mut out: Vec<(u16, &crate::docker::Container)> = Vec::new();
@@ -154,16 +162,17 @@ impl Nilo {
         let port = r.port();
         // Quem: processo do Windows, container (Docker) ou repasse do WSL sem container conhecido.
         let (who, target, tip) = match r {
-            PortRow::Docker(_, c) => (format!("{} · Docker", c.name), Some(Target::Container(c.id.clone())), "Segure para parar o container"),
-            PortRow::Win(p) if crate::is_wsl_port(p) => ("WSL".to_owned(), None, ""),
-            PortRow::Win(p) => (p.name.trim_end_matches(".exe").to_owned(), Some(Target::Process(p.pid)), "Segure para encerrar o processo"),
+            PortRow::Docker(_, c) => (format!("{} · Docker", c.name), Some(Target::Container(c.id.clone())), t!("Segure para parar o container", "Hold to stop the container")),
+            // Repasse do WSL ou do Docker Desktop (com o Docker no Windows, é dele).
+            PortRow::Win(p) if crate::is_wsl_port(p) => (crate::port_owner(&p.name, matches!(self.eff.docker, frog_devland_env::Docker::Windows(_)), self.eff.wsl).to_owned(), None, ""),
+            PortRow::Win(p) => (p.name.trim_end_matches(".exe").to_owned(), Some(Target::Process(p.pid)), t!("Segure para encerrar o processo", "Hold to end the process")),
         };
         let text = Row::new()
             .push(ui::strong(l, format!(":{port}")).width(56))
             .push(container(ui::caption(l, who).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
             .spacing(ui::PAD)
             .align_y(Alignment::Center);
-        let open = kit::tip(l, kit::icon_button(l, icons::GLOBE, l.text_secondary(), Some(Msg::Docker(crate::docker::Msg::Port(port)))), "Abrir no navegador");
+        let open = kit::tip(l, kit::icon_button(l, icons::GLOBE, l.text_secondary(), Some(Msg::Docker(crate::docker::Msg::Port(port)))), t!("Abrir no navegador", "Open in browser"));
         let kill: Element<'a, Msg> = match target {
             None => iced::widget::Space::new().width(kit::ICON_BUTTON).into(),
             Some(t) => {
@@ -179,11 +188,12 @@ impl Nilo {
     /// desligando (legenda vira barra).
     pub(crate) fn wsl_notice<'a>(&self, l: &Look, desc: &'a str) -> Element<'a, Msg> {
         match self.wsl_op {
-            WslOp::Stopping(_) => kit::notice(l, icons::POWER, "Desligando o WSL…", kit::busy(l, "Encerrando as distros.", self.phase(SPIN)), None),
-            WslOp::Starting(_) => kit::notice(l, icons::POWER, "Ligando o WSL…", kit::busy(l, "Aguarde a distro subir.", self.phase(SPIN)), None),
+            WslOp::Stopping(_) => kit::notice(l, icons::POWER, t!("Desligando o WSL…", "Turning off WSL…"), kit::busy(l, t!("Encerrando as distros.", "Shutting down the distros."), self.phase(SPIN)), None),
+            WslOp::Starting(_) => kit::notice(l, icons::POWER, t!("Ligando o WSL…", "Turning on WSL…"), kit::busy(l, t!("Aguarde a distro subir.", "Wait for the distro to start."), self.phase(SPIN)), None),
             WslOp::Idle => {
-                let b = action(l, icons::PLAY, "Ligar", Some(Msg::StartWsl), true).width(kit::BUTTON_W);
-                kit::notice(l, icons::POWER, "WSL desligado", ui::caption(l, desc).into(), Some(b.into()))
+                // Ligar só depois de ler o ambiente (como no painel do WSL).
+                let b = action(l, icons::PLAY, t!("Ligar", "Turn on"), self.env.is_some().then_some(Msg::StartWsl), true).width(kit::BUTTON_W);
+                kit::notice(l, icons::POWER, t!("WSL desligado", "WSL is off"), ui::caption(l, desc).into(), Some(b.into()))
             }
         }
     }
@@ -194,9 +204,18 @@ pub(crate) fn action<'a>(l: &Look, i: Icon, label: &'a str, m: Option<Msg>, acce
     kit::action(l, i, label, m, accent)
 }
 
+/// Linha de erro (28) alinhada ao texto das linhas, cortada na largura; o texto inteiro na dica.
+pub(crate) fn error_line<'a>(l: &Look, e: &'a str) -> Element<'a, Msg> {
+    let r = Row::new()
+        .push(iced::widget::Space::new().width(ui::LIST_LEAD))
+        .push(container(ui::caption(l, e).color(l.critical()).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
+        .spacing(ui::PAD);
+    kit::tip(l, kit::line(r, ui::METRIC_H), e)
+}
+
 /// Botão dos avisos que se resolvem no `config.toml`.
 pub(crate) fn open_config<'a>(l: &Look) -> Element<'a, Msg> {
-    action(l, icons::DOC, "Abrir config", Some(Msg::Options(crate::options::Msg::OpenConfig)), false).width(kit::BUTTON_WIDE_W).into()
+    action(l, icons::DOC, t!("Abrir config", "Open config"), Some(Msg::Options(crate::options::Msg::OpenConfig)), false).width(kit::BUTTON_WIDE_W).into()
 }
 
 /// Linha de métrica (28): rótulo secundário (+ extra terciário), valor alinhado à direita, gráfico/barra.

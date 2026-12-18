@@ -1,4 +1,4 @@
-# Release: a cada tag `v*` (ex.: v0.1.0), compila no Windows e publica um zip com o frog-devland.exe, o frog-statusline.exe e o frog-swamp-hook.exe.
+# Release: a cada tag `v*` (ex.: v0.1.0), compila no Windows e publica um zip com o frog-devland.exe, o frog-statusline.exe, o frog-swamp-hook.exe e o frog-mcp-bridge.exe.
 name: release
 
 on:
@@ -30,16 +30,16 @@ jobs:
         run: cargo test --workspace
 
       - name: Build
-        run: cargo build --release -p frog-devland -p frog-statusline -p frog-swamp-hook
+        run: cargo build --release -p frog-devland -p frog-statusline -p frog-swamp-hook -p frog-mcp-bridge
 
       - name: Package
         shell: pwsh
         run: |
           $v = "${{ github.ref_name }}"
           New-Item -ItemType Directory -Force dist | Out-Null
-          # Os três .exe juntos num zip: a Claude Land e a Swamp Land precisam deles na mesma pasta do app.
+          # Os quatro .exe juntos num zip: a ilha dos agentes, a Swamp Land e a ponte do MCP (agentes no WSL) precisam deles na mesma pasta do app.
           New-Item -ItemType Directory -Force pkg | Out-Null
-          Copy-Item target/release/frog-devland.exe, target/release/frog-statusline.exe, target/release/frog-swamp-hook.exe pkg/
+          Copy-Item target/release/frog-devland.exe, target/release/frog-statusline.exe, target/release/frog-swamp-hook.exe, target/release/frog-mcp-bridge.exe pkg/
           Compress-Archive -Path pkg/* -DestinationPath "dist/frog-devland-$v-windows-x64.zip"
           Get-FileHash "dist/frog-devland-$v-windows-x64.zip" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  frog-devland-$v-windows-x64.zip" } | Set-Content -Encoding ascii "dist/SHA256SUMS.txt"
 

@@ -1,5 +1,5 @@
 //! Status line do Claude Code para a Claude Land: lê o JSON do stdin, grava o que importa em
-//! `%APPDATA%\frog-devland\claude\status.json` (tmp + rename) e imprime uma linha curta.
+//! `%APPDATA%\<app>\claude\status.json` (`<app>` segue o `--instance`; tmp + rename) e imprime uma linha curta.
 //! Nunca falha alto: qualquer erro só deixa de gravar (a linha do Claude Code não pode quebrar).
 use std::io::{Read, Write};
 
@@ -12,7 +12,10 @@ fn main() {
     let _ = std::io::stdin().lock().take(claude_status::MAX_BYTES as u64 + 1).read_to_end(&mut buf);
     let t = now();
     let Ok(s) = std::str::from_utf8(&buf).map_err(|_| ()).and_then(|j| claude_status::from_statusline(j, t).map_err(|_| ())) else { return };
-    let dir = frog_devland_win::system::roaming_app_data().map(|d| d.join(r"frog-devland\claude"));
+    // `--instance <nome>` (posto pelo app na instância de teste): grava na pasta dela. Inválido = não grava.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let inst = frog_devland_win::app::instance_arg(&args).ok().map(|n| frog_devland_win::app::set_instance(n.as_deref()));
+    let dir = if matches!(inst, Some(Ok(()))) { frog_devland_win::app::roaming_dir().map(|d| d.join("claude")) } else { None };
     let s = match &dir {
         Some(d) => save(d, s, t),
         None => s,

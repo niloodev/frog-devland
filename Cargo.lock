@@ -9,6 +9,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agents"
+version = "1.0.0"
+dependencies = [
+ "frog-devland-env",
+ "frog-devland-i18n",
+ "frog-devland-win",
+ "toml_edit",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -213,9 +223,11 @@ checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "claude"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
+ "agents",
  "claude-status",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
@@ -228,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "claude-status"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -627,24 +639,26 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "frog-devland"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "claude",
  "embed-resource",
  "frog-devland-config",
+ "frog-devland-i18n",
  "frog-devland-mcp",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
  "nilo",
  "serde_json",
+ "setup",
  "swamp",
  "tasks",
 ]
 
 [[package]]
 name = "frog-devland-config"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "notify",
  "serde",
@@ -653,8 +667,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "frog-devland-env"
+version = "1.0.0"
+dependencies = [
+ "frog-devland-win",
+]
+
+[[package]]
+name = "frog-devland-i18n"
+version = "1.0.0"
+
+[[package]]
 name = "frog-devland-mcp"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "base64",
  "serde_json",
@@ -663,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "frog-devland-ui"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "frog-devland-config",
  "iced",
@@ -671,14 +696,23 @@ dependencies = [
 
 [[package]]
 name = "frog-devland-win"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "windows 0.62.2",
 ]
 
 [[package]]
+name = "frog-mcp-bridge"
+version = "1.0.0"
+dependencies = [
+ "frog-devland-config",
+ "frog-devland-mcp",
+ "frog-devland-win",
+]
+
+[[package]]
 name = "frog-statusline"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "claude-status",
  "frog-devland-win",
@@ -686,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "frog-swamp-hook"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "frog-devland-win",
 ]
@@ -1086,8 +1120,6 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c267596d742714b1853cc10c3983a367762816fc4836bd3b79f76ce76787d6f8"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -1621,9 +1653,12 @@ dependencies = [
 
 [[package]]
 name = "nilo"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
+ "agents",
  "frog-devland-config",
+ "frog-devland-env",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
@@ -2386,6 +2421,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "setup"
+version = "1.0.0"
+dependencies = [
+ "agents",
+ "claude",
+ "frog-devland-config",
+ "frog-devland-env",
+ "frog-devland-i18n",
+ "frog-devland-ui",
+ "frog-devland-win",
+ "iced",
+ "nilo",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2514,14 +2564,16 @@ checksum = "0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb"
 
 [[package]]
 name = "swamp"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "base64",
  "claude-status",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
  "nilo",
+ "pulldown-cmark",
  "serde_json",
  "ttf-parser",
  "unicode-width",
@@ -2571,9 +2623,10 @@ dependencies = [
 
 [[package]]
 name = "tasks"
-version = "0.7.2"
+version = "1.0.0"
 dependencies = [
  "frog-devland-config",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
@@ -2822,6 +2875,10 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "visual-diff"
+version = "1.0.0"
 
 [[package]]
 name = "vswhom"

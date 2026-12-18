@@ -4,6 +4,7 @@ use crate::drag::{self, Grab, Target};
 use crate::store::{Board, Column, Priority, Store, Task, Tone, split_title};
 use crate::{Edit, ID_INPUT, ID_SEARCH, Msg, Tasks};
 use frog_devland_ui::icons::{self, Icon};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::{Column as Col, Row, Space, Stack, button, container, mouse_area, scrollable, text, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, mouse};
@@ -243,7 +244,7 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, tasks: Shown
     let name: Element<'a, Msg> = match &t.edit {
         Some(Edit::ColumnName(id, v)) if *id == c.id => Row::new()
             .push(ui::dot(l.tone(tone_i(c.tone)), ui::DOT))
-            .push(container(input(l, v, "Nome da coluna", ui::BODY, true)).width(Length::Fill))
+            .push(container(input(l, v, t!("Nome da coluna", "Column name"), ui::BODY, true)).width(Length::Fill))
             .spacing(ui::GAP)
             .align_y(Alignment::Center)
             .into(),
@@ -258,8 +259,8 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, tasks: Shown
         .height(ui::HEADER_H);
     let actions = Row::new()
         .push(Space::new().width(Length::Fill))
-        .push(kit::tip(l, kit::icon_button(l, icons::ADD, l.text_secondary(), Some(Msg::StartEdit(Edit::NewTask(c.id, String::new())))), "Nova tarefa"))
-        .push(kit::tip(l, kit::icon_button(l, icons::MORE, l.text_secondary(), Some(Msg::ColumnMenu(c.id))), "Opções da coluna"))
+        .push(kit::tip(l, kit::icon_button(l, icons::ADD, l.text_secondary(), Some(Msg::StartEdit(Edit::NewTask(c.id, String::new())))), t!("Nova tarefa", "New task")))
+        .push(kit::tip(l, kit::icon_button(l, icons::MORE, l.text_secondary(), Some(Msg::ColumnMenu(c.id))), t!("Opções da coluna", "Column options")))
         .align_y(Alignment::Center)
         .height(ui::HEADER_H);
     let header = mouse_area(iced::widget::hover(container(base).padding([0, 6]), container(actions).padding([0, 2])))
@@ -300,7 +301,7 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, tasks: Shown
         Some(Edit::NewTask(id, v)) if *id == c.id => {
             // Igual a um cartão novo: só o cursor indica a edição.
             let ([bg, ..], stroke) = (l.control_fill(), l.card_stroke());
-            container(input(l, v, "Digite um título…", ui::BODY, true))
+            container(input(l, v, t!("Digite um título…", "Type a title…"), ui::BODY, true))
                 .padding([ui::GAP, CARD_PAD_X])
                 .width(card_w)
                 .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, ..Default::default() })
@@ -308,7 +309,7 @@ fn column_view<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, tasks: Shown
         }
         // Arrastando: o resto da coluna é a zona "soltar no fim".
         _ if dragging.is_some() => mouse_area(Space::new().width(Length::Fill).height(ui::ROW_H_1)).on_enter(Msg::Drag(drag::Msg::Over(Target::Task { col: c.id, index: c.tasks.len() }))).into(),
-        _ => add_link(l, "Nova tarefa", Msg::StartEdit(Edit::NewTask(c.id, String::new())), CARD_PAD_X),
+        _ => add_link(l, t!("Nova tarefa", "New task"), Msg::StartEdit(Edit::NewTask(c.id, String::new())), CARD_PAD_X),
     };
     list = list.push(footer);
     let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
@@ -334,26 +335,31 @@ fn top_bar<'a>(t: &'a Tasks, l: &Look, b: &'a Board, n: usize, w: f32) -> Elemen
     let icon = || container(text(emoji).size(18).line_height(1.0)).center_y(ui::CONTROL_H).padding(Padding { top: 4.0, ..Padding::ZERO });
     let title: Element<'a, Msg> = match &t.edit {
         // Mesmo recuo do botão: o nome não pula ao editar.
-        Some(Edit::BoardName(v)) => container(Row::new().push(icon()).push(container(input(l, v, "Nome do quadro", ui::SUBTITLE, true)).width(320)).spacing(ui::GAP).align_y(Alignment::Center)).padding([0.0, ui::ROW_PAD]).into(),
+        Some(Edit::BoardName(v)) => container(Row::new().push(icon()).push(container(input(l, v, t!("Nome do quadro", "Board name"), ui::SUBTITLE, true)).width(320)).spacing(ui::GAP).align_y(Alignment::Center)).padding([0.0, ui::ROW_PAD]).into(),
         _ => button(Row::new().push(icon()).push(ui::subtitle(l, b.name.as_str()).wrapping(text::Wrapping::None)).push(icons::icon(icons::CHEVRON_DOWN, ui::ICON_SM, l.text_secondary())).spacing(ui::GAP).align_y(Alignment::Center))
             .padding([0.0, ui::ROW_PAD])
             .on_press(Msg::BoardMenu)
             .style(kit::row_style(l))
             .into(),
     };
-    let search = kit::search_box(l, &t.query, "Pesquisar", t.searching, ID_SEARCH, Msg::SearchStart, Msg::SearchInput, Msg::Escape, Msg::SearchClear, if narrow { (w * 0.3).clamp(64.0, SEARCH_W) } else { SEARCH_W });
+    let search = kit::search_box(l, &t.query, t!("Pesquisar", "Search"), t.searching, ID_SEARCH, Msg::SearchStart, Msg::SearchInput, Msg::Escape, Msg::SearchClear, if narrow { (w * 0.3).clamp(64.0, SEARCH_W) } else { SEARCH_W });
     let filter_c = if t.filter.active() { l.accent } else { l.text_secondary() };
-    let filter = kit::tip(l, kit::icon_button(l, icons::FILTER, filter_c, Some(Msg::FilterMenu)), "Filtrar");
+    let filter = kit::tip(l, kit::icon_button(l, icons::FILTER, filter_c, Some(Msg::FilterMenu)), t!("Filtrar", "Filter"));
     let plus = icons::icon(icons::ADD, ui::ICON_SM, l.on_accent);
     let new: Element<'a, Msg> = if narrow {
         let b = button(container(plus).center(Length::Fill)).padding(0).width(ui::CONTROL_H).height(ui::CONTROL_H).on_press(Msg::NewTop).style(ui::button_accent(l));
-        kit::tip(l, b, "Nova tarefa")
+        kit::tip(l, b, t!("Nova tarefa", "New task"))
     } else {
-        let label = Row::new().push(plus).push(ui::body(l, "Nova tarefa").color(l.on_accent).wrapping(text::Wrapping::None)).spacing(6).align_y(Alignment::Center);
+        let label = Row::new().push(plus).push(ui::body(l, t!("Nova tarefa", "New task")).color(l.on_accent).wrapping(text::Wrapping::None)).spacing(6).align_y(Alignment::Center);
         button(container(label).center_y(Length::Fill)).padding([0.0, ui::PAD]).height(ui::CONTROL_H).on_press(Msg::NewTop).style(ui::button_accent(l)).into()
     };
-    let s = if n == 1 { "" } else { "s" };
-    let total = if t.filtering() { format!("{n} tarefa{s} no filtro") } else { format!("{n} tarefa{s}") };
+    let total = match (t.filtering(), n == 1) {
+        (true, true) => t!("{} tarefa no filtro", "{} matching task"),
+        (true, false) => t!("{} tarefas no filtro", "{} matching tasks"),
+        (false, true) => t!("{} tarefa", "{} task"),
+        (false, false) => t!("{} tarefas", "{} tasks"),
+    };
+    let total = fmt(total, &[&n]);
     // O botão do título tem 8 de recuo interno: a margem fica SIDE − 8 para o texto alinhar com as colunas.
     let total = (!narrow).then(|| ui::caption(l, total).wrapping(text::Wrapping::None));
     // Nome e total cedem (cortam) antes das ações.
@@ -372,8 +378,8 @@ fn top_bar<'a>(t: &'a Tasks, l: &Look, b: &'a Board, n: usize, w: f32) -> Elemen
 
 /// Aviso de pesquisa/filtro sem resultado (senão as colunas zeradas parecem um quadro vazio).
 fn no_match<'a>(l: &Look) -> Element<'a, Msg> {
-    let clear = button(container(ui::body(l, "Limpar")).center(Length::Fill)).padding(0).width(kit::BUTTON_W).height(ui::CONTROL_H).on_press(Msg::ClearAll).style(ui::button_subtle(l, false));
-    let n = kit::notice(l, icons::SEARCH, "Nada encontrado", ui::caption(l, "Nenhuma tarefa passa na pesquisa ou no filtro.").into(), Some(clear.into()));
+    let clear = button(container(ui::body(l, t!("Limpar", "Clear"))).center(Length::Fill)).padding(0).width(kit::BUTTON_W).height(ui::CONTROL_H).on_press(Msg::ClearAll).style(ui::button_subtle(l, false));
+    let n = kit::notice(l, icons::SEARCH, t!("Nada encontrado", "No results"), ui::caption(l, t!("Nenhuma tarefa passa na pesquisa ou no filtro.", "No tasks match the search or filter.")).into(), Some(clear.into()));
     container(n).padding(Padding { top: 0.0, right: SIDE - ui::ROW_PAD, bottom: ui::GAP, left: SIDE - ui::ROW_PAD }).into()
 }
 
@@ -382,14 +388,14 @@ fn add_column<'a>(t: &'a Tasks, l: &Look) -> Element<'a, Msg> {
     match &t.edit {
         Some(Edit::NewColumn(v)) => {
             let (bg, stroke) = (l.card(), l.card_stroke());
-            container(Col::new().push(input(l, v, "Nome da coluna", ui::BODY, true)).height(ui::HEADER_H).align_x(Alignment::Start))
+            container(Col::new().push(input(l, v, t!("Nome da coluna", "Column name"), ui::BODY, true)).height(ui::HEADER_H).align_x(Alignment::Start))
                 .padding(Padding { top: 10.0, right: 12.0, bottom: 0.0, left: 12.0 })
                 .width(COL_MIN)
                 .height(Length::Fill)
                 .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, ..Default::default() })
                 .into()
         }
-        _ => container(kit::tip(l, kit::icon_button(l, icons::ADD, l.text_secondary(), Some(Msg::StartEdit(Edit::NewColumn(String::new())))), "Nova coluna"))
+        _ => container(kit::tip(l, kit::icon_button(l, icons::ADD, l.text_secondary(), Some(Msg::StartEdit(Edit::NewColumn(String::new())))), t!("Nova coluna", "New column")))
             .width(ADD_RAIL_W)
             .padding(Padding { top: 6.0, ..Padding::ZERO })
             .align_x(Alignment::Center)

@@ -2,6 +2,8 @@
 //! e `%TEMP%\avd\running\pid_*.ini`), boot pelo servidor adb (TCP `127.0.0.1:5037`, sem spawnar adb)
 //! e Android Studio. Nada roda sem emulador aberto.
 use crate::actions;
+use frog_devland_env::local_path;
+use frog_devland_i18n::t;
 use frog_devland_win::sysinfo::Apps;
 use iced::Task;
 use std::io::{Read, Write};
@@ -56,6 +58,13 @@ pub struct Env {
     pub sdk: bool,
     /// `studio64.exe`, se existe.
     pub studio_exe: Option<PathBuf>,
+}
+
+impl Env {
+    /// Nada de Android nesta máquina (sem Studio, sem SDK, sem AVD): os cartões saem em vez de avisar.
+    pub fn absent(&self) -> bool {
+        !self.sdk && self.studio_exe.is_none() && self.avds.as_ref().is_ok_and(Vec::is_empty)
+    }
 }
 
 /// Ação em curso num AVD.
@@ -247,14 +256,6 @@ fn api_of(s: &str) -> Option<u32> {
     n.parse().ok()
 }
 
-/// Caminho local com letra de unidade (`C:\…`): sem UNC (`\\host`, que autenticaria via SMB) nem
-/// dispositivo/pipe (`\\.\`, que travaria a leitura).
-pub(crate) fn local_path(p: &Path) -> bool {
-    let s = p.as_os_str().to_string_lossy();
-    let b = s.as_bytes();
-    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
-}
-
 /// Pasta dos AVDs: `ANDROID_AVD_HOME`, `ANDROID_USER_HOME\avd` ou `~\.android\avd` (variáveis do SDK,
 /// só caminho local).
 pub(crate) fn avd_home() -> Option<PathBuf> {
@@ -292,7 +293,7 @@ fn read_avds(home: &Path) -> Result<Vec<Avd>, String> {
 }
 
 fn read_env(sdk: Option<PathBuf>, studio: Option<PathBuf>) -> Env {
-    let avds = avd_home().ok_or_else(|| "pasta dos AVDs desconhecida".to_owned()).and_then(|h| if h.is_dir() { read_avds(&h) } else { Ok(Vec::new()) });
+    let avds = avd_home().ok_or_else(|| t!("pasta dos AVDs desconhecida", "unknown AVD folder").to_owned()).and_then(|h| if h.is_dir() { read_avds(&h) } else { Ok(Vec::new()) });
     let sdk = sdk.is_some_and(|s| s.join(r"emulator\emulator.exe").is_file());
     let studio_exe = studio.map(|s| s.join(r"bin\studio64.exe")).filter(|p| p.is_file());
     Env { avds, sdk, studio_exe }
@@ -405,6 +406,15 @@ fn scan(pids: [u32; 8], adb: bool) -> Vec<Running> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_android_means_no_cards() {
+        let none = Env { avds: Ok(Vec::new()), sdk: false, studio_exe: None };
+        assert!(none.absent());
+        assert!(!Env { sdk: true, ..none.clone() }.absent(), "SDK sem Studio: mostra os emuladores");
+        assert!(!Env { studio_exe: Some("C:\\s.exe".into()), ..none.clone() }.absent());
+        assert!(!Env { avds: Err("x".into()), ..none }.absent(), "erro de leitura aparece");
+    }
 
     #[test]
     fn parsing() {

@@ -10,6 +10,7 @@ mod menus;
 mod panel;
 pub mod store;
 
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::Look;
 use iced::widget::{image, text_editor};
 use iced::{Element, Subscription, Task};
@@ -49,9 +50,9 @@ fn bg(name: &'static str, f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg>
             let _ = tx.send(f());
         });
         if ok.is_err() {
-            return Msg::Error("thread indisponível".into());
+            return Msg::Error(t!("thread indisponível", "thread unavailable").into());
         }
-        rx.await.unwrap_or(Msg::Error("thread caiu".into()))
+        rx.await.unwrap_or(Msg::Error(t!("thread caiu", "thread crashed").into()))
     })
 }
 
@@ -99,8 +100,15 @@ impl Edit {
     }
 }
 
-/// Título de uma tarefa criada antes de alguém escrever.
-const UNTITLED: &str = "Sem título";
+/// Título de uma tarefa criada antes de alguém escrever (no idioma de agora).
+fn untitled() -> &'static str {
+    t!("Sem título", "Untitled")
+}
+
+/// Título de rascunho em qualquer idioma (o idioma pode ter mudado com a tarefa aberta).
+fn is_untitled(s: &str) -> bool {
+    s == "Sem título" || s == "Untitled"
+}
 
 /// Filtros do quadro.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -277,6 +285,8 @@ pub struct Tasks {
     hidden: bool,
     width: f32,
     dark: bool,
+    /// Dados fixos das capturas (`fixture`): o quadro é montado uma vez e a leitura do disco é ignorada.
+    fixed: bool,
 }
 
 impl Tasks {
@@ -366,7 +376,7 @@ impl Tasks {
             _ => false,
         };
         let back = if leaves && self.store.is_some() { self.update(Msg::Back) } else { Task::none() };
-        let Some(s) = self.store.as_mut() else { return (Err("tarefas ainda carregando".into()), Task::none()) };
+        let Some(s) = self.store.as_mut() else { return (Err(t!("tarefas ainda carregando", "tasks still loading").into()), Task::none()) };
         // Imagens só da tarefa excluída (ou das tarefas da coluna/quadro excluídos) saem do disco depois.
         let before = deleted_images(s, &op);
         // Só o que mexe em descrição, quadro aberto ou exclui algo muda capas/imagens.
@@ -489,7 +499,7 @@ impl Tasks {
         let Some(id) = self.draft.take() else { return Task::none() };
         let blank = self.store.as_ref().is_some_and(|s| {
             s.task_pos(id).is_some_and(|(_, c, _)| c == 0)
-                && s.task(id).is_some_and(|t| t.title == UNTITLED && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
+                && s.task(id).is_some_and(|t| is_untitled(&t.title) && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
         });
         if blank { self.apply(Op::DeleteTask { task: id }).1 } else { Task::none() }
     }
@@ -567,7 +577,7 @@ impl Tasks {
         let (text, warn) = merge_body(text, &saved, &now);
         let (r, t) = self.apply(Op::UpdateTask { task: id, title: None, body: Some(text), labels: None, priority: None, due: None });
         if warn && r.is_ok() {
-            return Task::batch([t, self.fail("A descrição mudou enquanto você editava: as duas versões ficaram".into())]);
+            return Task::batch([t, self.fail(t!("A descrição mudou enquanto você editava: as duas versões ficaram", "The description changed while you were editing: both versions were kept").into())]);
         }
         t
     }
@@ -575,6 +585,7 @@ impl Tasks {
     /// Aplica uma mensagem.
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
+            Msg::Loaded(..) if self.fixed => {}
             Msg::Loaded(s, warn, writable) => {
                 self.writable = writable;
                 self.loading = false;
@@ -594,7 +605,7 @@ impl Tasks {
                 self.saving = false;
                 if let Err(e) = r {
                     self.dirty = true;
-                    return self.fail(format!("gravar tarefas: {e}"));
+                    return self.fail(fmt(t!("gravar tarefas: {}", "saving tasks: {}"), &[&e]));
                 }
                 if self.dirty && !self.save_wait {
                     self.save_wait = true;
@@ -678,7 +689,7 @@ impl Tasks {
             Msg::NewTop => {
                 let Some(col) = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.first()).map(|c| c.id) else { return Task::none() };
                 let back = self.update(Msg::Back);
-                let (r, t) = self.apply(Op::CreateTask { column: col, title: UNTITLED.into(), body: None, index: Some(0), labels: None, priority: None, due: None });
+                let (r, t) = self.apply(Op::CreateTask { column: col, title: untitled().into(), body: None, index: Some(0), labels: None, priority: None, due: None });
                 if let Ok(id) = r {
                     let o = self.update(Msg::Open(id));
                     self.draft = Some(id);
@@ -768,7 +779,7 @@ impl Tasks {
                 }
             }
             Msg::Pasted(Ok(None)) => {}
-            Msg::Pasted(Err(e)) => return self.fail(format!("colar imagem: {e}")),
+            Msg::Pasted(Err(e)) => return self.fail(fmt(t!("colar imagem: {}", "pasting image: {}"), &[&e])),
             Msg::ImageLoaded(k, h) => {
                 if self.pending.remove(&k) {
                     match h {
@@ -886,8 +897,56 @@ fn deleted_images(s: &Store, op: &Op) -> Vec<String> {
 }
 
 impl Tasks {
-    /// Depuração (`debug-shot`), pelo passo `n`: quadro, painel da 1ª tarefa, "Nova tarefa" aberta, arrasto parado.
-    pub fn debug_open(&mut self, n: usize) -> Task<Msg> {
+    /// Telas do roteiro de capturas (`debug-shot`): quadro, painel da 1ª tarefa, "Nova tarefa", arrasto parado.
+    pub fn debug_steps(&self) -> usize {
+        4
+    }
+
+    /// Dados fixos para capturas comparáveis: um quadro fictício em memória, hoje = 2026-12-12, sem
+    /// gravar nada. Idempotente (o quadro é refeito igual, com os mesmos ids).
+    #[cfg(feature = "fixture")]
+    pub fn fixture(&mut self, _scenario: &str) {
+        use store::{Op, Priority, Tone};
+        if self.fixed {
+            return;
+        }
+        // Criadas em 01/12/2026 (instante fixo: a data aparece no painel).
+        const AT: u64 = 1_796_126_400;
+        self.fixed = true;
+        let mut s = Store::new();
+        let b = s.active_board().map(|b| b.id).unwrap_or_default();
+        let _ = s.apply(Op::UpdateBoard { board: b, name: Some("Produto".into()), emoji: Some("🚀".into()) }, AT);
+        let cols: Vec<u64> = s.active_board().map(|b| b.columns.iter().map(|c| c.id).collect()).unwrap_or_default();
+        let front = s.apply(Op::CreateLabel { board: b, name: "front".into(), tone: Some(Tone::Blue) }, AT).ok();
+        let back = s.apply(Op::CreateLabel { board: b, name: "back".into(), tone: Some(Tone::Orange) }, AT).ok();
+        let task = |s: &mut Store, col: usize, title: &str, body: &str, labels: Vec<Option<u64>>, priority: Option<Priority>, due: Option<&str>| {
+            let column = cols.get(col).copied().unwrap_or_default();
+            let labels = Some(labels.into_iter().flatten().collect());
+            s.apply(Op::CreateTask { column, title: title.into(), body: (!body.is_empty()).then(|| body.into()), index: None, labels, priority, due: due.and_then(Date::parse) }, AT).ok()
+        };
+        let t1 = task(&mut s, 0, "Loja - Revisar o checkout", "## Contexto\nO botão de pagar some no **celular**.\n\n- Conferir no Safari\n- Conferir no Chrome", vec![front], Some(Priority::High), Some("2026-12-15"));
+        task(&mut s, 0, "API - Paginar pedidos", "", vec![back], Some(Priority::Medium), None);
+        task(&mut s, 0, "Escrever o changelog", "", vec![], None, Some("2026-12-10"));
+        task(&mut s, 1, "App - Tela de login", "Fluxo com e-mail e código.", vec![front, back], Some(Priority::Urgent), None);
+        task(&mut s, 2, "Configurar o CI", "", vec![back], None, None);
+        if let Some(t) = t1 {
+            for (text, done) in [("Reproduzir o erro", true), ("Corrigir o layout", false), ("Testar no celular", false)] {
+                if let Ok(c) = s.apply(Op::AddCheck { task: t, text: text.into() }, AT) {
+                    let _ = s.apply(Op::UpdateCheck { task: t, check: c, text: None, done: Some(done) }, AT);
+                }
+            }
+        }
+        self.store = Some(s);
+        self.loading = false;
+        self.writable = false;
+        self.today = Date::parse("2026-12-12");
+        self.error = None;
+        self.hold = None;
+        self.searching = false;
+    }
+
+    /// Vai para a tela `n` do roteiro (`debug-shot`): quadro, painel da 1ª tarefa, "Nova tarefa" aberta, arrasto parado.
+    pub fn debug_step(&mut self, n: usize) -> Task<Msg> {
         let first = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.iter().flat_map(|c| c.tasks.iter()).next()).map(|t| t.id);
         let col = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.first()).map(|c| c.id);
         // Cada passo começa sem arrasto (o simulado do passo 3 não fica pendurado).

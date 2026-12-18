@@ -1,6 +1,6 @@
 # Roadmap
 
-Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5c (substituir a barra) foram encerrados e o código removido; histórico em `docs/VALIDAR.md` e no ADR 0002. Cada etapa termina com o workflow dos 4 agentes (`CLAUDE.md`).
+Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5c (substituir a barra) foram encerrados e o código removido; histórico em `docs/VALIDAR.md` e no ADR 0002. Cada etapa termina com o workflow dos 5 agentes (`CLAUDE.md`).
 
 | # | Entrega | Critério | Status |
 |---|---|---|---|
@@ -23,6 +23,22 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | I8.2 | Task Land no visual Fluent da Dev: colunas dividem a largura e rolam sozinhas, cartões com hover, links "+ …" sem caixa, tarefa em painel lateral | ilha esticada sem espaço vazio; painel rola | ✅ (validar) |
 | I8.3 | Arrasto de borda e modo layout numa janela nativa da grade (sem o laço modal do Windows); Dev preenche as células; hierarquia visual (concluídas discretas, cliente em legenda, ativos primeiro); descrição de tarefa não vai mais para outra | a grade aparece com o botão apertado e a ilha cai no lugar mostrado | ✅ (validar) |
 | I9 | Claude Land (`module = "claude"`): limites da sessão de 5 h e da semana pela status line do Claude Code (`frog-statusline.exe`, ligada pela ilha com confirmação), avisos em 80/95% e no reset, sessões fixáveis com "Retomar" (Windows e WSL), sem as do lar do Wooglet; a aba Uso (tokens por dia e projeto) saiu em 2026-12-17 | % batem com o `/usage` do Claude Code; sessões e projetos batem com os transcripts | ✅ (validar) |
-| I10 | Swamp Land (`module = "swamp"`): Wooglet (pixel, 13 humores, carinho, reações no meio da conversa, animação por prazo; ADR 0004) + chat de um `claude -p` headless no lar `%USERPROFILE%\swamp`: aprovar/negar (perigoso = segurar), "Sempre permitir" com a regra à vista, pergunta (radio, 1–9), plano, modos Padrão/Aceitar edições/Plano/Auto (Shift+Tab), modelo, fila com "Tirar", interromper, `/` comandos, memória (diário como triagem + `frog-swamp-hook`; conversas efêmeras); Limpeza › "Pedir ao Wooglet" | o chat faz o que o Claude Code faz para aprovar e planejar; nada roda em ocioso; a árvore do processo morre com a sessão e com o app | ◐ (validar); falta: anexos e `@`, contexto %, esforço no modelo, "Tentar agora" na API cheia, "Desfazer N arquivos editados" (⋯) |
+| I10 | Swamp Land (`module = "swamp"`): Wooglet (pixel, 13 humores, carinho, reações no meio da conversa, animação por prazo; ADR 0004) + chat de um `claude -p` headless no lar do Wooglet (`app::swamp_home`): aprovar/negar (perigoso = segurar), "Sempre permitir" com a regra à vista, pergunta (radio, 1–9), plano, modos Padrão/Aceitar edições/Plano/Auto (Shift+Tab), modelo, fila com "Tirar", interromper, `/` comandos, memória (diário como triagem + `frog-swamp-hook`; conversas efêmeras); Limpeza › "Pedir ao Wooglet" | o chat faz o que o Claude Code faz para aprovar e planejar; nada roda em ocioso; a árvore do processo morre com a sessão e com o app | ◐ (validar); falta: anexos e `@`, contexto %, esforço no modelo, "Tentar agora" na API cheia, "Desfazer N arquivos editados" (⋯) |
 | I6 | Autostart (HKCU Run), na aba Opções | aparece em Configurações › Apps › Inicialização | ✅ (validar) |
 | I7 | Menu de opções para customizar as ilhas (monitor etc.); corrigir `monitor = "all"`: o estado é um só (o "segurar" e a aba mudam em todas as cópias) | pedido do usuário | ◐ menu feito (I4.2); falta o estado por cópia em `all` |
+
+## v1.0.0: qualquer PC de dev (plano: tarefa #194 da Task Land)
+| # | Entrega | Critério | Status |
+|---|---|---|---|
+| E0 | Instâncias isoladas (`--instance`, `run-dev.ps1`, `guard.ps1`; ADR 0005); 5º revisor (`portability-reviewer`) | a `dev` roda ao lado da instalada e o `guard.ps1` não acusa nada | ✅ |
+| E1 | Dados fixos (`DEVLAND_FIXTURE`, feature `fixture` dos módulos), roteiro de capturas por módulo, `scripts/visual-check.ps1` + `tools/visual-diff`; linha de base da v0.7.2 (88 capturas, claro/escuro) | duas capturas seguidas dão 0 px de diferença | ✅ |
+| E2 | Config v2 (`[dev]`, `language`, `setup`, `[agents]`, `[swamp]`, chave desconhecida = aviso), migração com backup, crate `frog-devland-i18n` (ADR 0006) | a config de quem usa a 0.7.2 migra sem perder nada; visual idêntico | ✅ |
+| E3 | Textos de todas as ilhas e do modo layout em pt-BR + inglês (`t!` lado a lado; datas e números pelo idioma; ADR 0006) | capturas em pt-BR idênticas à base; `en` e `pseudo` capturados | ✅ |
+| E4 | Detecção do ambiente (crate `frog-devland-env`: distros pelo registro, Docker, WT, shells, VS Code, Claude Code, Codex) | sem ligar o WSL; regras puras testadas | ✅ |
+| E5 | Ilha Dev adaptável (WSL opcional e WSL1, Docker no Windows ou no WSL, terminal WT ou console, atalhos conforme a máquina, pasta WSL por UNC, mesma pasta uma vez) | cenários `no-wsl`, `docker-win`, `no-docker`, `no-wt` capturados; `base` igual fora das Opções | ✅ |
+| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL (registrada à mão lá dentro) | `tools/list` pela ponte com token; sem token = 401 | ✅ |
+| E7 | Aviso de versão nova (opt-in, WinHTTP), Reparar / Remover integrações, Exportar diagnóstico anonimizado | diagnóstico sem usuário nem caminhos (teste) | ✅ |
+| E8 | Janela de configuração (`crates/modules/setup`): assistente da 1ª execução e "Revisar configuração" | abre sozinha sem config; "Aplicar" grava tudo numa edição | ✅ |
+| E9 | Agent Land: sessões e limites do Codex (rollouts), "Retomar" do Codex | fixture com sessões dos dois agentes | ✅ |
+| E10 | Wooglet: o cérebro atrás de `Brain` (Claude Code hoje; Codex na 1.1), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
+| E11–E13 | Inglês revisado, vestígios do PC do autor (distro vazia = padrão), docs, versão 1.0.0, QA por cenário | `docs/VALIDAR.md` (Windows Sandbox fica com o usuário) | 🟡 |

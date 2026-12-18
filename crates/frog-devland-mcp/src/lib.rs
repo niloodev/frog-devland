@@ -1,6 +1,6 @@
 //! Servidor MCP local do Frog Devland: Streamable HTTP em `127.0.0.1:<porta>/mcp` (respostas JSON, sem
 //! SSE), JSON-RPC 2.0 com `initialize`, `ping`, `tools/list` e `tools/call`. Uma thread (`devland-mcp`)
-//! parada no `accept`; as ferramentas vêm de um [`Provider`] (o app). Sem token (pedido do usuário):
+//! parada no `accept`; as ferramentas vêm de um [`Provider`] (o app). Token opcional (`Authorization: Bearer`, ADR 0007); sem ele (a config de quem já usava):
 //! só loopback, `Host`/`Origin` conferidos (contra DNS rebinding e páginas no navegador), corpo limitado.
 use base64::Engine;
 use serde_json::{Value, json};
@@ -45,11 +45,11 @@ impl Drop for Server {
     }
 }
 
-/// Sobe o servidor em `127.0.0.1:port`.
-pub fn start(port: u16, p: Arc<dyn Provider>) -> Result<Server, String> {
+/// Sobe o servidor em `127.0.0.1:port`. Com `token`, toda requisição precisa de `Authorization: Bearer <token>`.
+pub fn start(port: u16, token: Option<String>, p: Arc<dyn Provider>) -> Result<Server, String> {
     let http = Arc::new(tiny_http::Server::http(("127.0.0.1", port)).map_err(|e| format!("porta {port}: {e}"))?);
     let h = http.clone();
-    let thread = std::thread::Builder::new().name("devland-mcp".into()).stack_size(1024 * 1024).spawn(move || serve(&h, port, p.as_ref())).map_err(|e| e.to_string())?;
+    let thread = std::thread::Builder::new().name("devland-mcp".into()).stack_size(1024 * 1024).spawn(move || serve(&h, port, token.as_deref(), p.as_ref())).map_err(|e| e.to_string())?;
     Ok(Server { http, thread: Some(thread) })
 }
 
@@ -85,11 +85,23 @@ fn respond(r: tiny_http::Request, code: u16, body: Option<String>) {
     let _ = r.respond(resp);
 }
 
-fn serve(http: &tiny_http::Server, port: u16, p: &dyn Provider) {
+/// Sem token configurado, tudo passa (loopback + Host/Origin já conferidos). Com token, só `Bearer <token>`,
+/// comparado em tempo constante. Puro.
+pub fn authorized(header: Option<&str>, token: Option<&str>) -> bool {
+    let Some(want) = token.filter(|t| !t.is_empty()) else { return true };
+    let Some(got) = header.and_then(|h| h.trim().strip_prefix("Bearer ")).map(str::trim) else { return false };
+    got.len() == want.len() && got.bytes().zip(want.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+}
+
+fn serve(http: &tiny_http::Server, port: u16, token: Option<&str>, p: &dyn Provider) {
     // `recv` bloqueia até chegar requisição ou `unblock` (Drop do `Server`).
     while let Ok(mut r) = http.recv() {
         if !allowed(header(&r, "Host"), header(&r, "Origin"), port) {
             respond(r, 403, Some(r#"{"error":"origem não permitida"}"#.into()));
+            continue;
+        }
+        if !authorized(header(&r, "Authorization"), token) {
+            respond(r, 401, Some(r#"{"error":"token ausente ou errado"}"#.into()));
             continue;
         }
         let path = r.url().split('?').next().unwrap_or("").to_owned();
@@ -175,6 +187,17 @@ pub fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_is_checked_only_when_set() {
+        assert!(authorized(None, None), "sem token: só loopback e Host/Origin");
+        assert!(authorized(None, Some("")));
+        assert!(!authorized(None, Some("abc")));
+        assert!(!authorized(Some("Bearer abd"), Some("abc")));
+        assert!(!authorized(Some("abc"), Some("abc")), "precisa do Bearer");
+        assert!(authorized(Some("Bearer abc"), Some("abc")));
+        assert!(!authorized(Some("Bearer abcd"), Some("abc")));
+    }
 
     struct P;
     impl Provider for P {

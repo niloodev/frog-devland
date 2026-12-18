@@ -64,21 +64,23 @@ fn expand(s: &str) -> String {
 }
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// Nome do valor em `Run`.
-const RUN_NAME: &str = "FrogDevland";
+/// Nome do valor em `Run` (por instância: [`crate::app::run_name`]).
+fn run_name() -> &'static str {
+    crate::app::run_name()
+}
 
 /// Iniciar com o Windows está ligado (valor em `HKCU\…\Run`).
 pub fn autostart_enabled() -> bool {
-    open(HKEY_CURRENT_USER, RUN, KEY_READ).and_then(|k| read_string(&k, Some(RUN_NAME))).is_some()
+    open(HKEY_CURRENT_USER, RUN, KEY_READ).and_then(|k| read_string(&k, Some(run_name()))).is_some()
 }
 
 /// Liga (com o exe atual, entre aspas) ou desliga o iniciar com o Windows.
 pub fn set_autostart(on: bool) -> windows::core::Result<()> {
     let k = open(HKEY_CURRENT_USER, RUN, KEY_SET_VALUE).ok_or_else(windows::core::Error::from_thread)?;
-    let name = HSTRING::from(RUN_NAME);
+    let name = HSTRING::from(run_name());
     if on {
         let exe = std::env::current_exe().map_err(|_| windows::core::Error::from_thread())?;
-        let cmd: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain(Some(0)).collect();
+        let cmd: Vec<u16> = format!("\"{}\"{}", exe.display(), crate::app::instance_suffix()).encode_utf16().chain(Some(0)).collect();
         // SAFETY: bytes de uma string UTF-16 terminada em 0, vivos durante a chamada.
         let bytes = unsafe { std::slice::from_raw_parts(cmd.as_ptr().cast::<u8>(), cmd.len() * 2) };
         // SAFETY: chave aberta para escrita; nome e dados válidos durante a chamada.
@@ -97,11 +99,67 @@ pub struct Distro {
     pub name: String,
     /// Pasta do disco (`ext4.vhdx`).
     pub base: PathBuf,
+    /// Versão do WSL (1 ou 2; 2 se ausente).
+    pub version: u8,
+    /// É a distro padrão (`DefaultDistribution`).
+    pub default: bool,
+}
+
+/// Onde ler um valor do registro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hive {
+    /// `HKEY_CURRENT_USER`.
+    User,
+    /// `HKEY_LOCAL_MACHINE`.
+    Machine,
+}
+
+/// Valor de texto `name` (`None` = padrão) da chave `path` (só leitura). Detecção de programas instalados.
+pub fn string_value(hive: Hive, path: &str, name: Option<&str>) -> Option<String> {
+    let root = match hive {
+        Hive::User => HKEY_CURRENT_USER,
+        Hive::Machine => HKEY_LOCAL_MACHINE,
+    };
+    read_string(&open(root, path, KEY_READ)?, name)
+}
+
+/// Nomes das subchaves de `path` (só leitura), até `max`. Chave ausente = vazio.
+pub fn subkeys(hive: Hive, path: &str, max: u32) -> Vec<String> {
+    let root = match hive {
+        Hive::User => HKEY_CURRENT_USER,
+        Hive::Machine => HKEY_LOCAL_MACHINE,
+    };
+    let Some(k) = open(root, path, KEY_READ) else { return Vec::new() };
+    let mut out = Vec::new();
+    for i in 0..max {
+        // Nome de chave: até 255 chars. Erro que não seja "fim" pula a chave (não corta a lista).
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        // SAFETY: `buf`/`len` locais (o tamanho em chars); o índice só avança até a API devolver "fim".
+        match unsafe { RegEnumKeyExW(k.0, i, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) } {
+            ERROR_SUCCESS => out.push(wide_to_string(&buf[..(len as usize).min(buf.len())])),
+            windows::Win32::Foundation::ERROR_NO_MORE_ITEMS => break,
+            _ => continue,
+        }
+    }
+    out
+}
+
+/// Valor `REG_DWORD` de `name`.
+fn read_dword(k: &Key, name: &str) -> Option<u32> {
+    let n = HSTRING::from(name);
+    let mut v = 0u32;
+    let mut len = 4u32;
+    let mut ty = REG_VALUE_TYPE::default();
+    // SAFETY: `v` tem 4 bytes graváveis (`len`); nome vivo durante a chamada.
+    let ok = unsafe { RegQueryValueExW(k.0, PCWSTR(n.as_ptr()), None, Some(&mut ty), Some((&raw mut v).cast()), Some(&mut len)) } == ERROR_SUCCESS;
+    (ok && ty == windows::Win32::System::Registry::REG_DWORD && len == 4).then_some(v)
 }
 
 /// Distros do WSL do usuário (`HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss\{guid}`), até 32.
 pub fn wsl_distros() -> Vec<Distro> {
     let Some(root) = open(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss", KEY_READ) else { return Vec::new() };
+    let default = read_string(&root, Some("DefaultDistribution"));
     let mut out = Vec::new();
     for i in 0..32u32 {
         let mut buf = [0u16; 128];
@@ -110,12 +168,14 @@ pub fn wsl_distros() -> Vec<Distro> {
         if unsafe { RegEnumKeyExW(root.0, i, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) } != ERROR_SUCCESS {
             break;
         }
-        let sub = format!(r"Software\Microsoft\Windows\CurrentVersion\Lxss\{}", wide_to_string(&buf[..len as usize]));
+        let guid = wide_to_string(&buf[..len as usize]);
+        let sub = format!(r"Software\Microsoft\Windows\CurrentVersion\Lxss\{guid}");
         let Some(k) = open(HKEY_CURRENT_USER, &sub, KEY_READ) else { continue };
         if let (Some(name), Some(base)) = (read_string(&k, Some("DistributionName")), read_string(&k, Some("BasePath"))) {
             // `BasePath` pode vir como `\\?\C:\…`.
             let base = base.strip_prefix(r"\\?\").unwrap_or(&base).to_owned();
-            out.push(Distro { name, base: PathBuf::from(base) });
+            let version = read_dword(&k, "Version").map_or(2, |v| if v == 1 { 1 } else { 2 });
+            out.push(Distro { name, base: PathBuf::from(base), version, default: default.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(&guid)) });
         }
     }
     out
@@ -174,4 +234,17 @@ pub fn tray_executables() -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subkeys_lists_and_tolerates_missing() {
+        // `HKCU\Software\Microsoft` existe em todo Windows.
+        assert!(subkeys(Hive::User, "Software", 4096).iter().any(|k| k.eq_ignore_ascii_case("Microsoft")));
+        assert!(subkeys(Hive::User, r"Software\frog-devland-nao-existe", 16).is_empty());
+        assert!(subkeys(Hive::User, "Software", 1).len() <= 1);
+    }
 }

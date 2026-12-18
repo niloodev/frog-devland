@@ -1,0 +1,35 @@
+# Config das capturas comparáveis (scripts/visual-check.ps1): as 4 ilhas no monitor principal, sem MCP.
+version = 2
+setup = 1
+language = "pt-BR"
+[[island]]
+id = "dev"
+area = [9, 0, 3, 8]
+monitor = "primary"
+module = "dev"
+
+[[island]]
+id = "tasks"
+area = [0, 0, 5, 8]
+monitor = "primary"
+module = "tasks"
+
+[[island]]
+id = "claude"
+area = [5, 0, 4, 4]
+monitor = "primary"
+module = "agents"
+
+[[island]]
+id = "swamp"
+area = [5, 4, 4, 4]
+monitor = "primary"
+module = "swamp"
+
+[dev]
+distro = "Ubuntu"
+terminal_profile = "Ubuntu"
+
+[mcp]
+enabled = false
+port = 7460

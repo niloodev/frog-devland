@@ -4,12 +4,19 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[features]
+# Dados fixos e fictícios para capturas determinísticas (o app liga com `debug-shot`).
+fixture = []
+
 [dependencies]
 iced.workspace = true
 frog-devland-win.workspace = true
 frog-devland-config.workspace = true
 frog-devland-ui.workspace = true
 serde_json = "1"
+frog-devland-i18n.workspace = true
+frog-devland-env.workspace = true
+agents.workspace = true
 
 [lints]
 workspace = true

@@ -53,9 +53,10 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 | Atenção / erro | `l.caution()` / `l.critical()` (só para isso) |
 | Conteúdo do usuário com cor própria (bolinha da coluna, etiquetas, prioridade da Task Land) | tons do Notion (`l.tone*`); não são estado do sistema |
 
-## Claude Land
+## Agent Land
 | Peça | Padrão |
 |---|---|
+| Codex | no cartão "Limites", subcabeçalho "Codex" com as janelas dele; com o Codex presente, as do Claude ganham o subcabeçalho "Claude Code"; sessão do Codex marcada "Codex" na linha |
 | Estrutura | cartão "Limites" fixo no topo e, embaixo, o cartão "Sessões", que estica até o fim e é o único que rola (cabeçalho fixo) |
 | Limite | a linha de métrica da Dev (Memória): rótulo secundário (76), % em `body` na coluna de valores (96, à direita; cor de nível só ≥ 80%) e `meter` no resto; embaixo, legenda terciária "Janela de 5 h · renova às 15:00"; reset passado = 0% "renovou…". **Nunca número grande** (`subtitle`/hero) |
 | Horários | absolutos ("às 15:30", "amanhã às 09:00", "qui às 18:30"), nunca "há X min" (pediria um relógio) |
@@ -85,7 +86,7 @@ O mascote é uma exceção pedida pelo usuário. A marca pessoal dele usa o sapo
 | Cabeçalho | Bolinha + "Wooglet" + estado em legenda (o estado some abaixo de 460 px; a bolinha fica). À direita: modelo ("Opus 5.5" ⌄; esforço *ainda não*), modo (⌄; Auto com ícone de raio, Plano no destaque), ⋯ |
 | Cena | O sapo é clicável (cursor de mão): carinho, com corações; dormindo, o símbolo na água acorda e recebe o carinho. Os pixels caem em pixel físico inteiro (a 125%, células de 8 px; nunca 7 e 8 alternados) |
 | Bolinha de estado | Destaque = trabalhando ou pronto; `caution` = esperando você (aprovação, pergunta, plano, tentando de novo); `critical` = erro; `text_tertiary` = dormindo |
-| Falas | Do usuário à direita (escuro: `fill2`; claro: `raised` + `card_stroke_hover`); do Wooglet à esquerda (`card`); raio 8, até 86% da largura, sem ponta. Markdown com código em Cascadia Mono |
+| Falas | Do usuário à direita (escuro: `fill2`; claro: `raised` + `card_stroke_hover`); do Wooglet à esquerda (`card`); raio 8, até 86% da largura, sem ponta. Markdown com código em Cascadia Mono. Texto **selecionável** (arrastar, duplo clique, Ctrl+A, Ctrl+C): `text_editor` só de leitura com "Markdown leve" (negrito, itálico, código em Cascadia Mono, link no destaque, listas com •; tabela e título simplificados), na largura natural da fala, medida uma vez (`Sel::natural`); o endereço de um link aparece entre parênteses depois do texto |
 | Linha de ferramenta | Legenda de 12 com ícone de 16: verbo no passado quando acaba ("Buscou…", "Editou… +12 −3", com `tone` verde e vermelho) e no gerúndio enquanto roda ("Rodando…", texto primário; barra indeterminada só na última em andamento, parada depois de 30 s); esperando aprovação: ícone `caution` e "esperando você", sem barra; código de saída ≠ 0 em `critical`; subagente com recuo de 24 |
 | Cartões que esperam você | Contorno no destaque. O título é uma pergunta ("Rodar este comando?"); os botões dizem a ação ("Rodar" / "Não rodar"); botões quebram linha na ilha estreita; o Enter com texto na caixa recusa e manda o texto como instrução; Esc recusa. Ferramenta genérica ou de MCP mostra o input resumido (Cascadia Mono, numa segunda caixa) |
 | Comando perigoso | Contorno e legenda em `critical`; "Não rodar" é o primário; "Segure para rodar" é neutro, com 0,9 s de segurar e vermelho só enquanto segura |
@@ -100,3 +101,18 @@ O mascote é uma exceção pedida pelo usuário. A marca pessoal dele usa o sapo
 | `/` e `@` | `/`: lista **flutuante** (flyout: `flyout()`, contorno e sombra levantada; linhas de `ROW_H_1`) logo acima da caixa enquanto digita a 1ª palavra, sem empurrar o sapo; setas marcam (`subtle_fill[1]`), Tab completa, Enter usa o marcado. `@` e anexos *ainda não* |
 | Teclado | Esc fecha popup ou menu > recusa o cartão pendente > interrompe; Enter envia (com turno em andamento, põe na fila; com pergunta, responde; com plano e texto, pede ajuste); 1 a 9 escolhem na pergunta (caixa vazia); cartão de ferramenta sem perigo com a caixa vazia: 1 aprova, 2 "sempre" (se houver regra), Esc recusa, e a tecla aparece no botão (decisão do usuário, 2026-12-17); perigoso só segurando; Shift+Enter quebra linha; Shift+Tab alterna o modo |
 | Destrutivo no ⋯ | *Ainda não*: "Desfazer N arquivos editados" (segurar 0,9 s, com o rótulo dizendo o que volta) |
+
+## Configuração (assistente de 1ª execução e "Revisar configuração")
+Brief do `impeccable shape` (modo Operate), 2026-12-17, sem entrevista (decidido com o plano da v1.0; validar em `docs/VALIDAR.md`). Quem chega: alguém que acabou de baixar o zip, ainda sem saber o que o app faz na máquina dele; quer ver as ilhas funcionando em minutos. Sucesso: ao fechar, as ilhas aparecem certas para o ambiente dele (sem WSL, sem Docker, com Codex…) e nada foi gravado fora do app sem ele ver.
+
+| Peça | Padrão |
+|---|---|
+| Janela | Janela normal do Windows (com barra de título, na barra de tarefas), **não é ilha**: 720 × 640 DIP (mín. 560 × 480), centrada no monitor principal, fundo sólido do tema, mesmos tokens da Dev. Fecha sozinha ao concluir |
+| Estrutura | Cabeçalho fixo (título do passo em `subtitle` + legenda "Passo 2 de 6"), conteúdo em cartões (`kit::panel`) que rola, rodapé fixo: "Pular configuração" à esquerda (link), "Voltar" e o primário ("Próximo" / "Aplicar") à direita |
+| Passos | 1 Idioma e boas-vindas (uma frase do que o app faz) + aviso de versão nova (opcional, desligado) · 2 Ambiente (WSL e distro, Docker, terminal: tudo já detectado, cada linha com estado e um segmentado `auto`/escolha) · 3 Projetos (pasta no Windows e/ou no WSL; "uma basta") · 4 Agentes de IA (Claude Code, Codex: encontrado/não; caixas "Registrar o MCP", "Instalar a skill /tarefas", e no Claude "Status line"; "Exigir token no MCP") · 5 Ilhas (caixas por ilha + monitor) · 6 Resumo: lista do que será gravado e onde (config do app; `~/.claude`, `~/.codex`, HKCU), botão "Aplicar". Com falha, o primário continua "Aplicar" (tentar de novo); mudar algo depois de aplicar volta a pedir "Aplicar" |
+| Status line | Não encadeia com a de outro programa (precisaria de `cmd /c`); a de outro só é trocada se a pessoa ligar, e a anterior fica guardada para voltar |
+| Detectado | Linha de lista padrão: ícone, nome, legenda com o que achou ("Ubuntu · WSL 2", "não encontrado"); nada some sem explicar |
+| Sem nada a escolher | O passo mostra o estado ("Sem WSL nesta máquina") e o "Próximo" já serve; não há passo vazio |
+| Revisar | O mesmo fluxo, aberto pelas Opções (e pelo convite após a migração), já preenchido com a config atual, mais um passo final "Manutenção": Reparar integrações, Remover integrações (segurar 0,9 s; tira o MCP dos agentes, as skills nossas, o iniciar com o Windows e desliga a nossa status line, voltando a anterior), Exportar diagnóstico |
+| Teclado | Sem campos de texto (pastas pelo seletor do Windows); Enter = primário, Esc = pular / fechar sem gravar (fechar sem gravar volta o idioma) |
+| Proibido | Gravar antes do "Aplicar"; ligar o WSL; esconder o que vai mudar fora da pasta do app |

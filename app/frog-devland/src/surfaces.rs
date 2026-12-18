@@ -77,6 +77,15 @@ pub fn style_task(id: window::Id, s: &Island, device: Option<String>, t: &Theme,
     })
 }
 
+/// Ícone do app numa janela normal (a de configuração: barra de título e barra de tarefas).
+pub fn icon_task(id: window::Id) -> Task<()> {
+    window::run(id, |w| {
+        if let Ok(h) = hwnd(w) {
+            style::set_app_icon(h);
+        }
+    })
+}
+
 /// Só a camada (Win+D, atalho).
 pub fn layer_task(id: window::Id, l: style::Layer) -> Task<Result<(), String>> {
     window::run(id, move |w| style::keep_backdrop_active(hwnd(w)?, l).map_err(|e| format!("camada: {e}")))

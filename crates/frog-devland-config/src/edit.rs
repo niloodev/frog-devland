@@ -13,19 +13,54 @@ pub enum Change {
     Areas(Vec<(String, [u8; 4])>),
     /// Config de antes da grade: `anchor`/`offset`/`size` viram `area`; ganha a ilha de tarefas se couber.
     Migrate,
+    /// Config da 0.7.x (v1) para a v2 (`[dev]`, nomes novos dos módulos, `version`, `setup`).
+    MigrateV2,
     /// `[[island]]` de `id`: `monitor = "…"`.
     IslandMonitor(String, &'static str),
-    /// `[nilo]`: chave de texto.
+    /// `[dev]` (ou `[nilo]` numa config não migrada): chave de texto.
     NiloText(&'static str, String),
-    /// `[nilo]`: chave booleana.
+    /// `[dev]` (ou `[nilo]` numa config não migrada): chave booleana.
     NiloBool(&'static str, bool),
     /// `[mcp] enabled`.
     McpEnabled(bool),
     /// `theme.toml`: chave de texto na raiz (`mode`, `backdrop`).
     Theme(&'static str, &'static str),
+    /// O assistente de configuração (`SetupPlan`).
+    Setup(Box<SetupPlan>),
 }
 
-/// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI).
+/// Uma ilha do assistente: `(id, module no arquivo, área, monitor)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandSpec {
+    /// Id da ilha.
+    pub id: String,
+    /// `module` como vai no arquivo (`dev`, `tasks`, `agents`, `swamp`).
+    pub module: String,
+    /// `[col, linha, largura, altura]`.
+    pub area: [u8; 4],
+    /// `primary` | `secondary` | `all`.
+    pub monitor: String,
+}
+
+/// O que o assistente de configuração grava de uma vez (validado junto no `apply`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SetupPlan {
+    /// `language`.
+    pub language: Option<String>,
+    /// Chaves de texto da `[dev]` (`distro`, `wsl`, `docker`, `terminal`, `projects`, `projects_wsl`…).
+    pub dev: Vec<(String, String)>,
+    /// Troca todas as `[[island]]` (só quando o conjunto de ilhas mudou).
+    pub islands: Option<Vec<IslandSpec>>,
+    /// `[mcp] token`.
+    pub mcp_token: Option<String>,
+    /// `setup` (versão do assistente concluída).
+    pub setup: Option<u32>,
+    /// `updates` (aviso de versão nova).
+    pub updates: Option<bool>,
+}
+
+/// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI). Arquivo que é
+/// link simbólico (dotfiles) é recusado: gravar trocaria o link por um arquivo (a migração também pula link).
 pub fn apply(dir: &Path, c: &Change) -> Result<(), String> {
     // Uma gravação por vez (Opções, bordas e modo layout podem disparar juntos): sem intercalar ler/escrever.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -35,6 +70,13 @@ pub fn apply(dir: &Path, c: &Change) -> Result<(), String> {
     let theme = crate::read_capped(&theme_path)?;
     let (new_cfg, new_theme) = edit(&cfg, &theme, c)?;
     crate::parse(&new_cfg, &new_theme).map_err(|e| e.join(" | "))?;
+    // Antes de gravar qualquer um: um link no meio não deixa a mudança pela metade.
+    for (p, changed) in [(&cfg_path, new_cfg != cfg), (&theme_path, new_theme != theme)] {
+        if changed && std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return Err(format!("{name} é um link simbólico: edite o arquivo de destino à mão (gravar daqui trocaria o link por um arquivo)"));
+        }
+    }
     if new_cfg != cfg {
         write_atomic(&cfg_path, &new_cfg)?;
     }
@@ -56,13 +98,21 @@ pub fn edit(cfg: &str, theme: &str, c: &Change) -> Result<(String, String), Stri
             }
         }
         Change::Migrate => migrate(&mut doc, cfg)?,
+        Change::MigrateV2 => migrate_v2(&mut doc),
         Change::IslandMonitor(id, m) => {
             keep_comment(&mut island(&mut doc, id)?["monitor"], Value::from(*m));
         }
-        Change::NiloText(k, v) => keep_comment(table(&mut doc, "nilo").entry(k).or_insert(Item::None), Value::from(v.as_str())),
-        Change::NiloBool(k, v) => keep_comment(table(&mut doc, "nilo").entry(k).or_insert(Item::None), Value::from(*v)),
+        Change::NiloText(k, v) => {
+            let dev = dev_table(&doc);
+            keep_comment(table(&mut doc, dev).entry(k).or_insert(Item::None), Value::from(v.as_str()))
+        }
+        Change::NiloBool(k, v) => {
+            let dev = dev_table(&doc);
+            keep_comment(table(&mut doc, dev).entry(k).or_insert(Item::None), Value::from(*v))
+        }
         Change::McpEnabled(v) => keep_comment(table(&mut doc, "mcp").entry("enabled").or_insert(Item::None), Value::from(*v)),
         Change::Theme(k, v) => keep_comment(&mut tdoc[*k], Value::from(*v)),
+        Change::Setup(p) => setup(&mut doc, p),
     }
     Ok((doc.to_string(), tdoc.to_string()))
 }
@@ -76,6 +126,33 @@ fn set_area(t: &mut toml_edit::Table, a: [u8; 4]) {
     keep_comment(t.entry("area").or_insert(Item::None), Value::Array(arr));
     for k in ["anchor", "offset", "size"] {
         t.remove(k);
+    }
+}
+
+/// Config da 0.7.x (v1) para a v2: `[nilo]` vira `[dev]` (na mesma posição), `module = "nilo"`/`"claude"`
+/// viram `"dev"`/`"agents"`, `version = 2` e `setup = 1` (quem já usa não é jogado no assistente). Tudo o
+/// mais (valores, comentários, ordem) fica. Idempotente.
+fn migrate_v2(doc: &mut DocumentMut) {
+    // Com `[dev]` já presente, o `[nilo]` fica onde está (o load avisa que ele é ignorado): nada se perde.
+    if !doc.contains_key("dev")
+        && let Some(mut item) = doc.remove("nilo")
+    {
+        if let Some(t) = item.as_table_mut() {
+            t.set_implicit(false);
+        }
+        doc.insert("dev", item);
+    }
+    if let Some(arr) = doc.get_mut("island").and_then(Item::as_array_of_tables_mut) {
+        for t in arr.iter_mut() {
+            let key = t.get("module").and_then(Item::as_str).map(|m| crate::module_key(m).to_owned());
+            if let Some(k) = key.filter(|k| t.get("module").and_then(Item::as_str) != Some(k.as_str())) {
+                keep_comment(&mut t["module"], Value::from(k));
+            }
+        }
+    }
+    keep_comment(doc.entry("version").or_insert(Item::None), Value::from(i64::from(crate::CONFIG_VERSION)));
+    if !doc.contains_key("setup") {
+        doc["setup"] = value(1);
     }
 }
 
@@ -143,6 +220,48 @@ fn keep_comment(item: &mut Item, mut v: Value) {
     *item = Item::Value(v);
 }
 
+/// Aplica o plano do assistente: chaves da raiz, da `[dev]` (ou `[nilo]` não migrada), do `[mcp]` e,
+/// se pedido, troca as `[[island]]` (comentários das chaves tocadas ficam).
+fn setup(doc: &mut DocumentMut, p: &SetupPlan) {
+    if let Some(l) = &p.language {
+        keep_comment(doc.entry("language").or_insert(Item::None), Value::from(l.as_str()));
+    }
+    if let Some(s) = p.setup {
+        keep_comment(doc.entry("setup").or_insert(Item::None), Value::from(i64::from(s)));
+    }
+    if let Some(u) = p.updates {
+        keep_comment(doc.entry("updates").or_insert(Item::None), Value::from(u));
+    }
+    let dev = dev_table(doc);
+    for (k, v) in &p.dev {
+        keep_comment(table(doc, dev).entry(k).or_insert(Item::None), Value::from(v.as_str()));
+    }
+    if let Some(t) = &p.mcp_token {
+        keep_comment(table(doc, "mcp").entry("token").or_insert(Item::None), Value::from(t.as_str()));
+    }
+    if let Some(islands) = &p.islands {
+        let mut a = toml_edit::ArrayOfTables::new();
+        for s in islands {
+            let mut t = toml_edit::Table::new();
+            t["id"] = value(s.id.as_str());
+            let mut arr = toml_edit::Array::new();
+            for v in s.area {
+                arr.push(i64::from(v));
+            }
+            t["area"] = value(arr);
+            t["monitor"] = value(s.monitor.as_str());
+            t["module"] = value(s.module.as_str());
+            a.push(t);
+        }
+        doc.insert("island", Item::ArrayOfTables(a));
+    }
+}
+
+/// Tabela da ilha Dev no arquivo: `[dev]` (v2) ou, numa config ainda não migrada, `[nilo]`.
+fn dev_table(doc: &DocumentMut) -> &'static str {
+    if doc.contains_table("nilo") && !doc.contains_table("dev") { "nilo" } else { "dev" }
+}
+
 fn table<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut toml_edit::Table {
     if !doc.contains_table(name) {
         doc[name] = toml_edit::table();
@@ -184,6 +303,67 @@ mod tests {
         let (_, t) = edit(CFG, THEME, &Change::Theme("mode", "dark")).unwrap();
         assert!(t.contains("mode = \"dark\""));
         assert!(edit(CFG, THEME, &Change::IslandArea("x".into(), [0, 0, 1, 1])).is_err());
+    }
+
+    /// A config real de um usuário da 0.7.2 (nomes trocados): tudo continua igual depois da migração.
+    const USER_V1: &str = "[[island]]\nid = \"dev\"\nmonitor = \"secondary\"\nmodule = \"nilo\"\narea = [0, 0, 4, 3]\n\n[[island]]\nid = \"tasks\"\narea = [4, 0, 8, 3]\nmonitor = \"secondary\"\nmodule = \"tasks\"\n\n[nilo]\ndistro = \"Ubuntu\"                     # distro do WSL\nterminal_profile = \"Ubuntu\"\nmsys_profile = \"MSYS / MSYS2\"\nprojects = 'C:\\Users\\eu\\projects'  # pasta de projetos no Windows\nprojects_wsl = \"/home/eu/projects-wsl\"\nandroid_sdk = ''\n\n[[island]]\nid = \"claude\"\narea = [0, 3, 4, 5]\nmonitor = \"secondary\"\nmodule = \"claude\"\n\n[[island]]\nid = \"swamp\"\narea = [4, 3, 4, 5]\nmonitor = \"secondary\"\nmodule = \"swamp\"\n";
+
+    #[test]
+    fn migrate_v2_keeps_everything() {
+        let before = crate::parse(USER_V1, THEME).unwrap().config;
+        let (c, _) = edit(USER_V1, THEME, &Change::MigrateV2).unwrap();
+        let after = crate::parse(&c, THEME).unwrap();
+        assert!(after.warnings.is_empty(), "{:?}", after.warnings);
+        let a = &after.config;
+        assert_eq!((a.version, a.setup), (2, 1), "quem já usa não cai no assistente");
+        assert_eq!(a.islands, before.islands, "ilhas iguais (módulos internos iguais)");
+        assert_eq!(a.nilo, before.nilo, "valores da Dev iguais");
+        assert!(c.contains("[dev]") && !c.contains("[nilo]") && c.contains("module = \"agents\"") && c.contains("module = \"dev\""), "{c}");
+        assert!(c.contains("# distro do WSL") && c.contains("# pasta de projetos no Windows"), "comentários mantidos: {c}");
+        let (again, _) = edit(&c, THEME, &Change::MigrateV2).unwrap();
+        assert_eq!(again, c, "idempotente");
+        // Opções gravam na tabela que existir.
+        let (d, _) = edit(&c, THEME, &Change::NiloText("distro", "Debian".into())).unwrap();
+        assert!(d.contains("distro = \"Debian\"") && !d.contains("[nilo]"), "{d}");
+    }
+
+    #[test]
+    fn setup_plan_writes_everything_at_once() {
+        let plan = SetupPlan {
+            language: Some("en".into()),
+            dev: vec![("wsl".into(), "off".into()), ("docker".into(), "windows".into())],
+            islands: Some(vec![
+                IslandSpec { id: "dev".into(), module: "dev".into(), area: [9, 0, 3, 8], monitor: "primary".into() },
+                IslandSpec { id: "agents".into(), module: "agents".into(), area: [0, 0, 9, 8], monitor: "primary".into() },
+            ]),
+            mcp_token: Some("abcdefghijklmnop".into()),
+            setup: Some(1),
+            updates: Some(true),
+        };
+        let (c, _) = edit(crate::DEFAULT_CONFIG, THEME, &Change::Setup(Box::new(plan))).unwrap();
+        let l = crate::parse(&c, THEME).unwrap();
+        assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        let k = &l.config;
+        assert_eq!((k.language.as_str(), k.setup, k.nilo.wsl.as_str(), k.nilo.docker.as_str(), k.mcp.token.as_str()), ("en", 1, "off", "windows", "abcdefghijklmnop"));
+        assert_eq!(k.islands.iter().map(|i| i.module.as_str()).collect::<Vec<_>>(), ["nilo", "claude"]);
+        assert!(c.contains("# auto (o idioma do Windows)"), "comentário da chave fica: {c}");
+    }
+
+    #[test]
+    fn link_simbolico_e_recusado() {
+        let dir = std::env::temp_dir().join(format!("devland-edit-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("real.toml"), crate::DEFAULT_CONFIG).unwrap();
+        std::fs::write(dir.join("theme.toml"), THEME).unwrap();
+        // Criar link pede o modo de desenvolvedor (ou admin) no Windows: sem ele, não há o que testar.
+        if std::os::windows::fs::symlink_file(dir.join("real.toml"), dir.join("config.toml")).is_ok() {
+            let e = apply(&dir, &Change::NiloBool("notify", false)).unwrap_err();
+            assert!(e.contains("link simbólico"), "{e}");
+            assert!(std::fs::symlink_metadata(dir.join("config.toml")).unwrap().file_type().is_symlink(), "o link fica");
+            assert_eq!(std::fs::read_to_string(dir.join("real.toml")).unwrap(), crate::DEFAULT_CONFIG, "nada gravado");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
