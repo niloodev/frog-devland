@@ -39,25 +39,28 @@ pub struct Sel {
     /// O texto em pedaços com a marca de cada um: a cópia invisível que dá a largura natural da fala (as
     /// mesmas fontes do editor, para quebrar igual).
     pub pieces: Vec<(String, Option<Mark>)>,
+    /// Texto de origem da fala do usuário (para saber se o índice ainda é a mesma fala, sem refazer nada).
+    src: String,
 }
 
 impl Sel {
     /// Texto simples (fala do usuário).
     pub fn plain(text: &str) -> Self {
-        let flat = text.trim_end();
-        Self { content: Content::with_text(flat), marks: Marks::default(), pieces: vec![(flat.to_owned(), None)] }
+        let flat = clean(text);
+        let flat = flat.trim_end();
+        Self { content: Content::with_text(flat), marks: Marks::default(), pieces: vec![(flat.to_owned(), None)], src: text.to_owned() }
     }
 
     /// É a fala de usuário com este texto (para não refazer a que já está certa).
     pub fn is_plain(&self, text: &str) -> bool {
-        matches!(self.pieces.as_slice(), [(t, None)] if t == text.trim_end())
+        self.src == text
     }
 
     /// Markdown do Wooglet, achatado.
     pub fn markdown(md: &str) -> Self {
-        let (flat, marks) = flatten(md);
+        let (flat, marks) = flatten(&clean(md));
         let pieces = pieces(&flat, &marks);
-        Self { content: Content::with_text(&flat), marks, pieces }
+        Self { content: Content::with_text(&flat), marks, pieces, src: String::new() }
     }
 
     /// Ação do editor: só seleção e movimento (editar não existe numa fala).
@@ -66,6 +69,25 @@ impl Sel {
             self.content.perform(a);
         }
     }
+}
+
+/// Teto do que vai para o editor (uma fala enorme não trava a ilha; o resto vira "…").
+pub const MAX_SEL: usize = 32 * 1024;
+
+/// Texto do agente pronto para mostrar e copiar: quebras `\r` viram `\n`, invisíveis e bidi aparecem escapados
+/// (como nos cartões: o que se copia é o que se vê) e o tamanho tem teto. Puro.
+pub fn clean(s: &str) -> String {
+    let s = s.replace("\r\n", "\n").replace('\r', "\n");
+    let (mut v, _) = crate::chat::visible(&s);
+    if v.len() > MAX_SEL {
+        let mut cut = MAX_SEL;
+        while !v.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        v.truncate(cut);
+        v.push_str("\n…");
+    }
+    v
 }
 
 /// Texto + marcas por linha → pedaços contínuos com a marca de cada um (as quebras de linha ficam no texto). Puro.
@@ -376,6 +398,15 @@ mod tests {
         p.change_line(0);
         assert_eq!(p.current_line(), 0);
         assert_eq!(p.highlight_line("a").count(), 1);
+    }
+
+    #[test]
+    fn agent_text_is_cleaned_before_copy() {
+        assert_eq!(clean("a\r\nb\rc"), "a\nb\nc", "\\r vira \\n (o editor e as marcas cortam no mesmo lugar)");
+        assert_eq!(clean("rm\u{202E}x"), "rm\\u{202E}x", "bidi aparece escapado: o que se copia é o que se vê");
+        let big = "é".repeat(MAX_SEL);
+        let c = clean(&big);
+        assert!(c.len() <= MAX_SEL + 4 && c.ends_with("\n…"));
     }
 
     #[test]

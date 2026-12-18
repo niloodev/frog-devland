@@ -234,6 +234,9 @@ pub enum Msg {
     Scale(f32),
 }
 
+/// Bytes novos que fazem a fala em stream ser refeita (sem linha nova no meio).
+const STREAM_STEP: usize = 160;
+
 /// Uma fala do Wooglet já pronta para selecionar (Markdown leve; refeita quando cresce), pelo id da fala.
 struct Md {
     len: usize,
@@ -666,6 +669,9 @@ impl Swamp {
             let Item::Woo { id, text } = item else { continue };
             match self.md.get_mut(id) {
                 Some(m) if m.len == text.len() => break,
+                // Durante o stream, refaz a fala a cada linha nova ou a cada ~160 bytes (não a cada token); o fim
+                // do turno (busy desliga) refaz com tudo.
+                Some(m) if self.chat.busy && text.len() - m.len < STREAM_STEP && !text[m.len..].contains('\n') => break,
                 Some(m) => {
                     m.sel = crate::selectable::Sel::markdown(text);
                     m.len = text.len();
