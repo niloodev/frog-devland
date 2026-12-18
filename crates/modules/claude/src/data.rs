@@ -194,6 +194,8 @@ pub struct SessionRow {
     pub live: Option<bool>,
     /// Fixada pelo usuário (seção "Fixadas").
     pub pinned: bool,
+    /// Sessão do Codex (as outras são do Claude Code).
+    pub codex: bool,
 }
 
 impl SessionRow {
@@ -208,6 +210,8 @@ impl SessionRow {
 pub struct Usage {
     /// Abertas primeiro, depois as mais recentes (até 12).
     pub sessions: Vec<SessionRow>,
+    /// Limites do Codex (do rollout mais novo), se houver.
+    pub codex: Option<crate::codex::Limits>,
 }
 
 /// Dia da semana abreviado (`i` = dias desde 1970-01-01 mod 7; aquele dia foi quinta).
@@ -318,12 +322,15 @@ pub fn norm_cwd(p: &str) -> String {
 }
 
 /// Monta as sessões a partir do índice, sem as das pastas em `hide` (já passadas por [`norm_cwd`]).
-pub fn summarize(i: &Index, live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
+pub fn summarize(i: &Index, codex: &[crate::codex::Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
+    // As do Codex entram como sessões comuns (sem WSL), marcadas para o "Retomar" certo.
+    let cx: Vec<Session> = codex.iter().map(|c| Session { id: c.id.clone(), cwd: c.cwd.clone(), title: c.title.clone(), model: c.model.clone(), last: c.last, wsl: false }).collect();
+    let is_codex = |id: &str| codex.iter().any(|c| c.id == id);
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
     let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty() && !hide.contains(&norm_cwd(&s.cwd));
-    let mut pinned: Vec<&Session> = i.sessions.values().filter(ok).filter(|s| pins.contains(&s.id)).collect();
+    let mut pinned: Vec<&Session> = i.sessions.values().chain(cx.iter()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
     pinned.sort_by_key(|s| std::cmp::Reverse(s.last));
-    let mut recent: Vec<&Session> = i.sessions.values().filter(ok).filter(|s| !pins.contains(&s.id)).collect();
+    let mut recent: Vec<&Session> = i.sessions.values().chain(cx.iter()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
     recent.sort_by_key(|s| (live.iter().all(|l| l.id != s.id), std::cmp::Reverse(s.last)));
     let sessions = pinned
         .into_iter()
@@ -339,9 +346,10 @@ pub fn summarize(i: &Index, live: &[Live], now: i64, pins: &[String], hide: &[St
             when: moment(s.last, now),
             wsl: s.wsl,
             live: live.iter().find(|l| l.id == s.id).map(|l| l.busy),
+            codex: is_codex(&s.id),
         })
         .collect();
-    Usage { sessions }
+    Usage { sessions, codex: None }
 }
 
 /// Faixa avisada por janela de limite (persistida: reiniciar não repete o toast).
@@ -550,8 +558,8 @@ mod tests {
         let mut i = Index::default();
         i.sessions.insert("a".into(), Session { id: "a".into(), cwd: r"C:\p\frog".into(), last: 10, ..Session::default() });
         i.sessions.insert("b".into(), Session { id: "b".into(), cwd: r"C:\p\site".into(), last: 20, ..Session::default() });
-        let u = summarize(&i, &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()], &[]);
-        let sem_site = summarize(&i, &[], 0, &[], &[norm_cwd("C:/P/Site/")]);
+        let u = summarize(&i, &[], &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()], &[]);
+        let sem_site = summarize(&i, &[], &[], 0, &[], &[norm_cwd("C:/P/Site/")]);
         assert!(sem_site.sessions.iter().all(|s| s.id != "b"), "pasta escondida (o lar do Wooglet) não entra");
         assert_eq!((u.sessions[0].id.as_str(), u.sessions[0].pinned), ("b", true), "fixada primeiro");
         assert_eq!(u.sessions[0].project, "site");

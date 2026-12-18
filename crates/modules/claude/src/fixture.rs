@@ -85,6 +85,7 @@ impl Claude {
                 wsl: f.wsl,
                 live: f.live,
                 pinned: f.pinned,
+                codex: false,
             })
             .collect();
         match step {
@@ -112,7 +113,7 @@ impl Claude {
         }
         let pins: Vec<String> = sessions.iter().filter(|s| s.pinned).map(|s| s.id.clone()).collect();
         *self.pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pins);
-        self.usage = Some(Usage { sessions });
+        self.usage = Some(Usage { sessions, codex: None });
     }
 }
 

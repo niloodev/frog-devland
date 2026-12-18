@@ -1,7 +1,6 @@
 //! Ilha Claude Land (`module = "claude"`): limites da conta (sessão de 5 h e semana, pela status line do
 //! Claude Code) e as sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
-#[allow(dead_code)] // lido pela ilha dos agentes (E9)
 mod codex;
 mod data;
 #[cfg(feature = "fixture")]
@@ -221,7 +220,16 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
         index::save(idx, &path);
         *last = Some(std::time::Instant::now());
     }
-    data::summarize(idx, &data::read_live(), data::now(), &pins, hide)
+    // Codex: relido só nas varreduras completas (início, voltar a aparecer), não a cada rajada do vigia.
+    static CODEX: Mutex<Option<(Vec<codex::Session>, Option<codex::Limits>)>> = Mutex::new(None);
+    let mut cx = CODEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if force || cx.is_none() {
+        *cx = Some(codex::read());
+    }
+    let (sessions, limits) = cx.as_ref().map(|(s, l)| (s.as_slice(), *l)).unwrap_or_default();
+    let mut u = data::summarize(idx, sessions, &data::read_live(), data::now(), &pins, hide);
+    u.codex = limits;
+    u
 }
 
 fn read_line() -> Result<Line, String> {
@@ -607,7 +615,7 @@ impl Claude {
                                 let title = row.label();
                                 nilo::claude_resume(exe, row.cwd, &row.id, &title)
                             }
-                            None => Err(t!("claude.exe não encontrado: informe o caminho em nilo.claude na config.", "claude.exe not found: set its path in nilo.claude in the config.").into()),
+                            None => Err(t!("claude.exe não encontrado: informe o caminho em [dev] claude na config.", "claude.exe not found: set its path in [dev] claude in the config.").into()),
                         }
                     };
                     match r {

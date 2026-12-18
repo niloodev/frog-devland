@@ -93,6 +93,13 @@ fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
         }
         Some(Ok(other)) => body.push(turn_on_notice(c, l, other, false)),
     }
+    // Codex: os limites que ele grava nos próprios arquivos de sessão (sem status line).
+    if let Some(cx) = c.usage.as_ref().and_then(|u| u.codex) {
+        let w = |x: Option<crate::codex::Window>| x.and_then(|w| w.resets_at.map(|r| Window { pct: w.pct, resets_at: r }));
+        body.push(kit::subheader(l, "Codex"));
+        body.extend(window_rows(c, l, t!("Sessão", "Session"), t!("Janela de 5 h", "5-hour window"), w(cx.primary), now));
+        body.extend(window_rows(c, l, t!("Semana", "Week"), t!("Janela de 7 dias", "7-day window"), w(cx.secondary), now));
+    }
     kit::panel(l, head, body)
 }
 
@@ -220,6 +227,9 @@ fn session_row<'a>(l: &Look, s: &'a SessionRow) -> Element<'a, Msg> {
     // Sem título gerado: "Sem título" apagado e o projeto vai para a 2ª linha (desempata sessões iguais).
     let title = if s.title.is_empty() { ui::body(l, t!("Sem título", "Untitled")).color(l.text_secondary()) } else { ui::body(l, s.title.as_str()) };
     let mut parts: Vec<&str> = Vec::new();
+    if s.codex {
+        parts.push("Codex");
+    }
     if s.wsl {
         parts.push("WSL");
     }
