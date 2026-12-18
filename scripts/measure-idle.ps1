@@ -10,7 +10,7 @@ param(
 if (-not $Config) {
     $Config = Join-Path $env:TEMP "devland-measure"
     New-Item -ItemType Directory -Force $Config | Out-Null
-    $cfg = (Get-Content "$PSScriptRoot\..\config\config.example.toml" -Raw) -replace '(?m)^visible = false\r?\n', '' -replace '(?m)^port = 7457', 'port = 7459'
+    $cfg = (Get-Content "$PSScriptRoot\..\config\config.example.toml" -Raw) -replace '(?m)^visible = false\r?\n', '' -replace '(?m)^port = 7457', 'port = 7459' -replace '(?m)^setup = 0', 'setup = 1'
     Set-Content "$Config\config.toml" $cfg -NoNewline -Encoding utf8
     Copy-Item "$PSScriptRoot\..\config\theme.example.toml" "$Config\theme.toml" -Force
 }
