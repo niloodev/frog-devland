@@ -26,12 +26,12 @@ module = "tasks"
 # Ilha Dev: Geral, Desenvolvimento (WSL | Windows·Android), Docker, Projetos, Processos, Limpeza e Opções (⚙; grava aqui, comentários mantidos).
 [dev]
 wsl = "auto"                 # auto (usa se estiver instalado) | off (esconde tudo do WSL)
-distro = "Ubuntu"            # distro do WSL (cartão, Docker, pastas e sessões do WSL)
-terminal_profile = "Ubuntu"  # perfil do Windows Terminal do WSL
+distro = "Ubuntu"            # distro do WSL (cartão, Docker, pastas e sessões); se não existir, a padrão do WSL
+terminal_profile = "Ubuntu"  # perfil do Windows Terminal (aparência) do WSL; vazio = o padrão do WT
 docker = "auto"              # auto | windows (Docker Desktop/docker.exe) | wsl (dentro da distro) | off
 terminal = "auto"            # auto (Windows Terminal se houver, senão console) | wt | console
 msys_profile = ""            # perfil de um shell extra no Windows Terminal (ex.: "Git Bash", "MSYS2"); vazio = sem botão
-projects = ''                # pasta de projetos no Windows (ex.: 'C:\Users\eu\projects'); vazio = esconde
+projects = ''                # pasta de projetos no Windows (ex.: 'C:\Users\eu\projects' ou '\\wsl.localhost\Ubuntu\home\eu\projects'); vazio = esconde
 projects_wsl = ""            # pasta de projetos na distro (ex.: "/home/eu/projects"); vazio = esconde
 android_sdk = ''             # vazio = %LOCALAPPDATA%\Android\Sdk
 android_studio = ''          # vazio = C:\Program Files\Android\Android Studio

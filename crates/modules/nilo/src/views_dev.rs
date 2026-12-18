@@ -1,11 +1,11 @@
 //! Views das abas Desenvolvimento (sub-abas WSL | Windows) e Opções, no padrão de painéis.
-use crate::dev::{self, APPS, Sub, Tool};
+use crate::dev::{self, Shortcut, Sub, Tool};
 use crate::general::action;
 use crate::options::{self, Folder};
 use crate::{Msg, Nilo, SHINE, SPIN, frac, gib};
 use frog_devland_config::edit::Change;
 use frog_devland_i18n::{fmt, t};
-use frog_devland_ui::icons::{self, Icon};
+use frog_devland_ui::icons;
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::text::Wrapping;
 use iced::widget::{Row, Space, container, toggler};
@@ -108,8 +108,12 @@ impl Nilo {
         if self.width > 0.0 && self.width < GRID_2_COLS { 1 } else { 2 }
     }
 
-    /// Painéis da aba Desenvolvimento: seletor WSL | Windows e os cartões da sub-aba.
+    /// Painéis da aba Desenvolvimento: seletor WSL | Windows e os cartões da sub-aba (sem WSL, só os do
+    /// Windows, sem seletor).
     pub(crate) fn dev_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
+        if !self.eff.wsl {
+            return self.dev_windows(l);
+        }
         let sel = usize::from(self.dev.sub == Sub::Windows);
         let switch = kit::selector_bar(l, &["WSL", "Windows"], sel, |i| Msg::Dev(dev::Msg::Sub(if i == 0 { Sub::Wsl } else { Sub::Windows })));
         // Encostado à borda dos cartões e centrado na altura do 1º cabeçalho (bate com o 1º ícone do trilho).
@@ -123,7 +127,7 @@ impl Nilo {
 
     /// WSL: distro (estado, memória × limite, versões), disco (arquivo × em uso, compactar), ferramentas.
     fn dev_wsl(&self, l: &Look) -> Vec<Element<'_, Msg>> {
-        let w = self.last.map(|s| s.wsl).unwrap_or_default();
+        let w = self.wsl_state();
         let d = &self.dev;
         // Distro: a linha de informações (limite de memória, WSL, kernel, rede) entra no painel WSL.
         // Em grade de 2 colunas (como as ferramentas): ocupa a largura toda em janela larga.
@@ -198,18 +202,18 @@ impl Nilo {
         vec![distro, disk, tools]
     }
 
-    /// Windows: atalhos (MSYS, Terminal, VS Code), Android, ferramentas e variáveis.
+    /// Windows: atalhos (shells detectados, Terminal, VS Code), Android, ferramentas e variáveis.
     fn dev_windows(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let d = &self.dev;
         let dm = Msg::Dev;
         let mut terms = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
-        if !self.cfg.msys_profile.is_empty() {
-            terms = terms.push(action(l, icons::TERMINAL, "MSYS", Some(Msg::Msys), false).width(Length::Fill));
+        for s in &self.eff.shortcuts {
+            let icon = if *s == Shortcut::Code { icons::CODE } else { icons::TERMINAL };
+            terms = terms.push(action(l, icon, s.label(), Some(Msg::Shortcut(*s)), false).width(Length::Fill));
         }
-        for (i, (label, _)) in APPS.iter().enumerate() {
-            terms = terms.push(action(l, app_icon(i), label, Some(dm(dev::Msg::App(i))), false).width(Length::Fill));
-        }
-        let shortcuts = kit::panel(l, kit::header(l, icons::APPS, t!("Atalhos", "Shortcuts"), None, None), vec![kit::line(terms, ui::CONTROL_H + ui::GAP)]);
+        let mut rows: Vec<Element<'_, Msg>> = self.launch_note(l).into_iter().collect();
+        rows.push(kit::line(terms, ui::CONTROL_H + ui::GAP));
+        let shortcuts = kit::panel(l, kit::header(l, icons::APPS, t!("Atalhos", "Shortcuts"), None, None), rows);
         let [studio, emulators] = self.android_panels(l);
         let tools: Vec<Element<'_, Msg>> = match &d.win_tools {
             None => kit::skeleton_rows(l, self.phase(SHINE), 2, ui::METRIC_H),
@@ -246,6 +250,38 @@ impl Nilo {
         vec![shortcuts, studio, emulators, tools, vars]
     }
 
+    /// Linha de um agente no painel Agentes: "Registrar" o MCP (com o resultado ao lado). Claude Code sempre
+    /// (com o aviso se faltar); Codex só se encontrado.
+    fn agent_row(&self, l: &Look, kind: agents::Kind, port: u16) -> Option<Element<'_, Msg>> {
+        let o = &self.options;
+        let exe = match kind {
+            agents::Kind::Claude => o.claude.as_ref(),
+            agents::Kind::Codex => o.codex.as_ref(),
+        };
+        let control: Element<'_, Msg> = match (exe, o.registering) {
+            (None, _) if kind == agents::Kind::Codex => return None,
+            (None, _) if o.loading => one_line(ui::caption(l, t!("Procurando o claude.exe…", "Looking for claude.exe…")).color(l.text_secondary())),
+            (None, _) => one_line(ui::caption(l, t!("claude.exe não encontrado", "claude.exe not found")).color(l.text_secondary())),
+            (Some(_), Some(k)) if k == kind => ui::caption(l, t!("Registrando…", "Registering…")).color(l.text_secondary()).into(),
+            (Some(exe), busy) => {
+                // Um registro por vez (os dois CLIs mexem em arquivos do usuário).
+                let press = busy.is_none().then(|| Msg::Options(options::Msg::RegisterMcp(kind, exe.clone(), port)));
+                let b = iced::widget::button(container(ui::body(l, t!("Registrar", "Register")).color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press_maybe(press).style(ui::button_accent(l));
+                let note: Option<Element<'_, Msg>> = match &o.registered[options::kind_index(kind)] {
+                    Some(Ok(())) => Some(kit::status(l, l.accent, t!("Registrado", "Registered"))),
+                    Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
+                    None => None,
+                };
+                let mut row = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
+                if let Some(n) = note {
+                    row = row.push(n);
+                }
+                row.push(b).into()
+            }
+        };
+        Some(option_row(l, kind.name(), control))
+    }
+
     /// Painéis da aba Opções.
     pub(crate) fn options_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let o = &self.options;
@@ -273,6 +309,8 @@ impl Nilo {
             let id2 = id.clone();
             geral.push(option_row(l, "Monitor", kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
         }
+        // O assistente (WSL, Docker, terminal, agentes) é do app: só a mensagem sai daqui.
+        geral.push(option_row(l, t!("Assistente", "Setup"), action(l, icons::SETTINGS, t!("Revisar configuração", "Review setup"), Some(Msg::OpenSetup), false).into()));
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, t!("Geral", "General"), status, None), geral));
         // Layout: só os gestos e atalhos (o mapa daqui saiu: pesava a aba).
         let hint = |what: &'static str, how: &'static str| option_row(l, what, ui::caption(l, how).into());
@@ -282,14 +320,14 @@ impl Nilo {
             hint(t!("Trazer para a frente", "Bring to front"), "Win+Shift+D"),
         ];
         panels.push(kit::panel(l, kit::header(l, icons::GRID, "Layout", None, None), hints));
-        // MCP: servidor local (Claude Code e outros).
+        // Agentes: servidor MCP local e o registro em cada agente detectado (Claude Code, Codex).
         let on = o.ctx.mcp.is_some();
         let meta = match &o.ctx.mcp {
             Some(Ok(_)) => Some(kit::status(l, l.accent, t!("Ouvindo", "Listening"))),
             Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
             None => Some(kit::status(l, l.text_tertiary(), t!("Desligado", "Off"))),
         };
-        let mut mcp = vec![option_row(l, t!("Servidor MCP", "MCP server"), toggler(on).on_toggle(move |v| set(Change::McpEnabled(v))).size(20).into())];
+        let mut agents_rows = vec![option_row(l, t!("Servidor MCP", "MCP server"), toggler(on).on_toggle(move |v| set(Change::McpEnabled(v))).size(20).into())];
         if let Some(Ok(port)) = &o.ctx.mcp {
             let port = *port;
             let url = Row::new()
@@ -297,48 +335,41 @@ impl Nilo {
                 .push(kit::tip(l, kit::icon_button(l, icons::COPY, l.text_secondary(), Some(om(options::Msg::CopyMcp(port)))), t!("Copiar URL", "Copy URL")))
                 .spacing(ui::GAP)
                 .align_y(Alignment::Center);
-            mcp.push(option_row_fill(l, t!("Endereço", "Address"), url.into()));
-            let action: Element<'_, Msg> = match (&o.claude, o.registering, &o.registered) {
-                (None, _, _) if o.loading => one_line(ui::caption(l, t!("Procurando o claude.exe…", "Looking for claude.exe…")).color(l.text_secondary())),
-                (None, _, _) => one_line(ui::caption(l, t!("claude.exe não encontrado", "claude.exe not found")).color(l.text_secondary())),
-                (Some(_), true, _) => ui::caption(l, t!("Registrando…", "Registering…")).color(l.text_secondary()).into(),
-                (Some(exe), false, r) => {
-                    let b = iced::widget::button(container(ui::body(l, t!("Registrar", "Register")).color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press(om(options::Msg::RegisterMcp(exe.clone(), port))).style(ui::button_accent(l));
-                    let note: Option<Element<'_, Msg>> = match r {
-                        Some(Ok(())) => Some(kit::status(l, l.accent, t!("Registrado", "Registered"))),
-                        Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
-                        None => None,
-                    };
-                    let mut row = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
-                    if let Some(n) = note {
-                        row = row.push(n);
-                    }
-                    row.push(b).into()
+            agents_rows.push(option_row_fill(l, t!("Endereço", "Address"), url.into()));
+            for kind in agents::Kind::ALL {
+                if let Some(row) = self.agent_row(l, kind, port) {
+                    agents_rows.push(row);
                 }
-            };
-            mcp.push(option_row(l, "Claude Code", action));
+            }
         }
-        panels.push(kit::panel(l, kit::header(l, icons::SERVER, "MCP", meta, None), mcp));
-        // WSL e terminais.
+        panels.push(kit::panel(l, kit::header(l, icons::ROBOT, t!("Agentes", "Agents"), meta, None), agents_rows));
+        // WSL e terminais: só o que existe aqui (perfis = do Windows Terminal; distro = com WSL).
         let pick = |opts: Vec<String>, cur: &str, key: &'static str| -> Element<'_, Msg> {
             let selected = opts.iter().find(|p| p.as_str() == cur).cloned();
             kit::select(l, opts, selected, SELECT_W, move |v| set(Change::NiloText(key, v)))
         };
-        let none = t!("(nenhum)", "(none)");
-        let mut msys = vec![none.to_owned()];
-        msys.extend(o.profiles.iter().cloned());
-        let msys_cur = if self.cfg.msys_profile.is_empty() { none } else { self.cfg.msys_profile.as_str() };
-        let msys_pick: Element<'_, Msg> = {
+        let wt = matches!(self.eff.terminal, frog_devland_env::Terminal::Wt(_));
+        let mut term = Vec::new();
+        if self.eff.wsl {
+            term.push(option_row(l, t!("Distro do WSL", "WSL distro"), pick(o.distros.clone(), &self.cfg.distro, "distro")));
+        }
+        if self.eff.wsl && wt {
+            term.push(option_row(l, t!("Terminal do WSL", "WSL terminal"), pick(o.profiles.clone(), &self.cfg.terminal_profile, "terminal_profile")));
+        }
+        if wt {
+            let none = t!("(nenhum)", "(none)");
+            let mut msys = vec![none.to_owned()];
+            msys.extend(o.profiles.iter().cloned());
+            let msys_cur = if self.cfg.msys_profile.is_empty() { none } else { self.cfg.msys_profile.as_str() };
             let selected = msys.iter().find(|p| p.as_str() == msys_cur).cloned();
-            kit::select(l, msys, selected, SELECT_W, move |v| set(Change::NiloText("msys_profile", if v == none { String::new() } else { v })))
-        };
-        let term = vec![
-            option_row(l, t!("Distro do WSL", "WSL distro"), pick(o.distros.clone(), &self.cfg.distro, "distro")),
-            option_row(l, t!("Terminal do WSL", "WSL terminal"), pick(o.profiles.clone(), &self.cfg.terminal_profile, "terminal_profile")),
-            option_row(l, t!("Terminal do MSYS", "MSYS terminal"), msys_pick),
-        ];
-        panels.push(kit::panel(l, kit::header(l, icons::TERMINAL, t!("WSL e terminais", "WSL and terminals"), None, None), term));
-        // Pastas.
+            let msys_pick = kit::select(l, msys, selected, SELECT_W, move |v| set(Change::NiloText("msys_profile", if v == none { String::new() } else { v })));
+            term.push(option_row(l, t!("Terminal do MSYS", "MSYS terminal"), msys_pick));
+        }
+        if !term.is_empty() {
+            let title = if self.eff.wsl { t!("WSL e terminais", "WSL and terminals") } else { t!("Terminais", "Terminals") };
+            panels.push(kit::panel(l, kit::header(l, icons::TERMINAL, title, None, None), term));
+        }
+        // Pastas (como estão no arquivo).
         let folder = |path: String, f: Folder, enabled: bool| -> Element<'_, Msg> {
             let txt = if path.is_empty() { t!("não definida", "not set").to_owned() } else { path };
             Row::new()
@@ -348,10 +379,10 @@ impl Nilo {
                 .align_y(Alignment::Center)
                 .into()
         };
-        let pastas = vec![
-            option_row_fill(l, t!("Projetos (Windows)", "Projects (Windows)"), folder(self.cfg.projects.clone(), Folder::Windows, true)),
-            option_row_fill(l, t!("Projetos (WSL)", "Projects (WSL)"), folder(self.cfg.projects_wsl.clone(), Folder::Wsl, self.wsl_ready())),
-        ];
+        let mut pastas = vec![option_row_fill(l, t!("Projetos (Windows)", "Projects (Windows)"), folder(self.raw.projects.clone(), Folder::Windows, true))];
+        if self.eff.wsl {
+            pastas.push(option_row_fill(l, t!("Projetos (WSL)", "Projects (WSL)"), folder(self.raw.projects_wsl.clone(), Folder::Wsl, self.wsl_ready())));
+        }
         panels.push(kit::panel(l, kit::header(l, icons::FOLDER, t!("Pastas", "Folders"), None, None), pastas));
         // Aparência.
         let modes = [(t!("Sistema", "System"), "system"), (t!("Escuro", "Dark"), "dark"), (t!("Claro", "Light"), "light")];
@@ -381,9 +412,3 @@ impl Nilo {
     }
 }
 
-fn app_icon(i: usize) -> Icon {
-    match APPS.get(i).map(|a| a.1) {
-        Some(dev::App::Code) => icons::CODE,
-        _ => icons::TERMINAL,
-    }
-}

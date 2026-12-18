@@ -607,7 +607,12 @@ impl Claude {
                 let Some(row) = self.usage.as_ref().and_then(|u| u.sessions.iter().find(|s| s.id == id)).cloned() else { return Task::none() };
                 let cfg = self.cfg.clone();
                 bg(move || {
-                    let r = if row.wsl {
+                    let r = if row.codex {
+                        match nilo::codex_exe("") {
+                            Some(exe) => nilo::codex_resume(exe, row.cwd.clone(), &row.id, &row.label()),
+                            None => Err(t!("codex.exe não encontrado", "codex.exe not found").into()),
+                        }
+                    } else if row.wsl {
                         nilo::claude_resume_wsl(&cfg.profile, &cfg.distro, &row.cwd.to_string_lossy(), &row.id)
                     } else {
                         match nilo::claude_exe(&cfg.claude) {

@@ -45,7 +45,7 @@ pub(crate) fn row_button<'a>(l: &Look, content: impl Into<Element<'a, Msg>>, h: 
 
 impl Nilo {
     pub(crate) fn docker_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
-        let ready = self.wsl_ready();
+        let ready = self.docker_ready();
         let meta = self.docker.count().filter(|n| ready && *n > 0).map(|n| match n {
             1 => t!("1 ativo", "1 running").to_owned(),
             n => fmt(t!("{} ativos", "{} running"), &[&n]),
@@ -53,18 +53,36 @@ impl Nilo {
         .map(|s| kit::meta(l, s));
         let head = kit::header(l, icons::APPS, "Containers", meta, ready.then(|| refresh(l, Some(Msg::Docker(docker::Msg::Retry)))));
         let retry = || Some(action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_WIDE_W).into());
-        let body: Vec<Element<'_, Msg>> = if !ready {
+        let in_wsl = self.docker_in_wsl();
+        let mut body: Vec<Element<'_, Msg>> = if self.eff.docker_cmd.is_none() {
+            // Sem Docker nesta máquina (ou `[dev] docker = "off"`): só o que instalar.
+            let what = if self.eff.wsl {
+                t!("Instale o Docker Desktop ou o Docker na distro do WSL.", "Install Docker Desktop or Docker in the WSL distro.")
+            } else {
+                t!("Instale o Docker Desktop (ou o Rancher/Podman Desktop).", "Install Docker Desktop (or Rancher/Podman Desktop).")
+            };
+            vec![kit::notice(l, icons::INFO, t!("Docker não encontrado", "Docker not found"), ui::caption(l, what).into(), None)]
+        } else if !ready {
             vec![self.wsl_notice(l, t!("Ligue para ver os containers.", "Turn it on to see the containers."))]
         } else {
+            let (missing, down) = if in_wsl {
+                (t!("Instale o Docker na distro.", "Install Docker in the distro."), t!("O serviço não está rodando.", "The service isn't running."))
+            } else {
+                (t!("Instale o Docker Desktop.", "Install Docker Desktop."), t!("Abra o Docker Desktop.", "Open Docker Desktop."))
+            };
             match &self.docker.state {
                 State::Loading => kit::skeleton_rows(l, self.phase(SHINE), 3, ui::ROW_H_2),
-                State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, t!("Docker não encontrado", "Docker not found"), ui::caption(l, t!("Instale o Docker na distro.", "Install Docker in the distro.")).into(), retry())],
-                State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, t!("Docker parado", "Docker stopped"), ui::caption(l, t!("O serviço não está rodando.", "The service isn't running.")).into(), retry())],
+                State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, t!("Docker não encontrado", "Docker not found"), ui::caption(l, missing).into(), retry())],
+                State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, t!("Docker parado", "Docker stopped"), ui::caption(l, down).into(), retry())],
                 State::Failed(docker::Error::Other(e)) => vec![kit::notice(l, icons::WARNING, t!("Não deu para listar", "Couldn't list"), ui::caption(l, e.as_str()).into(), retry())],
                 State::Ready(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, t!("Nenhum container", "No containers"), ui::caption(l, t!("Eles aparecem aqui quando forem criados.", "They show up here once created.")).into(), None)],
                 State::Ready(v) => self.containers(l, v.as_slice()),
             }
         };
+        // Logs que não abriram: no topo da lista (o botão fica nos detalhes do container).
+        if let Some(e) = self.launch_note(l) {
+            body.insert(0, e);
+        }
         vec![kit::panel_ext(l, head, body, self.stretch)]
     }
 
@@ -244,6 +262,7 @@ impl Nilo {
         kit::line(Row::new().push(icon).push(two_lines(l, display, line2)).push(act).spacing(ui::PAD).align_y(Alignment::Center), ui::ROW_H_2)
     }
 
+    /// Projetos: lado WSL | Windows (seletor só quando os dois existem e são pastas diferentes).
     pub(crate) fn projects_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let p = &self.projects;
         let (win, wsl) = (projects::has(&self.cfg, Side::Windows), projects::has(&self.cfg, Side::Wsl));
@@ -251,7 +270,7 @@ impl Nilo {
             let head = kit::header(l, icons::LIBRARY, t!("Projetos", "Projects"), None, None);
             return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, t!("Nenhuma pasta configurada", "No folders set"), ui::caption(l, t!("Escolha em Opções › Pastas.", "Choose them in Options › Folders.")).into(), Some(action(l, icons::SETTINGS, t!("Opções", "Options"), Some(Msg::Tab(crate::Tab::Options)), false).width(kit::BUTTON_W).into()))], self.stretch)];
         }
-        let usable = p.side == Side::Windows || self.wsl_ready();
+        let usable = !projects::needs_wsl(&self.cfg, p.side) || self.wsl_ready();
         let pm = |m: projects::Msg| Msg::Projects(m);
         // Lado (Windows | WSL) no seletor de sub-abas do topo, como nas outras abas (docs/DESIGN.md).
         let mut out: Vec<Element<'_, Msg>> = Vec::new();
@@ -271,6 +290,9 @@ impl Nilo {
             body.push(self.wsl_notice(l, t!("Ligue para ver as pastas da distro.", "Turn it on to see the distro's folders.")));
         } else {
             body.push(self.breadcrumb(l));
+            if let Some(e) = &p.open_error {
+                body.push(crate::general::error_line(l, e.as_str()));
+            }
             body.push(kit::divider(l));
             match &p.list {
                 Listing::Idle | Listing::Loading => body.extend(kit::skeleton_rows(l, self.phase(SHINE), 4, ui::ROW_H_1)),
@@ -292,6 +314,7 @@ impl Nilo {
         let segs = p.segs();
         let pm = |m: projects::Msg| Msg::Projects(m);
         let root = match p.side {
+            // (`\\wsl.localhost\<distro>` sem subpasta não tem nome de arquivo)
             Side::Windows => std::path::Path::new(&self.cfg.projects).file_name().and_then(|s| s.to_str()).unwrap_or(t!("projetos", "projects")),
             Side::Wsl => self.cfg.projects_wsl.trim_end_matches('/').rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("/"),
         };

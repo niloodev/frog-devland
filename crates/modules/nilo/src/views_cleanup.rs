@@ -74,7 +74,7 @@ impl Nilo {
         if let Some(e) = &c.error {
             disk.push(note(ui::caption(l, e.as_str()).color(l.critical())));
         }
-        let disk = kit::panel(l, kit::header(l, icons::DISK, t!("Disco C:", "Disk C:"), None, Some(refresh(l))), disk);
+        let disk = kit::panel(l, kit::header(l, icons::DISK, c.disk_title(), None, Some(refresh(l))), disk);
 
         // Caches: o que dá para apagar por grupo e "segure para limpar".
         let mut caches: Vec<Element<'_, Msg>> = Vec::new();
@@ -94,8 +94,8 @@ impl Nilo {
         });
         let caches = kit::panel(l, kit::header(l, icons::FOLDER, "Caches", meta, None), caches);
 
-        // Docker: `system df` e limpar imagens soltas + cache de build.
-        let docker_body: Vec<Element<'_, Msg>> = if !self.wsl_ready() {
+        // Docker: `system df` e limpar imagens soltas + cache de build (some sem Docker na máquina).
+        let docker_body: Vec<Element<'_, Msg>> = if !self.docker_ready() {
             vec![self.wsl_notice(l, t!("Ligue para ver o uso do Docker.", "Turn it on to see Docker's usage."))]
         } else {
             match &c.docker {
@@ -171,6 +171,8 @@ impl Nilo {
             claude_body.push(kit::tip(l, note(ui::caption(l, e.as_str()).color(l.critical())), e.as_str()));
         }
         let claude = kit::panel_ext(l, kit::header(l, icons::ROBOT, "Claude Code", None, None), claude_body, self.stretch);
-        vec![disk, caches, docker, emus, claude]
+        // Sem Docker (nenhum, ou o da distro não instalado): o cartão sai.
+        let no_docker = self.eff.docker_cmd.is_none() || self.docker.state == crate::docker::State::Failed(crate::docker::Error::Missing);
+        if no_docker { vec![disk, caches, emus, claude] } else { vec![disk, caches, docker, emus, claude] }
     }
 }

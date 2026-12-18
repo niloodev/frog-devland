@@ -1655,7 +1655,9 @@ dependencies = [
 name = "nilo"
 version = "0.7.2"
 dependencies = [
+ "agents",
  "frog-devland-config",
+ "frog-devland-env",
  "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",

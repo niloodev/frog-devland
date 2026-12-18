@@ -1,6 +1,8 @@
 //! Ilha Dev (`module = "nilo"`): trilho com Geral, Desenvolvimento, Projetos, Docker, Processos, Limpeza e Opções; preenche as células da ilha.
 //! Coleta na thread `devland-nilo` a cada [`TICK`] (exceção de timer, ADR 0002); Docker por eventos;
 //! Android e pastas sob demanda; ações em threads curtas, sem shell. Animações só enquanto há algo animando.
+//! Adapta-se à máquina (`frog-devland-env`, detectado fora da UI): WSL opcional, Docker no Windows ou no
+//! WSL, Windows Terminal ou console; os valores efetivos ([`Eff`]) saem da config + ambiente, nunca na view.
 mod actions;
 mod android;
 mod cleanup;
@@ -19,7 +21,7 @@ mod views_cleanup;
 mod views_dev;
 mod views_procs;
 
-pub use actions::{claude_exe, claude_resume, claude_resume_wsl, distro_running_checked, session_id_ok, wsl_home};
+pub use actions::{claude_exe, claude_resume, claude_resume_wsl, codex_exe, codex_resume, distro_running_checked, session_id_ok, wsl_home};
 /// Limpeza compartilhada com o Wooglet (lar em `swamp`): a skill, as notas da máquina e a escrita segura.
 pub mod limpeza {
     pub use crate::cleanup::{SKILL, ensure_notes, notes_dir, real_dir, write_if_changed};
@@ -27,6 +29,7 @@ pub mod limpeza {
 pub use options::Ctx;
 
 use frog_devland_config::Nilo as Cfg;
+use frog_devland_env::{Docker as Backend, ShellKind, Terminal};
 use frog_devland_ui::kit::{self, Badge};
 use frog_devland_ui::{self as ui, Look};
 use frog_devland_win::sysinfo::{Apps, Sample, Sampler, Wsl};
@@ -36,6 +39,7 @@ use frog_devland_ui::icons;
 use iced::futures::{SinkExt, StreamExt};
 use iced::widget::{Column, Row, sensor};
 use iced::{Element, Length, Subscription, Task};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// Intervalo de coleta.
@@ -48,8 +52,10 @@ pub const HISTORY: usize = ui::SPARK_POINTS;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
 /// Ligando há mais que isso sem o WSL subir: desiste.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
-/// VM no ar mas a distro não: reconsulta (`wsl --list --running`) no máximo a cada…
+/// VM no ar mas a distro não (ou distro WSL1, sem VM): reconsulta (`wsl --list --running`) no máximo a cada…
 const DISTRO_RECHECK: Duration = Duration::from_secs(30);
+/// WSL1 ligando/desligando: reconsulta mais rápido (não há VM para avisar).
+const DISTRO_RECHECK_BUSY: Duration = Duration::from_secs(2);
 /// Período da barra indeterminada.
 const SPIN: f32 = 1.2;
 /// Período do brilho do esqueleto.
@@ -127,12 +133,18 @@ pub enum Msg {
     Frame(Instant),
     /// Trocar de aba.
     Tab(Tab),
-    /// Abrir o terminal do WSL.
+    /// Abrir o terminal do WSL (`wsl -d <distro>`).
     Terminal,
-    /// Abrir o terminal do MSYS.
-    Msys,
+    /// Abrir um atalho do cartão Windows (shell, Terminal, VS Code).
+    Shortcut(dev::Shortcut),
     /// Ligar o WSL (abre o terminal da distro).
     StartWsl,
+    /// Ambiente detectado (WSL, Docker, terminal, shells, agentes).
+    Env(Box<frog_devland_env::Env>),
+    /// Terminal/programa aberto (ou o erro, mostrado no painel do botão).
+    Launched(Result<(), String>),
+    /// "Revisar configuração" (Opções): o app abre o assistente; não chega ao `update`.
+    OpenSetup,
     /// A distro configurada está rodando?
     Distro(bool),
     /// Altura medida dos painéis e o esticão daquele quadro (DIPs): o que sobrar na ilha vai para o último painel.
@@ -212,10 +224,111 @@ impl Ring {
     }
 }
 
+/// Valores efetivos (config + o que a máquina tem), recalculados quando um dos dois muda (nunca na view).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Eff {
+    /// O WSL está em uso (há distro e `[dev] wsl` não é `off`).
+    pub wsl: bool,
+    /// A distro efetiva é WSL1: sem `vmmemWSL`, "rodando" só pelo `wsl --list --running`.
+    pub v1: bool,
+    /// Onde está o Docker.
+    pub docker: Backend,
+    /// Como chamar o Docker (`None` = sem Docker).
+    pub docker_cmd: Option<docker::Cmd>,
+    /// Onde abrir terminais.
+    pub terminal: Terminal,
+    /// Atalhos do cartão Windows, na ordem.
+    pub shortcuts: Vec<dev::Shortcut>,
+    /// `Code.exe` (config, detectado ou o caminho padrão antes da detecção).
+    pub vscode: Option<PathBuf>,
+}
+
+/// `wt.exe` no lugar padrão (antes da detecção; não confere o disco).
+fn default_wt() -> Option<PathBuf> {
+    frog_devland_win::system::local_app_data().map(|d| d.join(r"Microsoft\WindowsApps\wt.exe"))
+}
+
+/// VS Code do usuário no lugar padrão (antes da detecção; não confere o disco).
+fn default_vscode() -> Option<PathBuf> {
+    frog_devland_win::system::local_app_data().map(|d| d.join(r"Programs\Microsoft VS Code\Code.exe"))
+}
+
+/// A config como vale nesta máquina e os valores efetivos. `env` = `None` antes da detecção: o WSL conta
+/// como ligado (se não for `off`) e o Docker no WSL, como antes da v1.0, para a 1ª tela não piscar.
+/// Na config devolvida: a distro efetiva (a configurada se existir, senão a padrão) e, sem WSL ou com os
+/// dois lados na mesma pasta, o lado de projetos que não vale esvaziado. Sem I/O.
+pub(crate) fn compute(raw: &Cfg, env: Option<&frog_devland_env::Env>) -> (Cfg, Eff) {
+    let mut cfg = raw.clone();
+    let wsl = env.map_or(raw.wsl != "off", |e| frog_devland_env::wsl_on(&raw.wsl, e.distros.len()));
+    let mut v1 = false;
+    if let Some(e) = env.filter(|_| wsl) {
+        let chosen = e.distros.iter().find(|d| d.name.eq_ignore_ascii_case(&raw.distro)).or_else(|| e.default_distro().and_then(|n| e.distros.iter().find(|d| d.name == n)));
+        if let Some(d) = chosen {
+            cfg.distro = d.name.clone();
+            v1 = d.version == 1;
+        }
+    }
+    let docker = frog_devland_env::docker_backend(&raw.docker, env.and_then(|e| e.docker_windows.as_deref()), wsl);
+    let docker_cmd = match &docker {
+        Backend::Windows(p) => Some(docker::Cmd::windows(p.clone())),
+        Backend::Wsl => actions::wsl_exe().map(|w| docker::Cmd::wsl(w, &cfg.distro)),
+        Backend::Off => None,
+    };
+    let wt = env.map_or_else(default_wt, |e| e.wt.clone());
+    let terminal = frog_devland_env::terminal(&raw.terminal, wt.as_deref());
+    if !wsl {
+        cfg.projects_wsl.clear();
+        if projects::split_unc(&cfg.projects).is_some() {
+            cfg.projects.clear();
+        }
+    }
+    match projects::same_folder(&cfg.projects, &cfg.projects_wsl, &cfg.distro) {
+        Some(projects::Side::Windows) => cfg.projects_wsl.clear(),
+        Some(projects::Side::Wsl) => cfg.projects.clear(),
+        None => {}
+    }
+    let vscode = if raw.vscode.is_empty() { env.map_or_else(default_vscode, |e| e.vscode.clone()) } else { Some(PathBuf::from(&raw.vscode)) };
+    let has = |k: ShellKind| env.is_some_and(|e| e.shells.iter().any(|s| s.kind == k));
+    let wt_on = matches!(terminal, Terminal::Wt(_));
+    let mut shortcuts = Vec::new();
+    if has(ShellKind::GitBash) {
+        shortcuts.push(dev::Shortcut::Shell(ShellKind::GitBash));
+    }
+    if (wt_on && !raw.msys_profile.is_empty()) || has(ShellKind::Msys2) {
+        shortcuts.push(dev::Shortcut::Shell(ShellKind::Msys2));
+    }
+    // Com o WT, "Terminal" (o perfil padrão dele); sem, o 1º PowerShell num console.
+    if wt_on {
+        shortcuts.push(dev::Shortcut::Terminal);
+    } else if let Some(k) = [ShellKind::Pwsh, ShellKind::WindowsPowerShell].into_iter().find(|k| has(*k)) {
+        shortcuts.push(dev::Shortcut::Shell(k));
+    }
+    if vscode.is_some() {
+        shortcuts.push(dev::Shortcut::Code);
+    }
+    (cfg, Eff { wsl, v1, docker, docker_cmd, terminal, shortcuts, vscode })
+}
+
+/// Quem está por trás de uma porta de repasse (`wslrelay`, `vmmemWSL`, `com.docker.backend`): o Docker
+/// Desktop (Docker no Windows) ou o WSL. Puro.
+pub(crate) fn port_owner(name: &str, docker_windows: bool, wsl: bool) -> &'static str {
+    if docker_windows && (name.eq_ignore_ascii_case("com.docker.backend.exe") || !wsl) { "Docker" } else { "WSL" }
+}
+
 /// Estado da ilha.
 #[derive(Debug)]
 pub struct Nilo {
+    /// `[dev]` efetivo (distro efetiva; lado de projetos que não vale esvaziado): ver [`compute`].
     cfg: Cfg,
+    /// `[dev]` como está no arquivo (para saber o que mudou e para as Opções).
+    raw: Cfg,
+    /// Ambiente detectado (`None` = ainda não).
+    env: Option<frog_devland_env::Env>,
+    env_loading: bool,
+    /// Valores efetivos.
+    eff: Eff,
+    /// Erro ao abrir um terminal/programa (até a próxima ação ou troca de aba).
+    launch_error: Option<String>,
     /// A Swamp Land está no layout: a Limpeza pede ao Wooglet em vez de abrir o Windows Terminal.
     pub wooglet: bool,
     /// "WSL · <distro>" (montado na config, não por view).
@@ -266,8 +379,15 @@ pub struct Nilo {
 impl Default for Nilo {
     fn default() -> Self {
         let now = Instant::now();
+        let raw = Cfg::default();
+        let (cfg, eff) = compute(&raw, None);
         Self {
-            cfg: Cfg::default(),
+            cfg,
+            raw,
+            env: None,
+            env_loading: false,
+            eff,
+            launch_error: None,
             wooglet: false,
             title: String::new(),
             last: None,
@@ -312,35 +432,161 @@ fn tab_index(t: Tab) -> usize {
 }
 
 impl Nilo {
-    /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou.
+    /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou. Na 1ª
+    /// vez também detecta o ambiente (fora da UI).
     pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {
         self.options.set_ctx(ctx);
-        if self.cfg.projects != cfg.projects || self.cfg.projects_wsl != cfg.projects_wsl || self.cfg.distro != cfg.distro {
+        let agents = Task::batch([self.cleanup.configure(&cfg.claude).map(Msg::Cleanup), self.options.configure(&cfg.claude).map(Msg::Options)]);
+        self.raw = cfg.clone();
+        let derived = self.rederive();
+        let detect = if self.env.is_none() { self.detect_env() } else { Task::none() };
+        Task::batch([agents, derived, detect])
+    }
+
+    /// Detecta o ambiente numa thread curta (registro e disco).
+    fn detect_env(&mut self) -> Task<Msg> {
+        if self.env_loading || self.frozen {
+            return Task::none();
+        }
+        self.env_loading = true;
+        actions::bg(|| Msg::Env(Box::new(frog_devland_env::detect())))
+    }
+
+    /// Recalcula a config efetiva e os valores efetivos ([`compute`]) e aplica o que mudou: outra distro
+    /// (reconfirma que roda; não liga nada), outras pastas, outro Docker.
+    fn rederive(&mut self) -> Task<Msg> {
+        actions::set_terminal_pref(&self.raw.terminal);
+        let was = self.wsl_ready();
+        let (cfg, eff) = compute(&self.raw, self.env.as_ref());
+        let old = std::mem::replace(&mut self.cfg, cfg);
+        let old_docker = std::mem::replace(&mut self.eff, eff).docker_cmd;
+        let mut tasks = Vec::new();
+        let folders = old.projects != self.cfg.projects || old.projects_wsl != self.cfg.projects_wsl || old.distro != self.cfg.distro;
+        if folders {
             self.projects = projects::Projects::default();
         }
-        if self.cfg.distro != cfg.distro {
+        if old.distro != self.cfg.distro {
             // Outra distro: só usa depois de confirmar que ela está rodando (não liga nada).
             self.distro_up = false;
             self.distro_check = None;
         }
-        let cleanup = Task::batch([self.cleanup.configure(&cfg.claude).map(Msg::Cleanup), self.options.configure(&cfg.claude).map(Msg::Options)]);
-        self.cfg = cfg.clone();
-        self.title = format!("WSL · {}", cfg.distro);
-        self.projects.fix_side(cfg);
-        cleanup
+        if old_docker != self.eff.docker_cmd {
+            // Outro Docker: a lista e o uso são de outro motor.
+            self.docker = docker::Docker::default();
+            self.cleanup.docker_off();
+            if self.hold.as_ref().is_some_and(|h| matches!(h.target, Target::Container(_) | Target::Project(_) | Target::Prune)) {
+                self.hold = None;
+            }
+            if self.tab == Tab::Cleanup
+                && let Some(c) = self.docker_cmd().cloned()
+            {
+                tasks.push(self.cleanup.ensure_docker(&c).map(Msg::Cleanup));
+            }
+        }
+        self.title = format!("WSL · {}", self.cfg.distro);
+        self.projects.fix_side(&self.cfg);
+        tasks.push(self.ready_changed(was));
+        if folders && self.tab == Tab::Projects {
+            let ready = self.wsl_ready();
+            tasks.push(self.projects.ensure(&self.cfg, ready).map(Msg::Projects));
+        }
+        Task::batch(tasks)
     }
 
     fn wsl(&self) -> Wsl {
         self.last.map(|s| s.wsl).unwrap_or_default()
     }
 
+    /// A distro efetiva está no ar: a VM (`vmmemWSL`) no WSL2; no WSL1 (sem VM), a última consulta.
+    fn wsl_running(&self) -> bool {
+        self.eff.wsl && if self.eff.v1 { self.distro_up } else { self.wsl().running }
+    }
+
+    /// Estado do WSL para as telas (no WSL1 sem a memória da VM).
+    pub(crate) fn wsl_state(&self) -> Wsl {
+        Wsl { running: self.wsl_running(), mem: if self.eff.v1 { None } else { self.wsl().mem } }
+    }
+
     /// VM e distro rodando e não desligando: pode chamar `wsl -d` e ler `\\wsl.localhost` sem religar nada.
     fn wsl_gate(&self) -> dev::WslGate {
-        dev::WslGate { ready: self.wsl_ready(), running: self.wsl().running, idle: self.wsl_op == WslOp::Idle }
+        dev::WslGate { ready: self.wsl_ready(), running: self.wsl_running(), idle: self.wsl_op == WslOp::Idle }
     }
 
     fn wsl_ready(&self) -> bool {
-        self.wsl().running && self.distro_up && !matches!(self.wsl_op, WslOp::Stopping(_))
+        self.eff.wsl && self.distro_up && (self.eff.v1 || self.wsl().running) && !matches!(self.wsl_op, WslOp::Stopping(_))
+    }
+
+    /// Dá para chamar o Docker agora: o do Windows sempre; o do WSL só com ele pronto.
+    fn docker_ready(&self) -> bool {
+        self.eff.docker_cmd.as_ref().is_some_and(|c| !c.is_wsl() || self.wsl_ready())
+    }
+
+    /// Como chamar o Docker agora (`None` = sem Docker ou WSL não pronto).
+    fn docker_cmd(&self) -> Option<&docker::Cmd> {
+        self.eff.docker_cmd.as_ref().filter(|_| self.docker_ready())
+    }
+
+    /// O Docker passa pelo WSL.
+    fn docker_in_wsl(&self) -> bool {
+        self.eff.docker_cmd.as_ref().is_some_and(docker::Cmd::is_wsl)
+    }
+
+    /// Com o que a aba Projetos abre as pastas.
+    fn openers(&self) -> projects::Openers {
+        let shell = self.env.as_ref().and_then(|e| e.shells.iter().find(|s| matches!(s.kind, ShellKind::Pwsh | ShellKind::WindowsPowerShell))).map(|s| s.exe.clone());
+        projects::Openers { term: self.eff.terminal.clone(), shell, vscode: self.eff.vscode.clone() }
+    }
+
+    /// `exe` do shell detectado `k`.
+    fn shell_exe(&self, k: ShellKind) -> Option<PathBuf> {
+        self.env.as_ref()?.shells.iter().find(|s| s.kind == k).map(|s| s.exe.clone())
+    }
+
+    /// Terminal da distro (`wsl -d <distro> --cd ~`, no perfil do WSL), com o resultado em `Launched`.
+    fn open_wsl(&mut self) -> Task<Msg> {
+        self.launch_error = None;
+        let term = self.eff.terminal.clone();
+        match actions::wsl_exe().and_then(|w| actions::wsl_run(&w, &self.cfg.distro, None, &self.cfg.terminal_profile)) {
+            Some(r) => actions::bg(move || Msg::Launched(actions::open_terminal(&term, &r))),
+            None => Task::done(Msg::Launched(Err(t!("distro inválida", "invalid distro").into()))),
+        }
+    }
+
+    /// Abre um atalho do cartão Windows, com o resultado em `Launched`.
+    fn open_shortcut(&mut self, s: dev::Shortcut) -> Task<Msg> {
+        use actions::{Run, open_exe, open_terminal};
+        self.launch_error = None;
+        let term = self.eff.terminal.clone();
+        let missing = |n: &str| Err::<(), String>(fmt(t!("{} não encontrado", "{} not found"), &[&n]));
+        let job: Box<dyn FnOnce() -> Result<(), String> + Send> = match s {
+            dev::Shortcut::Code => match self.eff.vscode.clone() {
+                Some(exe) => Box::new(move || open_exe(&exe, Vec::new())),
+                None => Box::new(move || missing("VS Code")),
+            },
+            // Perfil padrão do WT.
+            dev::Shortcut::Terminal => Box::new(move || open_terminal(&term, &Run::default())),
+            dev::Shortcut::Shell(ShellKind::Msys2) if matches!(term, Terminal::Wt(_)) && !self.cfg.msys_profile.is_empty() => {
+                let r = Run { profile: self.cfg.msys_profile.clone(), ..Run::default() };
+                Box::new(move || open_terminal(&term, &r))
+            }
+            dev::Shortcut::Shell(ShellKind::Msys2) => match self.shell_exe(ShellKind::Msys2) {
+                Some(m) => Box::new(move || actions::open_mintty(&m)),
+                None => Box::new(move || missing("MSYS2")),
+            },
+            // O Git Bash abre a própria janela.
+            dev::Shortcut::Shell(ShellKind::GitBash) => match self.shell_exe(ShellKind::GitBash) {
+                Some(g) => Box::new(move || open_exe(&g, vec!["--cd-to-home".into()])),
+                None => Box::new(move || missing("Git Bash")),
+            },
+            dev::Shortcut::Shell(k) => match self.shell_exe(k) {
+                Some(exe) => {
+                    let r = Run { exe: Some(exe), dir: frog_devland_win::system::user_profile().map(std::path::Path::to_path_buf), ..Run::default() };
+                    Box::new(move || open_terminal(&term, &r))
+                }
+                None => Box::new(move || missing("PowerShell")),
+            },
+        };
+        actions::bg(move || Msg::Launched(job()))
     }
 
     /// Tamanho atual da área da ilha (DIP): largura da janela e altura disponível para os painéis.
@@ -379,29 +625,31 @@ impl Nilo {
         actions::bg(move || Msg::Distro(actions::distro_running(&d)))
     }
 
-    /// Efeitos de virar "pronto" (Docker do zero, pastas do WSL) ou deixar de ser.
+    /// Efeitos de virar "pronto" (Docker do WSL do zero, pastas do WSL) ou deixar de ser.
     fn ready_changed(&mut self, was: bool) -> Task<Msg> {
         let ready = self.wsl_ready();
+        let in_wsl = self.docker_in_wsl();
         if ready && !was {
-            self.docker.reset();
-            if self.tab == Tab::Projects {
-                return self.projects.ensure(&self.cfg, true).map(Msg::Projects);
+            if in_wsl {
+                self.docker.reset();
             }
-        }
-        if ready && !was && self.tab == Tab::Dev {
-            return self.dev.ensure(&self.cfg.distro, true).map(Msg::Dev);
-        }
-        if ready && !was && self.tab == Tab::Cleanup {
-            return self.cleanup.ensure_docker(&self.cfg.distro).map(Msg::Cleanup);
+            return match self.tab {
+                Tab::Projects => self.projects.ensure(&self.cfg, true).map(Msg::Projects),
+                Tab::Dev => self.dev.ensure(&self.cfg.distro, self.eff.wsl, true).map(Msg::Dev),
+                Tab::Cleanup => match self.docker_cmd().cloned().filter(|_| in_wsl) {
+                    Some(c) => self.cleanup.ensure_docker(&c).map(Msg::Cleanup),
+                    None => Task::none(),
+                },
+                _ => Task::none(),
+            };
         }
         if !ready && was {
-            self.projects.wsl_off();
-            self.cleanup.wsl_off();
-            if self.hold.as_ref().is_some_and(|h| h.target == Target::Prune) {
-                self.hold = None;
-            }
-            if self.hold.as_ref().is_some_and(|h| matches!(h.target, Target::Container(_))) {
-                self.hold = None;
+            self.projects.wsl_off(&self.cfg);
+            if in_wsl {
+                self.cleanup.docker_off();
+                if self.hold.as_ref().is_some_and(|h| matches!(h.target, Target::Prune | Target::Container(_) | Target::Project(_))) {
+                    self.hold = None;
+                }
             }
         }
         Task::none()
@@ -443,11 +691,11 @@ impl Nilo {
             || self.tab_at.is_some()
             || match self.tab {
                 Tab::General => false,
-                Tab::Dev => wsl_busy || self.dev.busy() || (self.dev.sub == dev::Sub::Windows && self.android.busy()),
+                Tab::Dev => wsl_busy || self.dev.busy() || ((self.dev.sub == dev::Sub::Windows || !self.eff.wsl) && self.android.busy()),
                 Tab::Options => self.options.saving,
                 Tab::Cleanup => self.cleanup.busy() || self.android.loading(),
-                Tab::Docker => wsl_busy || (self.wsl_ready() && self.docker.busy()),
-                Tab::Projects => self.projects.busy() || (self.projects.side == projects::Side::Wsl && wsl_busy),
+                Tab::Docker => (self.docker_in_wsl() && wsl_busy) || (self.docker_ready() && self.docker.busy()),
+                Tab::Projects => self.projects.busy() || (projects::needs_wsl(&self.cfg, self.projects.side) && wsl_busy),
                 Tab::Processes => self.procs.busy(),
             }
     }
@@ -469,14 +717,22 @@ impl Nilo {
                 self.tab = t;
                 self.procs.typing = false;
                 self.hold = None;
+                self.launch_error = None;
                 let ready = self.wsl_ready();
                 return match t {
                     Tab::Projects => self.projects.ensure(&self.cfg, ready).map(Msg::Projects),
                     // Desenvolvimento lê o lado WSL e o Windows (inclui os AVDs do Android).
-                    Tab::Dev => Task::batch([self.dev.ensure(&self.cfg.distro, ready).map(Msg::Dev), self.android.ensure(&self.cfg).map(Msg::Android)]),
-                    Tab::Options => self.options.ensure(&self.cfg.claude).map(Msg::Options),
+                    Tab::Dev => Task::batch([self.dev.ensure(&self.cfg.distro, self.eff.wsl, ready).map(Msg::Dev), self.android.ensure(&self.cfg).map(Msg::Android)]),
+                    // Opções também redetectam o ambiente (instalou o WT, o Docker, uma distro…).
+                    Tab::Options => {
+                        let detect = self.detect_env();
+                        Task::batch([self.options.ensure(&self.raw.claude).map(Msg::Options), detect])
+                    }
                     Tab::Cleanup => {
-                        let docker = if ready { self.cleanup.ensure_docker(&self.cfg.distro).map(Msg::Cleanup) } else { Task::none() };
+                        let docker = match self.docker_cmd().cloned() {
+                            Some(c) => self.cleanup.ensure_docker(&c).map(Msg::Cleanup),
+                            None => Task::none(),
+                        };
                         Task::batch([self.cleanup.ensure().map(Msg::Cleanup), self.android.ensure(&self.cfg).map(Msg::Android), self.cleanup_avds(), docker])
                     }
                     Tab::Processes => self.procs.ensure().map(Msg::Procs),
@@ -489,24 +745,43 @@ impl Nilo {
                 self.content_h = Some((h - stretch).max(0.0));
                 self.fill();
             }
-            Msg::Terminal => actions::terminal(&self.cfg.terminal_profile, None),
-            Msg::Msys => {
-                if !self.cfg.msys_profile.is_empty() {
-                    actions::terminal(&self.cfg.msys_profile, None);
-                }
-            }
+            Msg::Terminal if self.eff.wsl => return self.open_wsl(),
+            Msg::Terminal => {}
+            Msg::Shortcut(s) => return self.open_shortcut(s),
             Msg::Distro(up) => {
-                let was = self.wsl_ready();
+                let (was, was_running) = (self.wsl_ready(), self.wsl_running());
                 self.checking = false;
-                self.distro_up = up && self.wsl().running;
+                self.distro_up = up && self.eff.wsl && (self.eff.v1 || self.wsl().running);
+                // WSL1 (sem VM): o "desligou" vem daqui.
+                if self.eff.v1 && was_running && !self.wsl_running() && !matches!(self.wsl_op, WslOp::Stopping(_)) {
+                    self.notify(t!("WSL desligado", "WSL turned off"), fmt(t!("A distro {} parou.", "The {} distro stopped."), &[&self.cfg.distro]));
+                }
                 return self.ready_changed(was);
             }
+            // Só com o ambiente lido (numa máquina sem WSL, o `wsl.exe` ofereceria instalar).
             Msg::StartWsl => {
-                if !self.wsl_ready() && self.wsl_op == WslOp::Idle {
+                if self.eff.wsl && self.env.is_some() && !self.wsl_ready() && self.wsl_op == WslOp::Idle {
                     self.wsl_op = WslOp::Starting(Instant::now());
-                    actions::terminal(&self.cfg.terminal_profile, None);
+                    // WSL1: confere já no próximo tick.
+                    self.distro_check = None;
+                    return self.open_wsl();
                 }
             }
+            Msg::Env(e) => {
+                self.env_loading = false;
+                self.options.distros = e.distros.iter().map(|d| d.name.clone()).collect();
+                self.env = Some(*e);
+                return self.rederive();
+            }
+            Msg::Launched(r) => {
+                // Não abriu: "Ligando…" não vai acontecer.
+                if r.is_err() && matches!(self.wsl_op, WslOp::Starting(_)) {
+                    self.wsl_op = WslOp::Idle;
+                }
+                self.launch_error = r.err().map(|e| e.chars().filter(|c| !c.is_control()).take(160).collect());
+            }
+            // O app intercepta antes (abre o assistente).
+            Msg::OpenSetup => {}
             Msg::HoldStart(t) if self.hold.is_none() && self.can_hold(&t) => {
                 let now = Instant::now();
                 self.now = now;
@@ -515,32 +790,36 @@ impl Nilo {
             Msg::HoldStart(_) => {}
             Msg::HoldEnd => self.hold = None,
             Msg::Docker(m) => {
-                // Ações só com o WSL pronto (senão `wsl -d` religaria a distro).
+                // Ações só com o Docker à mão (no WSL, pronto: senão `wsl -d` religaria a distro).
                 match &m {
-                    docker::Msg::Act(a, id) if self.wsl_ready() => {
-                        let d = &self.cfg.distro;
+                    docker::Msg::Act(a, id) if self.docker_ready() => {
+                        let Some(cmd) = self.docker_cmd().cloned() else { return Task::none() };
                         match a {
-                            docker::Action::Start => actions::docker_container(d, "start", id),
-                            docker::Action::Restart => actions::docker_container(d, "restart", id),
+                            docker::Action::Start => actions::docker_container(&cmd, "start", id),
+                            docker::Action::Restart => actions::docker_container(&cmd, "restart", id),
                             docker::Action::Logs => {
                                 if let docker::State::Ready(v) = &self.docker.state
                                     && let Some(c) = v.iter().find(|c| &c.id == id)
                                 {
-                                    actions::docker_logs(d, id, &c.name);
+                                    self.launch_error = None;
+                                    let (term, id, name) = (self.eff.terminal.clone(), id.clone(), c.name.clone());
+                                    return actions::bg(move || Msg::Launched(actions::docker_logs(&term, &cmd, &id, &name)));
                                 }
                             }
                         }
                         return Task::none();
                     }
-                    docker::Msg::StartProject(p) if self.wsl_ready() => {
-                        actions::compose(&self.cfg.distro, p, "start");
+                    docker::Msg::StartProject(p) if self.docker_ready() => {
+                        if let Some(cmd) = self.docker_cmd() {
+                            actions::compose(cmd, p, "start");
+                        }
                         return Task::none();
                     }
                     docker::Msg::Act(..) | docker::Msg::StartProject(_) => return Task::none(),
                     _ => {}
                 }
-                // O `docker events` morreu: pode ter sido a distro; confirma no próximo tick.
-                if matches!(m, docker::Msg::Ended) {
+                // O `docker events` do WSL morreu: pode ter sido a distro; confirma no próximo tick.
+                if matches!(m, docker::Msg::Ended) && self.docker_in_wsl() {
                     let was = self.wsl_ready();
                     self.distro_up = false;
                     self.distro_check = None;
@@ -587,22 +866,22 @@ impl Nilo {
                 return t;
             }
             Msg::Projects(m) => {
-                let ready = self.wsl_ready();
-                return self.projects.update(m, &self.cfg, ready).map(Msg::Projects);
+                let (ready, o) = (self.wsl_ready(), self.openers());
+                return self.projects.update(m, &self.cfg, ready, &o).map(Msg::Projects);
             }
             Msg::Dev(m) => {
                 let g = self.wsl_gate();
-                return self.dev.update(m, &self.cfg, g).map(Msg::Dev);
+                return self.dev.update(m, &self.cfg.distro, self.eff.wsl, g).map(Msg::Dev);
             }
             Msg::Options(m) => {
                 let ready = self.wsl_ready();
-                return self.options.update(m, &self.cfg, ready).map(Msg::Options);
+                return self.options.update(m, &self.raw, &self.cfg.distro, ready).map(Msg::Options);
             }
             Msg::Cleanup(m) if wooglet_handoff(self.wooglet, &m).is_some() => return Task::done(Msg::AskWooglet(wooglet_handoff(true, &m).unwrap_or_default().into())),
             Msg::Cleanup(m) => {
-                let ready = self.wsl_ready();
+                let (cmd, term) = (self.docker_cmd().cloned(), self.eff.terminal.clone());
                 let refresh = matches!(m, cleanup::Msg::Refresh | cleanup::Msg::Done(_));
-                let t = self.cleanup.update(m, &self.cfg.distro, ready).map(Msg::Cleanup);
+                let t = self.cleanup.update(m, cmd.as_ref(), &term).map(Msg::Cleanup);
                 // ↻ e fim de ação também releem os emuladores (o Android relê a lista; os tamanhos vêm depois).
                 return if refresh { Task::batch([t, self.cleanup_avds()]) } else { t };
             }
@@ -632,13 +911,13 @@ impl Nilo {
     fn can_hold(&self, t: &Target) -> bool {
         match t {
             // Não desliga no meio de um `fstrim`.
-            Target::Wsl => self.wsl().running && self.wsl_op == WslOp::Idle && self.dev.compacting.is_none(),
-            Target::Container(id) => self.wsl_ready() && !self.docker.stopping.iter().any(|(x, _)| x == id),
-            Target::Project(p) => self.wsl_ready() && actions::valid_project(p),
+            Target::Wsl => self.wsl_running() && self.wsl_op == WslOp::Idle && self.dev.compacting.is_none(),
+            Target::Container(id) => self.docker_ready() && !self.docker.stopping.iter().any(|(x, _)| x == id),
+            Target::Project(p) => self.docker_ready() && actions::valid_project(p),
             Target::Process(pid) => self.ports.as_ref().is_some_and(|v| v.iter().any(|p| p.pid == *pid && !is_wsl_port(p))),
             Target::Emulator(serial) => self.android.running.iter().any(|r| r.serial.as_deref() == Some(serial.as_str()) && r.booted && self.android.op(&r.name).is_none()),
             Target::Caches => self.cleanup.job.is_none(),
-            Target::Prune => self.cleanup.job.is_none() && self.wsl_ready() && matches!(self.cleanup.docker, Some(Ok(_))),
+            Target::Prune => self.cleanup.job.is_none() && self.docker_ready() && matches!(self.cleanup.docker, Some(Ok(_))),
             Target::Wipe(n) => self.cleanup.job.is_none() && self.avd_dir(n).is_some() && !self.android.running.iter().any(|r| &r.name == n) && self.android.op(n).is_none(),
             Target::Group(n) => self.procs.find(n).is_some() && !procs::is_critical(n),
             Target::Service(n) => self.procs.can_stop_service(n),
@@ -646,7 +925,7 @@ impl Nilo {
     }
 
     fn on_sample(&mut self, s: Sample) -> Task<Msg> {
-        let was = self.wsl_ready();
+        let (was, was_running) = (self.wsl_ready(), self.wsl_running());
         let now = Instant::now();
         self.now = now;
         self.cpu.push(s.cpu);
@@ -654,26 +933,38 @@ impl Nilo {
             self.gpu.push(g);
         }
         let age = |t: Instant| now.saturating_duration_since(t);
-        // Notificação: o WSL desligou sem ser pela ilha (ociosidade, `wsl --shutdown` em outro lugar).
-        if self.last.is_some_and(|l| l.wsl.running) && !s.wsl.running && !matches!(self.wsl_op, WslOp::Stopping(_)) {
-            self.notify(t!("WSL desligado", "WSL turned off"), fmt(t!("A VM do WSL ({}) parou.", "The WSL VM ({}) stopped."), &[&self.cfg.distro]));
-        }
-        self.wsl_op = match self.wsl_op {
-            WslOp::Stopping(t) if !s.wsl.running || age(t) > SHUTDOWN_TIMEOUT => WslOp::Idle,
-            WslOp::Starting(t) if s.wsl.running || age(t) > START_TIMEOUT => WslOp::Idle,
-            op => op,
-        };
-        if !s.wsl.running && self.hold.as_ref().is_some_and(|h| h.target == Target::Wsl) {
-            self.hold = None;
-        }
         self.last = Some(s);
         let mut tasks = Vec::new();
-        if !s.wsl.running {
-            self.distro_up = false;
-            self.distro_check = None;
-        } else if !self.distro_up && !self.checking && self.distro_check.is_none_or(|t| age(t) >= DISTRO_RECHECK) {
-            // VM no ar: confirma a distro (a VM pode ser só de outra distro; `wsl -d` ligaria a nossa).
-            tasks.push(self.check_distro(now));
+        if !self.eff.wsl {
+            // Sem WSL: nada dele (nem consulta, nem aviso).
+            (self.distro_up, self.distro_check, self.wsl_op) = (false, None, WslOp::Idle);
+        } else {
+            let running = self.wsl_running();
+            // Notificação: o WSL desligou sem ser pela ilha (ociosidade, `wsl --shutdown` em outro lugar).
+            if !self.eff.v1 && was_running && !running && !matches!(self.wsl_op, WslOp::Stopping(_)) {
+                self.notify(t!("WSL desligado", "WSL turned off"), fmt(t!("A VM do WSL ({}) parou.", "The WSL VM ({}) stopped."), &[&self.cfg.distro]));
+            }
+            self.wsl_op = match self.wsl_op {
+                WslOp::Stopping(t) if !running || age(t) > SHUTDOWN_TIMEOUT => WslOp::Idle,
+                WslOp::Starting(t) if running || age(t) > START_TIMEOUT => WslOp::Idle,
+                op => op,
+            };
+            if !running && self.hold.as_ref().is_some_and(|h| h.target == Target::Wsl) {
+                self.hold = None;
+            }
+            if self.eff.v1 {
+                // WSL1 não tem VM: o estado vem só do `wsl --list --running` (mais amiúde ligando/desligando).
+                let every = if self.wsl_op == WslOp::Idle { DISTRO_RECHECK } else { DISTRO_RECHECK_BUSY };
+                if !self.checking && self.distro_check.is_none_or(|t| age(t) >= every) {
+                    tasks.push(self.check_distro(now));
+                }
+            } else if !s.wsl.running {
+                self.distro_up = false;
+                self.distro_check = None;
+            } else if !self.distro_up && !self.checking && self.distro_check.is_none_or(|t| age(t) >= DISTRO_RECHECK) {
+                // VM no ar: confirma a distro (a VM pode ser só de outra distro; `wsl -d` ligaria a nossa).
+                tasks.push(self.check_distro(now));
+            }
         }
         tasks.push(self.ready_changed(was));
         self.docker.expire(now);
@@ -696,16 +987,19 @@ impl Nilo {
             Target::Wsl => {
                 // Sai do "pronto" já: o vigia do Docker cai antes do `wsl --shutdown` terminar.
                 self.wsl_op = WslOp::Stopping(at);
+                // WSL1: reconsulta já (não há VM para avisar que parou).
+                self.distro_check = None;
                 actions::shutdown_wsl();
             }
-            Target::Container(id) if self.wsl_ready() => {
-                actions::docker_stop(&self.cfg.distro, &id);
-                self.docker.stop(id, at);
+            Target::Container(id) => {
+                if let Some(cmd) = self.docker_cmd().cloned() {
+                    actions::docker_stop(&cmd, &id);
+                    self.docker.stop(id, at);
+                }
             }
-            Target::Container(_) => {}
             Target::Project(p) => {
-                if self.wsl_ready() {
-                    actions::compose(&self.cfg.distro, &p, "stop");
+                if let Some(cmd) = self.docker_cmd() {
+                    actions::compose(cmd, &p, "stop");
                 }
             }
             Target::Process(pid) => {
@@ -737,14 +1031,17 @@ impl Nilo {
                     return self.procs.service_action(n, false).map(Msg::Procs);
                 }
             }
-            Target::Caches => return self.cleanup.run(cleanup::Job::Caches, &self.cfg.distro, None).map(Msg::Cleanup),
-            Target::Prune if self.wsl_ready() => return self.cleanup.run(cleanup::Job::Prune, &self.cfg.distro, None).map(Msg::Cleanup),
-            Target::Prune => {}
+            Target::Caches => return self.cleanup.run(cleanup::Job::Caches, None, None).map(Msg::Cleanup),
+            Target::Prune => {
+                if let Some(cmd) = self.docker_cmd().cloned() {
+                    return self.cleanup.run(cleanup::Job::Prune, Some(cmd), None).map(Msg::Cleanup);
+                }
+            }
             Target::Wipe(n) => {
                 // Confere de novo: o emulador pode ter ligado durante o segurar.
                 if !self.android.running.iter().any(|r| r.name == n) {
                     let dir = self.avd_dir(&n).map(|d| (d, android::avd_home()));
-                    return self.cleanup.run(cleanup::Job::Wipe(n), &self.cfg.distro, dir).map(Msg::Cleanup);
+                    return self.cleanup.run(cleanup::Job::Wipe(n), None, dir).map(Msg::Cleanup);
                 }
             }
         }
@@ -767,7 +1064,10 @@ impl Nilo {
             Subscription::run(samples),
             if self.visible && self.animating() { Subscription::run_with(fps, clock) } else { Subscription::none() },
             // Coberta: o vigia cai (o WSL pode desligar por ociosidade); ao voltar, relista.
-            if self.visible && self.wsl_ready() { self.docker.subscription(&self.cfg.distro).map(Msg::Docker) } else { Subscription::none() },
+            match self.docker_cmd().filter(|_| self.visible) {
+                Some(c) => self.docker.subscription(c).map(Msg::Docker),
+                None => Subscription::none(),
+            },
             // Digitando: Esc devolve o teclado (o campo captura o Esc, então ouve mesmo capturado).
             if self.keyboard_wanted() { iced::event::listen_with(escape) } else { Subscription::none() },
         ])
@@ -819,14 +1119,15 @@ impl Nilo {
 
     /// Conteúdo (a raiz é do app): trilho + painéis da aba atual; a coluna é medida (`Msg::Measured`).
     pub fn view(&self, l: &Look) -> Element<'_, Msg> {
-        let docker = match (self.wsl_ready(), self.docker.count()) {
-            (false, _) => Badge::Dot(l.text_tertiary()),
+        let docker = match (self.eff.docker_cmd.is_some(), self.docker_ready(), self.docker.count()) {
+            (false, ..) => Badge::None,
+            (_, false, _) => Badge::Dot(l.text_tertiary()),
             // Só a bolinha: o número tapava o ícone e já está no cabeçalho da aba ("5 ativos").
-            (true, Some(n)) if n > 0 => Badge::Dot(l.accent),
+            (_, true, Some(n)) if n > 0 => Badge::Dot(l.accent),
             _ => Badge::None,
         };
         // Desenvolvimento: ponto de destaque com o WSL ou um emulador ligado.
-        let dev = if self.wsl().running || self.android.on() > 0 { Badge::Dot(l.accent) } else { Badge::None };
+        let dev = if self.wsl_running() || self.android.on() > 0 { Badge::Dot(l.accent) } else { Badge::None };
         let items = [
             (icons::HOME, t!("Geral", "General"), Badge::None),
             (icons::CODE, t!("Desenvolvimento", "Development"), dev),
@@ -1199,6 +1500,71 @@ mod tests {
         assert!(!n.can_hold(&Target::Group("sumiu.exe".into())));
         n.procs.drop_group("notepad.exe");
         assert!(!n.can_hold(&Target::Group("notepad.exe".into())), "saiu da lista ao encerrar");
+    }
+
+    fn distro(name: &str, version: u8, default: bool) -> frog_devland_win::registry::Distro {
+        frog_devland_win::registry::Distro { name: name.into(), base: PathBuf::new(), version, default }
+    }
+
+    #[test]
+    fn compute_adapts_to_the_machine() {
+        use frog_devland_env::Env;
+        let raw = Cfg { projects: r"C:\p".into(), projects_wsl: "/mnt/c/p".into(), ..Cfg::default() };
+        // Antes da detecção: como antes da v1.0 (WSL, Docker no WSL, WT).
+        let (_, e) = compute(&raw, None);
+        assert!(e.wsl && e.docker == Backend::Wsl && matches!(e.terminal, Terminal::Wt(_)));
+        // Sem distro: nada do WSL; Docker do Windows direto; sem WT, console e PowerShell.
+        let env = Env { docker_windows: Some(PathBuf::from(r"C:\D\docker.exe")), ..Env::default() };
+        let (c, e) = compute(&raw, Some(&env));
+        assert!(!e.wsl && matches!(e.docker, Backend::Windows(_)) && e.terminal == Terminal::Console);
+        assert!(c.projects_wsl.is_empty(), "sem o lado WSL");
+        assert!(e.docker_cmd.as_ref().is_some_and(|c| !c.is_wsl()));
+        assert!(!e.shortcuts.contains(&dev::Shortcut::Terminal), "sem WT, sem o botão Terminal");
+        // A distro configurada não existe: vale a padrão (aqui WSL1).
+        let env = Env { distros: vec![distro("Debian", 1, true)], ..Env::default() };
+        let (c, e) = compute(&raw, Some(&env));
+        assert_eq!(c.distro, "Debian");
+        assert!(e.wsl && e.v1 && e.docker == Backend::Wsl);
+        // Os dois lados na mesma pasta: uma lista só (fica a do Windows).
+        assert!(c.projects_wsl.is_empty() && c.projects == r"C:\p");
+        // `wsl = "off"`: some mesmo com distro; `docker = "off"`: sem Docker.
+        assert!(!compute(&Cfg { wsl: "off".into(), ..raw.clone() }, Some(&env)).1.wsl);
+        assert_eq!(compute(&Cfg { docker: "off".into(), ..raw.clone() }, Some(&env)).1.docker_cmd, None);
+        // `\\wsl.localhost` sem WSL: a pasta não vale (tocá-la ligaria o WSL).
+        let unc = Cfg { wsl: "off".into(), projects: r"\\wsl.localhost\Ubuntu\home\eu".into(), ..Cfg::default() };
+        assert!(compute(&unc, Some(&env)).0.projects.is_empty());
+    }
+
+    #[test]
+    fn ports_of_docker_desktop_say_docker() {
+        assert_eq!(port_owner("com.docker.backend.exe", true, true), "Docker");
+        assert_eq!(port_owner("wslrelay.exe", true, true), "WSL", "com WSL, o repasse é do WSL");
+        assert_eq!(port_owner("wslrelay.exe", true, false), "Docker", "sem WSL, só o motor do Docker Desktop");
+        assert_eq!(port_owner("com.docker.backend.exe", false, true), "WSL");
+    }
+
+    #[test]
+    fn without_wsl_nothing_of_it_runs() {
+        let mut n = Nilo::default();
+        let _ = n.update(Msg::Env(Box::default()));
+        let _ = n.update(Msg::Sample(running()));
+        let _ = n.update(Msg::Distro(true));
+        assert!(!n.wsl_ready() && !n.wsl_running() && !n.checking, "nem consulta a distro");
+        let _ = n.update(Msg::StartWsl);
+        assert_eq!(n.wsl_op, WslOp::Idle, "sem WSL, nada de ligar");
+        let _ = n.update(Msg::HoldStart(Target::Wsl));
+        assert!(n.hold.is_none());
+    }
+
+    #[test]
+    fn wsl1_state_comes_from_the_list() {
+        let mut n = Nilo::default();
+        let _ = n.update(Msg::Env(Box::new(frog_devland_env::Env { distros: vec![distro("Ubuntu", 1, true)], ..Default::default() })));
+        let _ = n.update(Msg::Sample(Sample::default()));
+        assert!(n.checking, "WSL1: consulta mesmo sem a VM");
+        let _ = n.update(Msg::Distro(true));
+        assert!(n.wsl_ready() && n.wsl_state().running, "rodando sem vmmemWSL");
+        assert_eq!(n.wsl_state().mem, None);
     }
 
     #[test]

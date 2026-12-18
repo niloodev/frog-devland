@@ -11,7 +11,7 @@ pub struct Nilo {
     pub terminal_profile: String,
     /// Perfil do Windows Terminal do MSYS (vazio = sem botão MSYS).
     pub msys_profile: String,
-    /// Pasta de projetos no Windows (absoluta).
+    /// Pasta de projetos no Windows (absoluta; ou `\\wsl.localhost\<distro>\…`, lida só com o WSL ligado).
     pub projects: String,
     /// Pasta de projetos dentro da distro (caminho Linux absoluto, ex.: `/home/eu/projetos`).
     pub projects_wsl: String,
@@ -85,6 +85,20 @@ pub(crate) fn valid_win_path(s: &str) -> bool {
         && !s.split(['\\', '/']).any(|p| p == "..")
 }
 
+/// Pasta do WSL vista pelo Windows: `\\wsl.localhost\<distro>\…` ou `\\wsl$\<distro>\…` (barras de qualquer
+/// lado), distro como em [`valid_name`], resto sem `..` nem `"<>|?*;:` ou controle, até 260.
+pub(crate) fn valid_wsl_unc(s: &str) -> bool {
+    let n = s.replace('/', "\\");
+    let low = n.to_ascii_lowercase();
+    let Some(rest) = [r"\\wsl.localhost\", r"\\wsl$\"].iter().find_map(|p| low.starts_with(p).then(|| &n[p.len()..])) else { return false };
+    let (distro, path) = rest.split_once('\\').unwrap_or((rest, ""));
+    s.len() <= 260
+        && valid_name(distro)
+        && !path.contains(['"', '<', '>', '|', '?', '*', ';', ':'])
+        && !s.chars().any(char::is_control)
+        && !path.split('\\').any(|p| p == "..")
+}
+
 /// Caminho Linux absoluto, até 260, sem `..`, `\` ou `:*?"<>|;` e controle (vira `\\wsl.localhost\…`).
 fn valid_linux_path(s: &str) -> bool {
     s.len() <= 260
@@ -106,7 +120,11 @@ impl Nilo {
         if !self.msys_profile.is_empty() && !valid_profile(&self.msys_profile) {
             errs.push(format!("dev.msys_profile: {NAME} (e /)"));
         }
-        for (k, v) in [("projects", &self.projects), ("android_sdk", &self.android_sdk), ("android_studio", &self.android_studio)] {
+        // `projects` também pode ser uma pasta do WSL vista pelo Windows (`\\wsl.localhost\<distro>\…`).
+        if !(self.projects.is_empty() || valid_win_path(&self.projects) || valid_wsl_unc(&self.projects)) {
+            errs.push("dev.projects: caminho absoluto do Windows (ex.: C:\\pasta) ou \\\\wsl.localhost\\<distro>\\pasta".into());
+        }
+        for (k, v) in [("android_sdk", &self.android_sdk), ("android_studio", &self.android_studio)] {
             if !v.is_empty() && !valid_win_path(v) {
                 errs.push(format!("dev.{k}: caminho absoluto do Windows (ex.: C:\\pasta)"));
             }
@@ -168,5 +186,30 @@ mod tests {
         assert!(valid_linux_path("/home/eu/projects-wsl"));
         assert!(!valid_linux_path("/home/../etc"));
         assert!(!valid_linux_path("home/eu"));
+    }
+
+    #[test]
+    fn wsl_unc_projects() {
+        assert!(valid_wsl_unc(r"\\wsl.localhost\Ubuntu\home\eu\projetos"));
+        assert!(valid_wsl_unc(r"\\wsl$\Ubuntu-22.04\home\eu"));
+        assert!(valid_wsl_unc("//wsl.localhost/Ubuntu/home/eu"));
+        assert!(valid_wsl_unc(r"\\wsl.localhost\Ubuntu"), "a raiz da distro");
+        assert!(!valid_wsl_unc(r"\\wsl.localhost\Ubuntu\home\..\etc"), "sem ..");
+        assert!(!valid_wsl_unc(r"\\wsl.localhost\Ubuntu\a;b"), "; separa comandos no wt");
+        assert!(!valid_wsl_unc(r#"\\wsl.localhost\Ubuntu\a"b"#));
+        assert!(!valid_wsl_unc(r"\\wsl.localhost\-x\a"), "distro não vira opção");
+        assert!(!valid_wsl_unc(r"\\wsl.localhost\\a"), "distro vazia");
+        assert!(!valid_wsl_unc(r"\\server\share\a"), "outro servidor");
+        let errs = |p: &str| {
+            let mut e = Vec::new();
+            Nilo { projects: p.into(), ..Nilo::default() }.validate(&mut e);
+            e.iter().any(|x| x.starts_with("dev.projects"))
+        };
+        assert!(!errs(r"\\wsl.localhost\Ubuntu\home\eu\p"));
+        assert!(!errs(r"C:\p"));
+        assert!(errs(r"\\server\share"), "o resto continua recusado");
+        let mut e = Vec::new();
+        Nilo { android_sdk: r"\\wsl.localhost\Ubuntu\sdk".into(), ..Nilo::default() }.validate(&mut e);
+        assert!(!e.is_empty(), "só projects aceita UNC do WSL");
     }
 }

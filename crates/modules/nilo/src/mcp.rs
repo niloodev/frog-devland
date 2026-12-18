@@ -32,6 +32,8 @@ impl Nilo {
             "wsl" => {
                 let s = self.last.as_ref();
                 json!({
+                    "enabled": self.eff.wsl,
+                    "wsl1": self.eff.v1,
                     "distro": self.cfg.distro,
                     "vm_running": s.map(|s| s.wsl.running),
                     "distro_running": self.distro_up,
@@ -48,18 +50,16 @@ impl Nilo {
                 "windows_tools": self.dev.win_tools.as_ref().map(|v| v.iter().map(|t| json!({ "name": t.name, "version": t.version })).collect::<Vec<_>>()),
                 "env": self.dev.env.as_ref().map(|v| v.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("PATH")).map(|(k, v)| json!({ "name": k, "value": v })).collect::<Vec<_>>()),
             }),
-            "docker" => match &self.docker.state {
-                docker::State::Ready(v) => json!({
-                    "containers": v.iter().map(|c| json!({
-                        "id": c.id, "name": c.name, "image": c.image, "state": c.state, "status": c.status, "compose_project": c.project,
-                        "ports": c.ports.iter().map(|p| json!({ "host": p.host, "container": p.inner, "proto": p.proto })).collect::<Vec<_>>(),
-                    })).collect::<Vec<_>>(),
-                }),
-                docker::State::Loading => json!({ "state": "carregando" }),
-                docker::State::Failed(e) => json!({ "state": "indisponível", "reason": format!("{e:?}") }),
-                #[allow(unreachable_patterns)]
-                _ => json!({ "state": "desconhecido" }),
-            },
+            "docker" => {
+                let backend = match self.eff.docker {
+                    frog_devland_env::Docker::Windows(_) => "windows",
+                    frog_devland_env::Docker::Wsl => "wsl",
+                    frog_devland_env::Docker::Off => "off",
+                };
+                let mut v = self.docker_json();
+                v["backend"] = json!(backend);
+                v
+            }
             "android" => json!({
                 "studio_open": self.android.studio,
                 "sdk_found": self.android.env.as_ref().map(|e| e.sdk),
@@ -79,6 +79,7 @@ impl Nilo {
             }),
             "cleanup" => json!({
                 "disk_c_gib": self.cleanup.space.map(|(free, total)| json!({ "free": gib(free), "total": gib(total) })),
+                "system_drive": self.cleanup.drive,
                 "caches_gib": self.cleanup.caches.as_ref().map(|v| crate::cleanup::GROUPS.iter().zip(v).map(|(g, b)| json!({ "group": g.label, "size": gib(*b) })).collect::<Vec<_>>()),
                 "emulators_gib": self.cleanup.avds.as_ref().map(|v| v.iter().map(|(n, b)| json!({ "avd": n, "size": gib(*b) })).collect::<Vec<_>>()),
                 "last_cleanup": self.cleanup.last_text,
@@ -86,5 +87,21 @@ impl Nilo {
             }),
             _ => return None,
         })
+    }
+
+    /// Lista de containers (ou o estado) como JSON.
+    fn docker_json(&self) -> Value {
+        match &self.docker.state {
+                docker::State::Ready(v) => json!({
+                    "containers": v.iter().map(|c| json!({
+                        "id": c.id, "name": c.name, "image": c.image, "state": c.state, "status": c.status, "compose_project": c.project,
+                        "ports": c.ports.iter().map(|p| json!({ "host": p.host, "container": p.inner, "proto": p.proto })).collect::<Vec<_>>(),
+                    })).collect::<Vec<_>>(),
+                }),
+                docker::State::Loading => json!({ "state": "carregando" }),
+                docker::State::Failed(e) => json!({ "state": "indisponível", "reason": format!("{e:?}") }),
+                #[allow(unreachable_patterns)]
+                _ => json!({ "state": "desconhecido" }),
+        }
     }
 }

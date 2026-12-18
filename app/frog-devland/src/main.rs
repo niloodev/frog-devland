@@ -323,6 +323,8 @@ impl App {
                 Some(Err(e)) => Some(Err(e.clone())),
                 None => Some(Err(frog_devland_i18n::t!("subindo…", "starting…").into())),
             },
+            token: self.loaded.config.mcp.token.clone(),
+            codex: self.loaded.config.agents.codex.clone(),
             mode: match t.mode {
                 Mode::System => "system",
                 Mode::Dark => "dark",
@@ -664,6 +666,8 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         // Pedido da Dev ao Wooglet (ex.: Limpeza › Pedir ao Wooglet).
         Msg::Nilo(nilo::Msg::AskWooglet(text)) => Task::batch([app.swamp.ask(&text).map(Msg::Swamp), app.sync_keyboard()]),
+        // Opções › Revisar configuração: a janela do assistente, já preenchida.
+        Msg::Nilo(nilo::Msg::OpenSetup) => app.open_setup(setup::Mode::Review),
         Msg::Nilo(m) => {
             let t = app.nilo.update(m).map(Msg::Nilo);
             Task::batch([t, app.sync_keyboard()])
