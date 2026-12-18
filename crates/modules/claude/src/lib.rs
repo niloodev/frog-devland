@@ -1,6 +1,8 @@
 //! Ilha Claude Land (`module = "claude"`): limites da conta (sessão de 5 h e semana, pela status line do
 //! Claude Code) e as sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
+#[allow(dead_code)] // lido pela ilha dos agentes (E9)
+mod codex;
 mod data;
 #[cfg(feature = "fixture")]
 mod fixture;

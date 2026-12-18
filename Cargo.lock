@@ -223,7 +223,9 @@ checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 name = "claude"
 version = "0.7.2"
 dependencies = [
+ "agents",
  "claude-status",
+ "frog-devland-env",
  "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
