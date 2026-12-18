@@ -1,5 +1,19 @@
 # Validação visual (acumulada)
 
+## v1.0.0: qualquer PC de dev (2026-12-18, trabalho autônomo; tarefa #194)
+Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pixel a pixel; inglês, pseudo-idioma e o assistente em claro/escuro. O resto precisa de você com o app rodando:
+- [ ] **Atualizar a sua instalação**: ao abrir a 1.0, a config é migrada (`[nilo]` vira `[dev]`, módulos `dev`/`agents`, `version = 2`, `setup = 1`), nada muda na tela e aparece um toast "Sua configuração foi mantida…". O backup fica em `%APPDATA%\frog-devland\config.toml.antes-v1`.
+- [ ] **Assistente** (Dev › Opções › Revisar configuração): os 7 passos; "Aplicar" registra o MCP e a skill nos agentes marcados; Manutenção: Reparar, Remover integrações e Exportar diagnóstico (o arquivo não tem seu usuário nem caminhos).
+- [ ] **1ª execução de verdade** (Windows Sandbox ou outra máquina): config nova nasce com token no MCP, o assistente abre sozinho, "Pular" não volta a abrir.
+- [ ] **Inglês**: `language = "en"` e reiniciar: todas as ilhas, dicas, menus nativos e toasts em inglês; datas no formato americano.
+- [ ] **Agent Land**: o nome aparece no modo layout; com o Codex instalado, as sessões dele entram na lista (marcadas "Codex") e os limites aparecem embaixo dos do Claude.
+- [ ] **Status line**: no assistente, com outra status line sua (ex.: ccstatusline), a opção vem desligada e o texto avisa que ligar troca a sua (guardada para voltar).
+- [ ] **MCP com token** (instalação nova): `claude mcp list` mostra o servidor e as ferramentas funcionam; sem o cabeçalho, 401.
+- [ ] **Agente no WSL**: registrar `/mnt/c/.../frog-mcp-bridge.exe` como servidor stdio no agente do WSL e chamar `tasks_list_boards`.
+- [ ] **Aviso de versão nova**: com `updates = true`, nada acontece enquanto a release do GitHub for igual ou mais antiga (só uma linha no log).
+- [ ] **Instância de teste** (`scripts/run-dev.ps1`): sobe ao lado da sua, sem atalhos globais, MCP na 7458; `scripts/guard.ps1` não acusa nada.
+
+
 ## I10: Swamp Land (2026-12-17)
 - [ ] 1ª mensagem acorda e responde; o sapo muda de humor no fim (etiqueta da persona).
 - [ ] Aprovar / Não rodar / "Sempre permitir" (mostra a regra exata); `git push --force` pede segurar 0,9 s e não tem "Sempre permitir".
