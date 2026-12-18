@@ -169,7 +169,7 @@ pub fn push_history(mut v: Vec<Entry>, e: Entry) -> String {
 }
 
 fn history_file() -> Option<PathBuf> {
-    frog_devland_win::system::roaming_app_data().map(|d| d.join(r"frog-devland\cleanup.log"))
+    frog_devland_win::app::roaming_dir().map(|d| d.join("cleanup.log"))
 }
 
 fn read_history() -> Vec<Entry> {
@@ -267,13 +267,14 @@ pub const SKILL: &str = include_str!("../assets/limpeza-pc/SKILL.md");
 /// Notas da máquina na 1ª vez (depois são da skill/usuário; nunca sobrescritas).
 const NOTES_TEMPLATE: &str = "# Notas desta máquina (limpeza)\n\nMantidas pela skill `limpeza-pc` do Frog Devland: leia antes, atualize no fim.\n\n## Máquina\n\n## Suspeitos conhecidos\n\n## Não mexer\n\n## Mudanças no sistema (e como reverter)\n\n## Histórico\n";
 
-/// Pasta de trabalho do Claude (`%LOCALAPPDATA%\frog-devland\claude`) e das notas
-/// (`%APPDATA%\frog-devland\limpeza`), pela API. Notas fora de disco local (Roaming redirecionado para
-/// rede) caem em `%LOCALAPPDATA%\frog-devland\limpeza`.
+/// Pasta de trabalho do Claude (`%LOCALAPPDATA%\<app>\claude`) e das notas
+/// (`%APPDATA%\<app>\limpeza`), pela API. Notas fora de disco local (Roaming redirecionado para
+/// rede) caem em `%LOCALAPPDATA%\<app>\limpeza`.
 fn workspace_dirs() -> Option<(PathBuf, PathBuf)> {
     let local = frog_devland_win::system::local_app_data()?;
-    let ws = local.join(r"frog-devland\claude");
-    let notes = frog_devland_win::system::roaming_app_data().filter(|p| crate::android::local_path(p)).unwrap_or(local).join(r"frog-devland\limpeza");
+    let app = frog_devland_win::app::app_name();
+    let ws = local.join(app).join("claude");
+    let notes = frog_devland_win::system::roaming_app_data().filter(|p| crate::android::local_path(p)).unwrap_or(local).join(app).join("limpeza");
     Some((ws, notes))
 }
 

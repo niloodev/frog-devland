@@ -1,6 +1,6 @@
 # Mede RAM/CPU em idle do frog-devland (e CPU do dwm.exe no mesmo intervalo).
 # Uso: .\scripts\measure-idle.ps1 [-Renderer cpu|gpu] (padrão: cpu = tiny-skia, o do app) [-Seconds 60] [-Config <dir>]
-# Sem -Config: copia config/*.example.toml para %TEMP%\devland-measure. Pare o Frog Devland antes (instância única).
+# Sem -Config: copia config/*.example.toml para %TEMP%\devland-measure. Roda como instância "measure" (não precisa parar o Frog Devland).
 param(
     [string]$Renderer = "cpu",
     [string]$Config = "",
@@ -10,14 +10,14 @@ param(
 if (-not $Config) {
     $Config = Join-Path $env:TEMP "devland-measure"
     New-Item -ItemType Directory -Force $Config | Out-Null
-    $cfg = (Get-Content "$PSScriptRoot\..\config\config.example.toml" -Raw) -replace '(?m)^visible = false\r?\n', ''
+    $cfg = (Get-Content "$PSScriptRoot\..\config\config.example.toml" -Raw) -replace '(?m)^visible = false\r?\n', '' -replace '(?m)^port = 7457', 'port = 7459'
     Set-Content "$Config\config.toml" $cfg -NoNewline -Encoding utf8
     Copy-Item "$PSScriptRoot\..\config\theme.example.toml" "$Config\theme.toml" -Force
 }
 $surfaces = (Select-String -Path "$Config\config.toml" -Pattern '^\[\[island\]\]').Count `
     - (Select-String -Path "$Config\config.toml" -Pattern '^visible = false').Count
 $env:DEVLAND_RENDERER = $Renderer
-$p = Start-Process -FilePath $Exe -ArgumentList "--config", "`"$Config`"" -PassThru
+$p = Start-Process -FilePath $Exe -ArgumentList "--instance", "measure", "--config", "`"$Config`"" -PassThru
 Remove-Item Env:\DEVLAND_RENDERER
 try {
     Start-Sleep -Seconds 5                      # aquecimento

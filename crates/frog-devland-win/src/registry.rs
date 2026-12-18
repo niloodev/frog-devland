@@ -64,21 +64,23 @@ fn expand(s: &str) -> String {
 }
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// Nome do valor em `Run`.
-const RUN_NAME: &str = "FrogDevland";
+/// Nome do valor em `Run` (por instância: [`crate::app::run_name`]).
+fn run_name() -> &'static str {
+    crate::app::run_name()
+}
 
 /// Iniciar com o Windows está ligado (valor em `HKCU\…\Run`).
 pub fn autostart_enabled() -> bool {
-    open(HKEY_CURRENT_USER, RUN, KEY_READ).and_then(|k| read_string(&k, Some(RUN_NAME))).is_some()
+    open(HKEY_CURRENT_USER, RUN, KEY_READ).and_then(|k| read_string(&k, Some(run_name()))).is_some()
 }
 
 /// Liga (com o exe atual, entre aspas) ou desliga o iniciar com o Windows.
 pub fn set_autostart(on: bool) -> windows::core::Result<()> {
     let k = open(HKEY_CURRENT_USER, RUN, KEY_SET_VALUE).ok_or_else(windows::core::Error::from_thread)?;
-    let name = HSTRING::from(RUN_NAME);
+    let name = HSTRING::from(run_name());
     if on {
         let exe = std::env::current_exe().map_err(|_| windows::core::Error::from_thread())?;
-        let cmd: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain(Some(0)).collect();
+        let cmd: Vec<u16> = format!("\"{}\"{}", exe.display(), crate::app::instance_suffix()).encode_utf16().chain(Some(0)).collect();
         // SAFETY: bytes de uma string UTF-16 terminada em 0, vivos durante a chamada.
         let bytes = unsafe { std::slice::from_raw_parts(cmd.as_ptr().cast::<u8>(), cmd.len() * 2) };
         // SAFETY: chave aberta para escrita; nome e dados válidos durante a chamada.

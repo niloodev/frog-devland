@@ -4,7 +4,7 @@
 | Item | Forma | Nota |
 |---|---|---|
 | `load(dir)` / `parse(cfg, theme)` | `-> Result<Loaded, Vec<String>>` | arquivos ≤ 64 KiB; todos os erros de uma vez |
-| `ensure_defaults(dir)`, `default_dir()` | — | grava `config/*.example.toml` se faltar; `%APPDATA%\frog-devland` |
+| `ensure_defaults(dir, mcp_port)` | — | grava `config/*.example.toml` se faltar (com a porta do MCP da instância); a pasta vem do app (`frog_devland_win::app::roaming_dir`) |
 | `Config` | `{ islands: Vec<Island> (até 16), nilo: Nilo, mcp: Mcp }`, `needs_migration()` | `[[island]]`, `[nilo]`, `[mcp]` |
 | `grid` | `COLS` 12 × `ROWS` 8, `Cells{x, y, w, h}` (`valid`, `overlaps`), `MIN_PUSHED` 2, `fit`, `push(old, want, others, min)` (puros; `push` encolhe as vizinhas pelo lado compartilhado até `min`, senão cai no `fit`) | ilhas visíveis que podem dividir monitor (`shares_monitor`: só `primary` × `secondary` não) não se sobrepõem |
 | `Mcp` | `{ enabled (true), port (7457, ≥ 1024) }` | servidor MCP local |

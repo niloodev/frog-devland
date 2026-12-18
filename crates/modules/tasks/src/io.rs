@@ -1,5 +1,5 @@
 //! Disco da Task Land (sempre fora da thread de UI): `tasks.json` e imagens em `img\` (PNG + miniatura).
-//! Pasta: `<config>\tasks` (`%APPDATA%\frog-devland\tasks`).
+//! Pasta: `<config>\tasks` (`%APPDATA%\<app>\tasks`).
 use crate::store::{Store, valid_image_name};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

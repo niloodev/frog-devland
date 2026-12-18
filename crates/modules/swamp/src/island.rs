@@ -370,9 +370,9 @@ fn shell_open(t: frog_devland_win::launch::Target) {
     });
 }
 
-/// Onde a ilha guarda a sessão do dia: `%LOCALAPPDATA%\frog-devland\swamp\sessao.json`.
+/// Onde a ilha guarda a sessão do dia: `%LOCALAPPDATA%\<app>\swamp\sessao.json`.
 fn day_file() -> Option<PathBuf> {
-    frog_devland_win::system::local_app_data().map(|d| d.join(r"frog-devland\swamp\sessao.json"))
+    crate::home::app_dir().map(|d| d.join("sessao.json"))
 }
 
 fn today() -> String {

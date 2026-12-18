@@ -24,7 +24,7 @@ pub struct Spec {
     pub claude: PathBuf,
     /// O lar (cwd): memória, skills e `CLAUDE.md`.
     pub lar: PathBuf,
-    /// A config do app, fora do lar (`%LOCALAPPDATA%\frog-devland\swamp`): `settings.json`,
+    /// A config do app, fora do lar (`%LOCALAPPDATA%\<app>\swamp`): `settings.json`,
     /// `persona.md` e, com o MCP ligado, `mcp.json`.
     pub app: PathBuf,
     /// Há `mcp.json` (MCP do Devland ligado).

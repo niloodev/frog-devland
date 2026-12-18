@@ -192,9 +192,11 @@ pub fn mcp_url(port: u16) -> String {
 fn register_mcp(exe: &std::path::Path, port: u16) -> Result<(), String> {
     use frog_devland_win::launch::output_timeout;
     let limit = Some(std::time::Duration::from_secs(60));
-    let _ = output_timeout(exe, &["mcp", "remove", "--scope", "user", "frog-devland"], 64 * 1024, limit);
+    // Nome por instância: a de teste nunca troca o registro da padrão.
+    let name = frog_devland_win::app::app_name();
+    let _ = output_timeout(exe, &["mcp", "remove", "--scope", "user", name], 64 * 1024, limit);
     let url = mcp_url(port);
-    let (ok, out, err) = output_timeout(exe, &["mcp", "add", "--transport", "http", "--scope", "user", "frog-devland", &url], 64 * 1024, limit).map_err(|e| e.to_string())?;
+    let (ok, out, err) = output_timeout(exe, &["mcp", "add", "--transport", "http", "--scope", "user", name, &url], 64 * 1024, limit).map_err(|e| e.to_string())?;
     if ok {
         return Ok(());
     }

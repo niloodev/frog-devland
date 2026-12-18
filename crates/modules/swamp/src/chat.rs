@@ -333,7 +333,7 @@ fn describe(t: &ToolUse) -> (Tool, String, Option<(usize, usize)>) {
         "WebFetch" => (format!("Abriu {}", short(&s(i, "url"), 60)), None),
         "WebSearch" => (format!("Pesquisou “{}”", short(&s(i, "query"), 40)), None),
         "Task" | "Agent" => (format!("Subagente: {}", short(&s(i, "description"), 50)), None),
-        n if n.starts_with("mcp__frog-devland__") => (format!("Devland: {}", n.trim_start_matches("mcp__frog-devland__")), None),
+        n if n.starts_with("mcp__frog-devland") => (format!("Devland: {}", n.splitn(3, "__").nth(2).unwrap_or(n)), None),
         n => (n.to_string(), None),
     };
     (tool, label, diff)

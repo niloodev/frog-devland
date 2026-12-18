@@ -38,7 +38,7 @@ pub struct Burst {
 /// Pastas vigiadas.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Dirs {
-    /// `%APPDATA%\frog-devland\claude`.
+    /// `%APPDATA%\<app>\claude`.
     pub data: PathBuf,
     /// `~/.claude`.
     pub home: PathBuf,

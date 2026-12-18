@@ -1,8 +1,8 @@
 //! O lar do Wooglet e a config do app, instalados em qualquer PC a partir do repo (`home/`, embutido).
 //!
-//! - **Lar** (`%USERPROFILE%\swamp`, cwd do Claude): `CLAUDE.md`, skills e memória. Arquivo que o usuário
+//! - **Lar** (`frog_devland_win::app::swamp_home`, cwd do Claude): `CLAUDE.md`, skills e memória. Arquivo que o usuário
 //!   editou não é sobrescrito (a versão nova vai em `.novo`); a memória só é criada se faltar.
-//! - **App** (`%LOCALAPPDATA%\frog-devland\swamp`): `settings.json` (hooks, status line, permissões),
+//! - **App** (`%LOCALAPPDATA%\<app>\swamp`): `settings.json` (hooks, status line, permissões),
 //!   `persona.md` e `mcp.json`. Fora do cwd e **sempre regravados**: o modelo não pode plantar um hook ou
 //!   uma permissão (as regras `deny` também proíbem editar `.claude/` e a própria config).
 
@@ -19,7 +19,7 @@ pub const PERSONA: &str = include_str!("../home/app/persona.md");
 const SETTINGS: &str = include_str!("../home/app/settings.json");
 const MCP: &str = include_str!("../home/app/mcp.json");
 /// Marcador de que o lar é do Wooglet (e registro do que o app instalou).
-const STATE: &str = r".wooglet\lar.json";
+const STATE: &str = frog_devland_win::app::SWAMP_MARKER;
 /// Arquivos que versões antigas punham no lar (agora vivem na pasta do app).
 const LEGACY: [&str; 3] = [r".claude\settings.json", ".mcp.json", "persona.md"];
 
@@ -52,14 +52,15 @@ enum Kind {
     Seed,
 }
 
-/// `%USERPROFILE%\swamp` (pela API de Known Folders).
+/// O lar: `%USERPROFILE%\swamp` se já for do Wooglet (instância padrão), senão
+/// `%USERPROFILE%\.<app>\swamp` (pela API de Known Folders; ver `frog_devland_win::app::swamp_home`).
 pub fn dir() -> Option<PathBuf> {
-    frog_devland_win::system::user_profile().map(|p| p.join("swamp"))
+    frog_devland_win::app::swamp_home()
 }
 
-/// `%LOCALAPPDATA%\frog-devland\swamp` (config do app e `sessao.json`).
+/// `%LOCALAPPDATA%\<app>\swamp` (config do app e `sessao.json`).
 pub fn app_dir() -> Option<PathBuf> {
-    frog_devland_win::system::local_app_data().map(|p| p.join(r"frog-devland\swamp"))
+    frog_devland_win::app::local_dir().map(|p| p.join("swamp"))
 }
 
 /// Caminho que vai num comando de hook (o Claude Code roda pelo shell): barras normais e aspas, e nada
@@ -84,6 +85,8 @@ fn replace_strings(v: &mut Value, from: &str, to: &str) {
 /// O `settings.json` do app (puro, para teste).
 fn settings(p: &Params, lar: &Path, app: &Path) -> Result<String, String> {
     let mut v: Value = serde_json::from_str(SETTINGS).map_err(|e| format!("home/app/settings.json: {e}"))?;
+    // O servidor do `mcp.json` tem o nome da instância: as regras de leitura liberadas seguem o mesmo nome.
+    replace_strings(&mut v, "mcp__frog-devland__", &format!("mcp__{}__", frog_devland_win::app::app_name()));
     match p.hook {
         Some(h) => {
             replace_strings(&mut v, "__HOOK__", &quoted(h)?);
@@ -95,7 +98,11 @@ fn settings(p: &Params, lar: &Path, app: &Path) -> Result<String, String> {
         }
     }
     match p.statusline {
-        Some(s) => replace_strings(&mut v, "__STATUSLINE__", &quoted(s)?),
+        Some(s) => {
+            // Instância de teste: a status line grava na pasta dela (`--instance`).
+            let inst = frog_devland_win::app::instance_suffix();
+            replace_strings(&mut v, "__STATUSLINE__", &format!("{}{inst}", quoted(s)?));
+        }
         None => {
             v.as_object_mut().map(|o| o.remove("statusLine"));
         }
@@ -233,7 +240,7 @@ pub fn install(root: &Path, app: &Path, p: &Params) -> Result<Report, String> {
     let app_base = std::fs::canonicalize(app).map_err(|e| format!("{}: {e}", app.display()))?;
     let mut app_files = vec![("settings.json", settings(p, root, app)?), ("persona.md", PERSONA.to_string())];
     match p.mcp_port {
-        Some(port) => app_files.push(("mcp.json", MCP.replace("__PORT__", &port.to_string()))),
+        Some(port) => app_files.push(("mcp.json", MCP.replace("__PORT__", &port.to_string()).replace("\"frog-devland\"", &format!("\"{}\"", frog_devland_win::app::app_name())))),
         None => {
             let _ = std::fs::remove_file(app.join("mcp.json"));
         }

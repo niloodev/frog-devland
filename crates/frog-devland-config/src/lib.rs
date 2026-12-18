@@ -16,7 +16,7 @@ pub use nilo::Nilo;
 pub use theme::{Accent, Backdrop, Mode, Renderer, Space, Theme};
 
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Limite de ilhas por config.
 pub const MAX_ISLANDS: usize = 16;
@@ -75,19 +75,16 @@ pub const DEFAULT_CONFIG: &str = include_str!("../../../config/config.example.to
 /// Tema padrão escrito no primeiro uso.
 pub const DEFAULT_THEME: &str = include_str!("../../../config/theme.example.toml");
 
-/// Diretório padrão: `%APPDATA%\frog-devland`.
-pub fn default_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("frog-devland"))
-}
-
 /// Nome antigo do projeto ("ferros"): a config de `%APPDATA%\ferros` é copiada uma vez para a nova pasta.
 const LEGACY_DIR: &str = "ferros";
 
-/// Cria `config.toml`/`theme.toml` padrão se ausentes; antes, copia os da pasta antiga
-/// (`%APPDATA%\ferros`, irmã de `dir`) se existirem (migração do nome do projeto).
-pub fn ensure_defaults(dir: &Path) -> std::io::Result<()> {
+/// Cria `config.toml`/`theme.toml` padrão se ausentes; antes, copia os da pasta antiga (`%APPDATA%\ferros`,
+/// irmã de `dir`; só para a pasta `frog-devland`) se existirem (migração do nome do projeto). `mcp_port`: a
+/// porta do MCP na config nova (a instância de teste não disputa a da padrão).
+pub fn ensure_defaults(dir: &Path, mcp_port: u16) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    if let Some(old) = dir.parent().map(|p| p.join(LEGACY_DIR)).filter(|o| o.is_dir()) {
+    let main_dir = dir.file_name().is_some_and(|n| n == "frog-devland");
+    if let Some(old) = dir.parent().map(|p| p.join(LEGACY_DIR)).filter(|o| main_dir && o.is_dir()) {
         for name in ["config.toml", "theme.toml"] {
             let (from, to) = (old.join(name), dir.join(name));
             if from.is_file() && !to.exists() {
@@ -95,7 +92,8 @@ pub fn ensure_defaults(dir: &Path) -> std::io::Result<()> {
             }
         }
     }
-    for (name, body) in [("config.toml", DEFAULT_CONFIG), ("theme.toml", DEFAULT_THEME)] {
+    let config = DEFAULT_CONFIG.replace("port = 7457", &format!("port = {mcp_port}"));
+    for (name, body) in [("config.toml", config.as_str()), ("theme.toml", DEFAULT_THEME)] {
         let p = dir.join(name);
         if !p.exists() {
             std::fs::write(p, body)?;
@@ -172,6 +170,23 @@ fn validate_config(c: &Config, errs: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ensure_defaults_sets_port_and_skips_legacy_for_other_dirs() {
+        let base = std::env::temp_dir().join(format!("devland-defaults-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("ferros")).unwrap();
+        std::fs::write(base.join(r"ferros\config.toml"), "# antiga").unwrap();
+        // Instância de teste: porta própria e nada copiado da pasta antiga.
+        let dev = base.join("frog-devland-dev");
+        ensure_defaults(&dev, 7458).unwrap();
+        assert_eq!(load(&dev).expect("config nova válida").config.mcp.port, 7458, "o exemplo precisa ter `port = 7457` literal");
+        // Pasta principal: a antiga é copiada (migração do nome do projeto).
+        let main = base.join("frog-devland");
+        ensure_defaults(&main, 7457).unwrap();
+        assert_eq!(std::fs::read_to_string(main.join("config.toml")).unwrap(), "# antiga");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn defaults_are_valid() {

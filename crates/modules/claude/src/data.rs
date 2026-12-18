@@ -13,21 +13,21 @@ pub mod paths {
         frog_devland_win::system::user_profile().map(|p| p.join(".claude"))
     }
 
-    /// `%APPDATA%\frog-devland\claude`: o `status.json` (da status line) e o que a ilha guarda.
+    /// `%APPDATA%\<app>\claude`: o `status.json` (da status line) e o que a ilha guarda.
     pub fn data() -> Option<PathBuf> {
-        frog_devland_win::system::roaming_app_data().map(|d| d.join(r"frog-devland\claude"))
+        frog_devland_win::app::roaming_dir().map(|d| d.join("claude"))
     }
 
-    /// `%LOCALAPPDATA%\frog-devland\claude-land\index.json` (cache: dá para apagar).
+    /// `%LOCALAPPDATA%\<app>\claude-land\index.json` (cache: dá para apagar).
     pub fn index() -> Option<PathBuf> {
         local().map(|d| d.join("index.json"))
     }
 
-    /// `%LOCALAPPDATA%\frog-devland\claude-land`: índice, backups do `settings.json` e a status line
+    /// `%LOCALAPPDATA%\<app>\claude-land`: índice, backups do `settings.json` e a status line
     /// anterior. Local: não sincroniza com o perfil móvel (o `settings.json` pode ter chaves em `env`); fora
     /// do `claude`, que é a pasta de trabalho do Claude Code da aba Limpeza.
     pub fn local() -> Option<PathBuf> {
-        frog_devland_win::system::local_app_data().map(|d| d.join(r"frog-devland\claude-land"))
+        frog_devland_win::app::local_dir().map(|d| d.join("claude-land"))
     }
 }
 

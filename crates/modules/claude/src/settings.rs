@@ -1,7 +1,7 @@
 //! Ligar/desligar a `statusLine` do Claude Code (`~/.claude/settings.json`, no Windows e no WSL) no
 //! `frog-statusline.exe`. Só a chave `statusLine` muda; o resto do arquivo fica como está (ordem das chaves
 //! mantida). Antes de ligar, o arquivo inteiro vai para `settings<tag>.backup.json` e a status line anterior
-//! para `previous-statusline<tag>.json`, em `%LOCALAPPDATA%\frog-devland\claude` (desligar a devolve).
+//! para `previous-statusline<tag>.json`, em `%LOCALAPPDATA%\<app>\claude` (desligar a devolve).
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -27,13 +27,26 @@ fn current(v: &Value) -> Option<&str> {
 /// O comando roda o nosso exe: o programa (1ª palavra, sem aspas) termina em `frog-statusline.exe`.
 /// Um script do usuário que só cita o nome não conta.
 fn is_ours(cmd: &str) -> bool {
+    is_ours_for(cmd, frog_devland_win::app::instance())
+}
+
+/// [`is_ours`] para a instância `inst`: só a linha **dela** (sem sufixo na padrão, `--instance <nome>` na de
+/// teste). A linha de outra instância conta como do usuário: nunca é trocada nem apagada como se fosse nossa.
+fn is_ours_for(cmd: &str, inst: Option<&str>) -> bool {
     let c = cmd.trim();
     let prog = match c.chars().next() {
         Some(q @ ('"' | '\'')) => c[1..].split(q).next().unwrap_or_default(),
         _ => c.split_whitespace().next().unwrap_or_default(),
     };
     let name = prog.rsplit(['/', '\\']).next().unwrap_or_default();
-    name.eq_ignore_ascii_case(claude_status::EXE) && prog.len() == c.len() - if c.starts_with(['"', '\'']) { 2 } else { 0 }
+    let used = prog.len() + if c.starts_with(['"', '\'']) { 2 } else { 0 };
+    // Depois do programa, só o `--instance <nome>` desta instância (nada na padrão).
+    let rest = c.get(used..).unwrap_or("x").trim();
+    let args_ok = match inst {
+        None => rest.is_empty(),
+        Some(n) => rest.strip_prefix("--instance ").is_some_and(|r| r.trim() == n),
+    };
+    name.eq_ignore_ascii_case(claude_status::EXE) && args_ok
 }
 
 /// Estado da `statusLine` num `settings.json` já lido.
@@ -53,7 +66,7 @@ fn shell_safe(s: &str) -> bool {
 
 /// Comando da status line para o `exe` no Windows: barras normais e entre aspas (Git Bash e cmd).
 pub fn command(exe: &Path) -> String {
-    format!("\"{}\"", exe.to_string_lossy().replace('\\', "/"))
+    format!("\"{}\"{}", exe.to_string_lossy().replace('\\', "/"), frog_devland_win::app::instance_suffix())
 }
 
 /// Põe a nossa status line; devolve a anterior (para guardar).
@@ -159,12 +172,18 @@ pub fn wsl_tag(distro: &str) -> String {
 /// Aspas simples: o `sh` não expande nada dentro delas.
 pub fn wsl(home: &Path, distro: &str) -> Result<Target, String> {
     let mnt = crate::data::wsl::mnt_path(&exe()?).ok_or("o Frog Devland precisa estar numa unidade local")?;
-    Ok(Target { settings: home.join("settings.json"), command: format!("'{mnt}'"), tag: wsl_tag(distro) })
+    Ok(Target { settings: home.join("settings.json"), command: format!("'{mnt}'{}", frog_devland_win::app::instance_suffix()), tag: wsl_tag(distro) })
+}
+
+/// O `settings.json` do Claude Code é um só para todas as instâncias: a de teste nunca o grava (ADR 0005).
+fn test_instance_guard() -> Result<(), String> {
+    if frog_devland_win::app::is_default() { Ok(()) } else { Err("a instância de teste não mexe na status line do Claude Code".into()) }
 }
 
 /// Liga: backup, guarda a anterior, grava. Já é a nossa noutro caminho (app movido): só troca o comando.
-/// `local` = `%LOCALAPPDATA%\frog-devland\claude`. Bloqueia (disco): fora da UI.
+/// `local` = `%LOCALAPPDATA%\<app>\claude`. Bloqueia (disco): fora da UI.
 pub fn turn_on(local: &Path, t: &Target) -> Result<Line, String> {
+    test_instance_guard()?;
     let (mut v, original) = read(&t.settings)?;
     let was_ours = state(&v) == Line::Ours;
     if was_ours && current(&v) == Some(t.command.as_str()) {
@@ -186,6 +205,7 @@ pub fn turn_on(local: &Path, t: &Target) -> Result<Line, String> {
 
 /// Desliga: devolve a status line anterior (ou nenhuma). Bloqueia (disco): fora da UI.
 pub fn turn_off(local: &Path, settings: &Path, tag: &str) -> Result<Line, String> {
+    test_instance_guard()?;
     let (mut v, original) = read(settings)?;
     if state(&v) != Line::Ours {
         return Ok(state(&v));
@@ -255,6 +275,13 @@ mod tests {
         assert!(!is_ours("bash ~/sl.sh frog-statusline.exe"), "script do usuário que só cita o nome");
         assert!(!is_ours("\"C:/x/frog-statusline.exe\" && rm x"));
         assert!(!is_ours("frog-statusline.exe.bak"));
+        assert!(!is_ours("\"C:/x/frog-statusline.exe\" --other"));
+        // Cada instância só reconhece a própria linha (a de teste nunca toma a do usuário, nem o contrário).
+        let (default, dev) = ("\"C:/x/frog-statusline.exe\"", "\"C:/x/frog-statusline.exe\" --instance dev");
+        assert!(is_ours_for(default, None) && !is_ours_for(dev, None));
+        assert!(is_ours_for(dev, Some("dev")) && !is_ours_for(default, Some("dev")));
+        assert!(!is_ours_for(dev, Some("outra")));
+        assert!(!is_ours_for("\"C:/x/frog-statusline.exe\" --instance ../x", Some("dev")));
     }
 
     #[test]

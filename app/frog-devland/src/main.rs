@@ -1,6 +1,6 @@
 //! Frog Devland: ilhas flutuantes no desktop (iced daemon), no visual do Windows 11, com hot-reload.
-//! Uso: `frog-devland [--config <dir>]`. Config: `%APPDATA%\frog-devland\{config,theme}.toml` (criados no 1º uso).
-//! Log: `%LOCALAPPDATA%\frog-devland\frog-devland.log`.
+//! Uso: `frog-devland [--instance <nome>] [--config <dir>]`. Config: `%APPDATA%\<app>\{config,theme}.toml`
+//! (criados no 1º uso; `<app>` = `frog-devland` ou `frog-devland-<nome>`). Log: `%LOCALAPPDATA%\<app>\frog-devland.log`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod applog;
@@ -418,7 +418,8 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             Task::none()
         }
-        Msg::Reloaded(Ok(loaded)) => {
+        Msg::Reloaded(Ok(mut loaded)) => {
+            test_port(&mut loaded);
             let theme_changed = loaded.theme != app.loaded.theme;
             app.loaded = loaded;
             if theme_changed {
@@ -568,7 +569,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Task::batch([t, app.sync_keyboard()])
         }
         Msg::DebugShot(n) => {
-            let shots = debug::shots(n, app.live.keys().copied().collect());
+            let shots = debug::shots(n, app.live.iter().map(|(w, l)| (*w, l.island.id.clone())).collect());
             if n + 1 >= nilo::TAB_COUNT { shots } else { Task::batch([shots, debug::later(Msg::DebugTab(n + 1))]) }
         }
         Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), app.claude.debug_open(n).map(Msg::Claude), app.swamp.debug_open(n).map(Msg::Swamp), debug::later(Msg::DebugShot(n))]),
@@ -693,13 +694,25 @@ fn desktop_events() -> impl iced::futures::Stream<Item = Msg> {
 
 /// Carrega a config inicial; inválida → defaults embutidos (e log).
 fn initial(dir: &Path) -> Loaded {
-    if let Err(e) = frog_devland_config::ensure_defaults(dir) {
+    // MCP da config nova: 7457 na padrão, 7458 nas de teste (nunca a mesma porta da do usuário).
+    let port = if frog_devland_win::app::is_default() { 7457 } else { 7458 };
+    if let Err(e) = frog_devland_config::ensure_defaults(dir, port) {
         applog::write("erro", &format!("não foi possível criar a config padrão: {e}"));
     }
-    frog_devland_config::load(dir).unwrap_or_else(|errs| {
+    let mut loaded = frog_devland_config::load(dir).unwrap_or_else(|errs| {
         applog::write("erro", &format!("config inválida, usando padrão: {}", errs.join(" | ")));
         frog_devland_config::parse(frog_devland_config::DEFAULT_CONFIG, frog_devland_config::DEFAULT_THEME).expect("config padrão embutida é válida (testado)")
-    })
+    });
+    test_port(&mut loaded);
+    loaded
+}
+
+/// Instância de teste com a porta padrão do MCP (config copiada da do usuário): usa a 7458, para nunca
+/// atender os agentes registrados na padrão.
+fn test_port(loaded: &mut Loaded) {
+    if !frog_devland_win::app::is_default() && loaded.config.mcp.port == 7457 {
+        loaded.config.mcp.port = 7458;
+    }
 }
 
 /// `--config <dir>` (único argumento aceito).
@@ -714,6 +727,18 @@ fn config_arg(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
 }
 
 fn main() -> iced::Result {
+    // A instância vem antes de tudo: o log, as pastas e o mutex dependem do nome dela.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let inst = frog_devland_win::app::instance_arg(&args);
+    let inst_err = match &inst {
+        Ok(n) => frog_devland_win::app::set_instance(n.as_deref()).err(),
+        Err(e) => Some(e.clone()),
+    };
+    if let Some(e) = inst_err {
+        // Sem log: o nome é inválido, e o log da padrão não é desta cópia.
+        eprintln!("[frog-devland] erro: {e}; esta cópia sai");
+        return Ok(());
+    }
     // Cada partida fica no log (gravada já): sem ela, um "não iniciou com o Windows" não deixa rastro.
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     applog::write_now("info", &format!("iniciando (pid {}, {exe})", std::process::id()));
@@ -725,12 +750,23 @@ fn main() -> iced::Result {
         default_hook(info);
     }));
     // `--config` relativo vira absoluto (o Bloco de Notas abriria o arquivo errado).
-    let dir = config_arg(std::env::args().skip(1)).and_then(|d| std::path::absolute(d).ok());
-    let Some(dir) = dir.or_else(frog_devland_config::default_dir) else {
+    let dir = config_arg(args.iter().cloned()).and_then(|d| std::path::absolute(d).ok());
+    let Some(dir) = dir.or_else(frog_devland_win::app::roaming_dir) else {
         applog::write_now("erro", "APPDATA ausente; sem config");
         return Ok(());
     };
-    let _instance = match frog_devland_win::instance::acquire("devland-ilhas") {
+    // Instância de teste: sem atalhos globais (são da padrão) e anotada no log; nunca a config da padrão.
+    if let Some(n) = frog_devland_win::app::instance() {
+        let main_dir = frog_devland_win::system::roaming_app_data().map(|d| d.join("frog-devland"));
+        let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if main_dir.is_some_and(|m| canon(&dir).starts_with(canon(&m))) {
+            applog::write_now("erro", &format!("instância de teste \"{n}\" com a config da padrão ({}); esta cópia sai", dir.display()));
+            return Ok(());
+        }
+        frog_devland_win::display::set_hotkeys(false);
+        applog::write_now("info", &format!("instância de teste \"{n}\": atalhos globais desligados"));
+    }
+    let _instance = match frog_devland_win::instance::acquire(frog_devland_win::app::mutex_name()) {
         frog_devland_win::instance::Acquired::Mine(l) => l,
         frog_devland_win::instance::Acquired::Taken => {
             applog::write_now("aviso", "o Frog Devland já está rodando; esta cópia sai");

@@ -4,7 +4,15 @@
 //! a tela apaga/acende ou a sessão é bloqueada/desbloqueada (ninguém vê as ilhas: pausar coleta).
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+/// Atalhos globais (Win+Shift+D e G). A instância de teste os desliga para não roubar os da padrão.
+static HOTKEYS: AtomicBool = AtomicBool::new(true);
+
+/// Liga ou desliga os atalhos globais; vale para o próximo [`spawn`].
+pub fn set_hotkeys(on: bool) {
+    HOTKEYS.store(on, Ordering::Relaxed);
+}
 
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
@@ -223,11 +231,12 @@ fn run(sink: Sink, tid: &AtomicU32, ready: &std::sync::mpsc::SyncSender<()>) {
         let wts = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
         // Win+Shift+D: traz as ilhas para a frente (sem tecla F: teclado do usuário pede Fn).
         use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey};
-        let hotkey = RegisterHotKey(Some(hwnd), HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'D')).is_ok();
-        if !hotkey {
+        let keys = HOTKEYS.load(Ordering::Relaxed);
+        let hotkey = keys && RegisterHotKey(Some(hwnd), HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'D')).is_ok();
+        if keys && !hotkey {
             emit(Event::HotkeyTaken);
         }
-        let layout = RegisterHotKey(Some(hwnd), LAYOUT_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'G')).is_ok();
+        let layout = keys && RegisterHotKey(Some(hwnd), LAYOUT_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'G')).is_ok();
         refresh_theme();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {

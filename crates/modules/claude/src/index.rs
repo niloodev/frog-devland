@@ -1,7 +1,7 @@
 //! Índice incremental dos transcripts do Claude Code (`~/.claude/projects/**/*.jsonl`): as sessões
 //! recentes (um `index.json` antigo com `days` é lido e regravado sem eles).
 //! Formato interno do Claude Code: linha estranha é ignorada, nunca erro.
-//! Só bytes novos são lidos (offset por arquivo); o índice fica em `%LOCALAPPDATA%\frog-devland\claude`.
+//! Só bytes novos são lidos (offset por arquivo); o índice fica em `%LOCALAPPDATA%\<app>\claude`.
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read, Seek};

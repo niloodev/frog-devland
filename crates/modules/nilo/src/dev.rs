@@ -342,7 +342,7 @@ fn compact(disk: PathBuf, distro: String) -> Msg {
     }
     // Script na pasta do app (do usuário, pela API), recriado e FECHADO antes do UAC: o diskpart precisa
     // abri-lo sem conflito de compartilhamento. Conferido logo antes de elevar.
-    let dir = local.join("frog-devland");
+    let dir = local.join(frog_devland_win::app::app_name());
     let script = dir.join("compact.txt");
     let body = diskpart_script(&path);
     let written = std::fs::create_dir_all(&dir).and_then(|()| {
