@@ -38,3 +38,5 @@ panic = "unwind"
 # iced_wgpu com DX12 + DirectComposition (alpha real). Ver vendor/iced_wgpu/DEVLAND_PATCH.md
 [patch.crates-io]
 iced_wgpu = { path = "vendor/iced_wgpu" }
+# iced_tiny_skia: região danificada do texto com 1 px de folga (rastro ao rolar). Ver vendor/iced_tiny_skia/DEVLAND_PATCH.md
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }

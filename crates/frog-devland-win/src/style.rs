@@ -312,3 +312,27 @@ pub fn set_noactivate(h: SurfaceHwnd, on: bool) {
     // SAFETY: HWND validado (vivo, nosso); só o estilo estendido.
     let _ = unsafe { patch_long(h.hwnd(), GWL_EXSTYLE, clear, set) };
 }
+
+/// Põe o ícone do app (recurso `1 ICON` do exe) na barra de título e na barra de tarefas de uma janela
+/// normal (a de configuração). Sem o recurso (ex.: testes), não faz nada.
+pub fn set_app_icon(h: SurfaceHwnd) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
+    };
+    use windows::core::PCWSTR;
+    // SAFETY: `GetModuleHandleW(None)` devolve o módulo do próprio exe (vivo enquanto o processo existir).
+    // `LoadImageW` com `LR_SHARED` lê o recurso de id 1 (MAKEINTRESOURCE: o id no ponteiro) e o ícone
+    // compartilhado é do sistema (não é destruído por nós). `SendMessageW(WM_SETICON)` só passa o handle
+    // para a janela `h`, que é nossa e está viva (`SurfaceHwnd`).
+    unsafe {
+        let Ok(module) = GetModuleHandleW(None) else { return };
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let size = GetSystemMetrics(metric);
+            if let Ok(icon) = LoadImageW(Some(module.into()), PCWSTR(std::ptr::without_provenance(1)), IMAGE_ICON, size, size, LR_SHARED) {
+                SendMessageW(h.hwnd(), WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+            }
+        }
+    }
+}

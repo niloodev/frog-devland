@@ -247,9 +247,15 @@ impl Setup {
             claude: Some(PathBuf::from(r"C:\Users\dev\.local\bin\claude.exe")),
             ..Env::default()
         };
-        if self.env.is_none() {
+        // 1º passo da captura: o rascunho vira o fixo (mesmo que a detecção real já tenha chegado).
+        if !self.debug {
             self.d.fill_from_env(&env, self.mode);
             self.d.projects = r"C:\Users\dev\projects".into();
+            // O estado real dos agentes pode ter chegado antes do 1º passo: a captura usa o fixo (Claude
+            // Code encontrado, Codex não), nunca o desta máquina.
+            self.d.mcp = [true, false];
+            self.d.skill = [true, false];
+            self.d.statusline = false;
         }
         self.statusline = Some(claude::StatusLine::None);
         self.env = Some(env);

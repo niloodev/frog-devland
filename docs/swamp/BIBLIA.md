@@ -66,10 +66,10 @@ Prioridade: erro > aprovação > ouvindo > ferramenta > falando > pensando > ter
 | dormindo | z sobe a cada 2,5 s | sim | parado depois de 10 min | dormindo2 |
 
 ## Ocioso
-- **Piscar**: a cada 3 a 9 s, com 110 ms fechado. Em 12% das vezes é duplo.
-- **Olhar de lado**: a cada 20 a 60 s, com cooldown de 15 s e hold de 700 a 1600 ms. Em 30% das vezes ele pisca na volta.
+- **Piscar**: a cada 2,5 a 6 s, com 110 ms fechado. Em 12% das vezes é duplo.
+- **Olhar de lado**: a cada 10 a 25 s (nos primeiros 6 min quieto), com hold de 700 a 1600 ms. Em 30% das vezes ele pisca na volta.
 - **Raras**: mosca, ribbit, bolha, coçar o olho, espreguiçar.
-  - Só depois de 60 s sem atividade, uma a cada 2 a 5 min, sem repetir a última.
+  - A partir de 20 s sem atividade (a 1ª entre 15 e 45 s depois), uma a cada 35 a 90 s, sem repetir a última.
   - Nada depois de 10 min: fica sonolento e parado até o próximo sinal de vida.
 - **Movimento reduzido**: sem piscar e sem raras. Cada estado vira uma pose, com troca seca.
 - **Ilha oculta**: sem timer. Ao voltar, vai direto para a pose do estado.

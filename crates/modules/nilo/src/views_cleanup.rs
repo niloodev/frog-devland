@@ -176,6 +176,15 @@ impl Nilo {
         let claude = kit::panel_ext(l, kit::header(l, icons::ROBOT, "Claude Code", None, None), claude_body, self.stretch);
         // Sem Docker (nenhum, ou o da distro não instalado): o cartão sai.
         let no_docker = (self.env.is_some() && self.eff.docker_cmd.is_none()) || self.docker.state == crate::docker::State::Failed(crate::docker::Error::Missing);
-        if no_docker { vec![disk, caches, emus, claude] } else { vec![disk, caches, docker, emus, claude] }
+        // Sem Android nesta máquina: o cartão dos emuladores sai.
+        let mut v = vec![disk, caches];
+        if !no_docker {
+            v.push(docker);
+        }
+        if !self.android.env.as_ref().is_some_and(crate::android::Env::absent) {
+            v.push(emus);
+        }
+        v.push(claude);
+        v
     }
 }

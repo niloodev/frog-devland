@@ -102,6 +102,7 @@ Visual regression check (captures every island with fixed data, light and dark, 
 - **Modules** (`crates/modules/*`): `nilo` (the Dev island), `tasks` (Task Land), `claude` (Agent Land), `swamp` (Swamp Land), `setup` (setup window).
 - Helper binaries: `frog-statusline`, `frog-swamp-hook`, `frog-mcp-bridge`.
 - `vendor/iced_wgpu` carries a small patch for DX12 + DirectComposition transparency ([`DEVLAND_PATCH.md`](./vendor/iced_wgpu/DEVLAND_PATCH.md)).
+- `vendor/iced_tiny_skia` carries a one-line fix for scroll trails of edge-to-edge glyphs ([`DEVLAND_PATCH.md`](./vendor/iced_tiny_skia/DEVLAND_PATCH.md)).
 - Details in [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`MODULES.md`](./MODULES.md), each crate's `SUMMARY.md`, the ADRs in [`docs/adr`](./docs/adr) and the [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Tools

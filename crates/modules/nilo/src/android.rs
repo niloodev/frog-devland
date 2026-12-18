@@ -60,6 +60,13 @@ pub struct Env {
     pub studio_exe: Option<PathBuf>,
 }
 
+impl Env {
+    /// Nada de Android nesta máquina (sem Studio, sem SDK, sem AVD): os cartões saem em vez de avisar.
+    pub fn absent(&self) -> bool {
+        !self.sdk && self.studio_exe.is_none() && self.avds.as_ref().is_ok_and(Vec::is_empty)
+    }
+}
+
 /// Ação em curso num AVD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
@@ -399,6 +406,15 @@ fn scan(pids: [u32; 8], adb: bool) -> Vec<Running> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_android_means_no_cards() {
+        let none = Env { avds: Ok(Vec::new()), sdk: false, studio_exe: None };
+        assert!(none.absent());
+        assert!(!Env { sdk: true, ..none.clone() }.absent(), "SDK sem Studio: mostra os emuladores");
+        assert!(!Env { studio_exe: Some("C:\\s.exe".into()), ..none.clone() }.absent());
+        assert!(!Env { avds: Err("x".into()), ..none }.absent(), "erro de leitura aparece");
+    }
 
     #[test]
     fn parsing() {
