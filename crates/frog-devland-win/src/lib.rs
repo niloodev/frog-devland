@@ -13,6 +13,7 @@ pub mod instance;
 pub mod launch;
 pub mod menu;
 pub mod monitors;
+pub mod net;
 pub mod notify;
 pub mod overlay;
 pub mod procs;

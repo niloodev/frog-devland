@@ -8,6 +8,7 @@ mod debug;
 mod layout;
 mod mcp;
 mod surfaces;
+mod update;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -977,6 +978,10 @@ fn main() -> iced::Result {
         applog::write("aviso", w);
     }
     set_language(&loaded);
+    // Aviso de versão nova: só se a pessoa ligou (e nunca nas capturas nem na instância de teste).
+    if loaded.config.updates && frog_devland_win::app::is_default() && !debug::active() {
+        update::check();
+    }
     // Config de antes da grade: grava `area` (e a ilha de tarefas) uma vez; ainda fora da UI.
     if loaded.config.needs_migration() {
         match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Migrate) {

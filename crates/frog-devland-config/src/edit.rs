@@ -57,6 +57,8 @@ pub struct SetupPlan {
     pub mcp_token: Option<String>,
     /// `setup` (versão do assistente concluída).
     pub setup: Option<u32>,
+    /// `updates` (aviso de versão nova).
+    pub updates: Option<bool>,
 }
 
 /// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI).
@@ -222,6 +224,9 @@ fn setup(doc: &mut DocumentMut, p: &SetupPlan) {
     if let Some(s) = p.setup {
         keep_comment(doc.entry("setup").or_insert(Item::None), Value::from(i64::from(s)));
     }
+    if let Some(u) = p.updates {
+        keep_comment(doc.entry("updates").or_insert(Item::None), Value::from(u));
+    }
     let dev = dev_table(doc);
     for (k, v) in &p.dev {
         keep_comment(table(doc, dev).entry(k).or_insert(Item::None), Value::from(v.as_str()));
@@ -328,6 +333,7 @@ mod tests {
             ]),
             mcp_token: Some("abc".into()),
             setup: Some(1),
+            updates: Some(true),
         };
         let (c, _) = edit(crate::DEFAULT_CONFIG, THEME, &Change::Setup(Box::new(plan))).unwrap();
         let l = crate::parse(&c, THEME).unwrap();

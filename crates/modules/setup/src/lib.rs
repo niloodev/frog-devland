@@ -115,6 +115,8 @@ pub enum Msg {
     Island(usize, bool),
     /// Monitor (índice em `plan::MONITORS`).
     Monitor(usize),
+    /// Avisar quando sair versão nova.
+    Updates(bool),
     /// Resultado do "Aplicar".
     Applied(Vec<Line>),
     /// Ação de manutenção.
@@ -321,6 +323,10 @@ impl Setup {
                 if let Some(x) = self.d.islands.get_mut(i) {
                     *x = on;
                 }
+                Task::none()
+            }
+            Msg::Updates(on) => {
+                self.d.updates = on;
                 Task::none()
             }
             Msg::Monitor(i) => {

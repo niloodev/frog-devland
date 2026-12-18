@@ -5,6 +5,7 @@
 version = 2
 language = "auto"            # auto (o idioma do Windows) | pt-BR | en
 setup = 0                    # assistente de configuração concluído (0 = abre na próxima vez)
+updates = false              # avisar quando sair versão nova (consulta o GitHub ao abrir)
 
 # area = [coluna, linha, largura, altura] na grade 12×8 da área de trabalho (0-based); ilhas não se sobrepõem.
 #   Arrume puxando as bordas ou com Win+Shift+G (modo layout).

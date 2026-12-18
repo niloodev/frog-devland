@@ -91,6 +91,12 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     vec![
         container(ui::body(l, intro).color(l.text_secondary())).padding([0.0, ui::SPACE_XS]).into(),
         panel(l, icons::GLOBE, t!("Idioma", "Language"), vec![seg(kit::segmented(l, &labels, sel, Msg::Lang))]),
+        panel(
+            l,
+            icons::REFRESH,
+            t!("Atualizações", "Updates"),
+            vec![row(l, icons::REFRESH, t!("Avisar quando sair versão nova", "Tell me when a new version is out"), t!("Uma consulta ao GitHub quando o app abre; nada é enviado", "One check against GitHub when the app opens; nothing is sent"), Some(switch(s.d.updates, Msg::Updates)))],
+        ),
     ]
 }
 

@@ -39,6 +39,9 @@ pub struct Config {
     /// Versão do assistente de configuração já concluída (0 = nunca: o wizard abre).
     #[serde(default)]
     pub setup: u32,
+    /// Avisar quando sair versão nova (1 consulta ao GitHub ao abrir; ligado só por escolha).
+    #[serde(default)]
+    pub updates: bool,
     /// Ilhas.
     #[serde(default, rename = "island")]
     pub islands: Vec<Island>,
@@ -251,7 +254,7 @@ fn normalize(c: &mut Config, warnings: &mut Vec<String>) {
 /// Chaves conhecidas por seção (`""` = raiz). O resto vira aviso, nunca erro. Campo novo num struct da config
 /// entra aqui também (senão vira aviso falso; o teste `defaults_are_valid` pega o do exemplo).
 const KNOWN: &[(&str, &[&str])] = &[
-    ("", &["version", "language", "setup", "island", "nilo", "dev", "agents", "swamp", "mcp"]),
+    ("", &["version", "language", "setup", "updates", "island", "nilo", "dev", "agents", "swamp", "mcp"]),
     ("island", &["id", "area", "anchor", "offset", "size", "monitor", "visible", "module"]),
     (
         "dev",

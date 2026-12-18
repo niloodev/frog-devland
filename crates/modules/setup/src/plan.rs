@@ -46,6 +46,8 @@ pub struct Draft {
     pub islands: [bool; 4],
     /// Monitor das ilhas.
     pub monitor: &'static str,
+    /// Avisar quando sair versão nova.
+    pub updates: bool,
 }
 
 fn known(v: &str, list: &[&'static str]) -> &'static str {
@@ -71,6 +73,7 @@ impl Draft {
             token: mode == Mode::First || !cfg.mcp.token.is_empty(),
             islands: ISLANDS.map(has),
             monitor: known(monitor, &["primary", "secondary", "all"]),
+            updates: cfg.updates,
         }
     }
 
@@ -109,7 +112,7 @@ impl Draft {
             dev.push((s("terminal_profile"), self.distro.clone()));
         }
         let islands = (mode == Mode::First || orig != self.islands).then(|| layout(self.islands, self.monitor));
-        SetupPlan { language: Some(s(self.language)), dev, islands, mcp_token: token, setup: Some(SETUP_VERSION) }
+        SetupPlan { language: Some(s(self.language)), dev, islands, mcp_token: token, setup: Some(SETUP_VERSION), updates: Some(self.updates) }
     }
 }
 
