@@ -282,6 +282,10 @@ pub struct Swamp {
     t0: Instant,
     pub(crate) mascot: Mascot,
     pub(crate) scene: Cache,
+    /// O lago depois do sprite (refeito só com tema e escala; o tamanho o iced já refaz).
+    pub(crate) pond: Cache,
+    /// Corações do carinho no ar (posição em pixel da cena), lidos do mascot a cada `refresh_scene`.
+    pub(crate) hearts: Vec<(u16, u16, bool)>,
     pub(crate) chat: Chat,
     md: HashMap<u64, Md>,
     /// Falas do usuário selecionáveis, pelo índice no chat.
@@ -366,6 +370,8 @@ impl Default for Swamp {
             t0,
             mascot: Mascot::new(0, seed()),
             scene: Cache::new(),
+            pond: Cache::new(),
+            hearts: Vec::new(),
             chat: Chat::default(),
             md: HashMap::new(),
             users: HashMap::new(),
@@ -486,6 +492,12 @@ impl Swamp {
         self.t0.elapsed().as_millis() as u64
     }
 
+    /// Refaz a cena (quadro novo ou coração do carinho que andou).
+    fn refresh_scene(&mut self) {
+        self.hearts = self.mascot.hearts(self.now());
+        self.scene.clear();
+    }
+
     fn next_id(&mut self, what: &str) -> String {
         self.ids += 1;
         format!("{what}-{}", self.ids)
@@ -539,7 +551,7 @@ impl Swamp {
             self.reduced = on;
             let now = self.now();
             self.mascot.set_reduced(on, now, sprite());
-            self.scene.clear();
+            self.refresh_scene();
         }
     }
 
@@ -567,7 +579,8 @@ impl Swamp {
         if dark != self.dark || accent != self.accent {
             self.dark = dark;
             self.accent = accent;
-            self.scene.clear();
+            self.pond.clear();
+            self.refresh_scene();
         }
     }
 
@@ -638,7 +651,7 @@ impl Swamp {
         let before = self.mascot.frame();
         self.mascot.set_activity(a, now, sprite());
         if self.mascot.frame() != before {
-            self.scene.clear();
+            self.refresh_scene();
         }
     }
 
@@ -652,7 +665,7 @@ impl Swamp {
         self.mascot.emote(m, now, sprite());
         // Reação guardada para depois (transição, corações no ar) não muda o quadro: a cena fica.
         if self.mascot.frame() != before {
-            self.scene.clear();
+            self.refresh_scene();
         }
     }
 
@@ -972,7 +985,7 @@ impl Swamp {
                 let now = self.now();
                 self.mascot.set_mood(mood);
                 self.mascot.finish(now, sprite());
-                self.scene.clear();
+                self.refresh_scene();
             }
             if self.chat.session_id != self.saved_id && nilo::session_id_ok(&self.chat.session_id) {
                 self.saved_id = self.chat.session_id.clone();
@@ -1127,7 +1140,7 @@ impl Swamp {
                 if self.visible {
                     let now = self.now();
                     if self.mascot.tick(now, sprite()) {
-                        self.scene.clear();
+                        self.refresh_scene();
                     }
                     // A barra anda no passo dela (não a cada quadro do sapo).
                     if self.bar_animating() {
@@ -1491,11 +1504,9 @@ impl Swamp {
                 }
                 self.last_seen = Instant::now();
                 let now = self.now();
-                let before = self.mascot.frame();
+                // Carinho spammável: todo clique pode soltar corações, então a cena sempre se refaz.
                 self.mascot.pet(now, sprite());
-                if self.mascot.frame() != before {
-                    self.scene.clear();
-                }
+                self.refresh_scene();
                 self.reschedule()
             }
             Msg::Wake => {
@@ -1528,7 +1539,8 @@ impl Swamp {
             Msg::Scale(s) => {
                 if (s - self.scale).abs() > f32::EPSILON && s > 0.0 {
                     self.scale = s;
-                    self.scene.clear();
+                    self.pond.clear();
+                    self.refresh_scene();
                 }
                 Task::none()
             }
@@ -1555,7 +1567,7 @@ impl Swamp {
         self.claude = Some(PathBuf::from(r"C:\Users\dev\.local\bin\claude.exe"));
         self.problem = None;
         self.hold = None;
-        self.scene.clear();
+        self.refresh_scene();
     }
 
     /// Captura (`debug-shot`), tela `n`: cada uma monta um estado sintético da conversa, sem processo.

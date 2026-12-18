@@ -40,6 +40,15 @@ Resumo do que guia as rodadas. Fontes no fim.
 - Kindchenschema: olhos grandes, altos e afastados; boca de 1 glifo; bochecha em cor suave; patinhas curtas. Um sapo já é quase só cabeça.
 - Expressões negativas leves e curtas: o bravinho é fofo, não agressivo. Um erro de rotina não vira drama.
 
+## Fantoche (R6 em diante)
+O Wooglet virou um fantoche de mão em pixel art (pedido de 2026-12-18).
+- **Dobradiça**: o polegar é a mandíbula de baixo, os dedos a de cima. Num fantoche de mão, quem mais se mexe é a parte de cima: falar = a cabeça sobe e mostra o interior da boca, e a cabeça inteira balança para trás junto.
+- **Uma abertura por sílaba**, nunca bater a boca no ritmo da fala; fecha de vez no "m", "b" e "p". Abrir e fechar sem ritmo é o que deixa o boneco robótico.
+- **Erro clássico**: olhar para o teto com a boca escancarada. A cabeça sobe e volta a olhar para a frente, e a boca fecha entre as frases.
+- **Personalidade**: aceno de pulso (a cabeça "quica") nas ênfases.
+- **Em sprite**: cabeça e mandíbula em camadas separadas; poucas bocas bastam (fechada, meia, aberta). Num pacote de 64 × 64, uma abertura só já vende a fala.
+- **Feltro em pixel**: pontilhado ordenado vira ruído em sprite pequeno e pisca na animação. Usar poucos pixels de sombra postos à mão, com a luz vindo de cima à esquerda.
+
 ## Formato dos sprites
 Texto no estilo do formato 3a, com a máscara de papéis do asciiquarium. Diff legível e a mesma fonte para o app e para a página das rodadas.
 
@@ -55,3 +64,8 @@ Texto no estilo do formato 3a, com a máscara de papéis do asciiquarium. Diff l
 - Kindchenschema: https://pmc.ncbi.nlm.nih.gov/articles/PMC8786738
 - Movimento reduzido no Windows: https://learn.microsoft.com/en-gb/windows/win32/winauto/client-area-animation
 - WCAG 2.2.2: https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide
+- Sincronia de fantoche: https://puppetry-arts.wonderhowto.com/how-to/make-puppet-lip-synch-309219
+- Dobradiça e cabeça que volta (patente): https://patents.google.com/patent/US6971943
+- Mandíbula em duas camadas: https://community.adobe.com/questions-529/how-to-animate-a-mouth-in-side-view-70385
+- Sprite falante 64 × 64: https://skalding.itch.io/talking-sprite-template
+- Textura e pontilhado: https://opengameart.org/content/chapter-7-textures-and-dithering

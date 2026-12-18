@@ -13,8 +13,9 @@
 //! frame dur=N [grid=g] eye=v [eyeL=v eyeR=v]  quadro: a grade com os olhos na variante
 //! ```
 //! Para cada variante de olho também sai uma pose `anim eye-<variante>` (1 quadro, na grade
-//! `base`), que o agendador do ocioso usa. Pixels: `.` vazio, `G` corpo, `E` olho, `M` boca, `C` bochecha,
-//! `W` água, `F` efeito, `A` destaque, `P` pupila, `B` boca (tinta escura), `L` linha d'água, `V` vitória-régia, `K` cílios, `R` batom e esmalte.
+//! `base`): `eye-open` é o ocioso no movimento reduzido. Pixels: `.` vazio, `G` corpo, `E` olho, `M` boca, `C` bochecha,
+//! `W` água, `F` efeito, `A` destaque, `P` pupila, `B` boca (tinta escura), `L` linha d'água, `V` vitória-régia, `K` cílios, `R` batom e esmalte,
+//! `D` sombra, `H` luz, `U` barriga, `I` interior da boca, `T` língua, `O` vitória-régia rosa, `Q` sombra da folha rosa, `Y` reflexo na água, `J` luz da folha rosa, `X` lágrima e suor.
 //! Célula com dois papéis vira `▀` com o de baixo na máscara de fundo (`;`).
 
 use std::collections::BTreeMap;
@@ -35,6 +36,16 @@ fn role(c: char) -> Option<char> {
         'V' => 'v',
         'K' => 'k',
         'R' => 'r',
+        'D' => 'd',
+        'H' => 'h',
+        'U' => 'u',
+        'I' => 'i',
+        'T' => 't',
+        'O' => 'o',
+        'Q' => 'q',
+        'Y' => 'y',
+        'J' => 'j',
+        'X' => 'x',
         _ => return None,
     })
 }

@@ -2,6 +2,15 @@
 
 > Atualização: o resultado virou pixel art em meio bloco (6 px por pixel), não ASCII em Cascadia 14 px; ver a `BIBLIA.md`. Caminhos `career-kb/...` estão fora do repo (só referência).
 
+## Redesenho de 2026-12-18 (R6 em diante): fantoche
+Vale este bloco onde ele divergir do brief original abaixo.
+- **Por quê**: o R5 tem cor chapada (um verde só) e desenho simples demais, com cara de sapinho genérico.
+- **Direção**: fantoche de mão em pixel art. A bocona abre na dobradiça ao falar, a cabeça sobe junto e o interior aparece (céu da boca escuro e língua rosa). Feltro com volume (ver `PESQUISA.md`, Fantoche).
+- **Fica**: os olhos da logo ("Olhar emergindo", cúpula 5 × 3 com a pupila à direita, em 1× ou 2× exatos), o nome, a persona, os 13 humores e o contrato de estados da `BIBLIA.md`.
+- **Cresce**: o sapo vai para ~24 × 16 px e a cena acompanha. A vitória-régia fica rosa e com detalhe; o lago segue o wallpaper "Noite no Nilo" (fileiras de traços de vários comprimentos, uma faixa de reflexo mais clara).
+- **Antimetas novas**: lembrar um fantoche famoso (gola de pontas, verde-feltro "clássico", olhos de bolinha de pingue-pongue com fenda); boca grande com lábios de meme (a bocona só existe como dobradiça); olhar para o teto de boca escancarada; textura em pontilhado ordenado (pisca e vira ruído).
+
+## Brief original (2026-12-17)
 Brief montado a partir das respostas do usuário em 2026-12-17. O projeto não tem `PRODUCT.md`; a verdade do produto vem de `ARCHITECTURE.md` e `docs/DESIGN.md`.
 
 1. **Trabalho e público**:

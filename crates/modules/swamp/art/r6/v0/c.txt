@@ -1,0 +1,1115 @@
+# Gerado de um desenho em pixels (examples/px.rs); edite o .px e gere de novo.
+sprite r6-c-palco
+name C · Palco
+note A folha vira o palco do teatrinho: a cabeça aparece por trás da borda e as mãos se apoiam nela.
+note Olhos da logo em 2×; queixo de feltro claro; o corpo fica escondido.
+anim neutro
+frame dur=1000
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+anim falando loop
+frame dur=140
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=110
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=170
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=90
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=150
+|
+:
+;
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....mmmmmmmmmmmmmmmmmmmmmm
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=90
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....iiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=200
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=200
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=260
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+anim dobradica loop
+frame dur=500
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....iiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....mmmmmmmmmmmmmmmmmmmmmm
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...ddbbb................bbb
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddmmmmmmmmmmmmmmmmmmmmmmdd
+;....iiiiiiiiiiiiiiiiiiiiiiii
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=700
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....mmmmmmmmmmmmmmmmmmmmmm
+|   ██████████████████████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....mmmmmmmmmmmmmmmmmmmmmm
+|   ██████████▀▀▀▀▀▀██████████
+:...diiiiiiiiiiiiiiiiiiiiiiiid
+;.............tttttt
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=120
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ██████      ██████
+:.......bbbbbb......bbbbbb
+;
+|     ██████████  ██████████
+:.....bbbbppppbb..bbbbppppbb
+;
+|   ▄███████████████████████▀▄
+:...hhbbbbppppbbbbbbbbppppbbdd
+;...........................b
+|   ▀▀▀▀▀████████████████▀▀▀██
+:...hhhbbbbbbbbbbbbbbbbbbbbbdd
+;...bbccc................ccc
+|   ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀██
+:...ddbbbbbbbbbbbbbbbbbbbbbbdd
+;.....iiiiiiiiiiiiiiiiiiiiii
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...ddiiiiittttttttttttiiiiidd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+frame dur=600
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+anim eye-closed
+frame
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|    ▄▄▄██████▄▄▄▄▄▄██████▄▄▄
+:....hbbbbbbbbbbbbbbbbbbbbbbd
+;
+|   ██▀█████████████████████▀█
+:...hhbbbbbbbbbbbbbbbbbbbbbbbd
+;.....h.....................d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+anim eye-left
+frame
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄▀▀▀▀██▄▄  ▄▄▀▀▀▀██▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.......pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbppppbbbbbbbbppppbbbbd
+;
+|   ██▀█▀▀▀▀████████▀▀▀▀████▀█
+:...hhbbppppbbbbbbbbppppbbbbbd
+;.....h.bbbb........bbbb....d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;
+anim eye-open
+frame
+|
+:
+;
+|
+:
+;
+|
+:
+;
+|       ▄▄▄▄▄▄      ▄▄▄▄▄▄
+:.......bbbbbb......bbbbbb
+;
+|     ▄▄██▀▀▀▀▄▄  ▄▄██▀▀▀▀▄▄
+:.....bbbbbbbbbb..bbbbbbbbbb
+;.........pppp........pppp
+|    ▄██████████▄▄██████████▄
+:....hbbbbppppbbbbbbbbppppbbd
+;
+|   ██▀███▀▀▀▀████████▀▀▀▀██▀█
+:...hhbbbbppppbbbbbbbbppppbbbd
+;.....h...bbbb........bbbb..d
+|   ▀▀▀▀▀████████████████▀▀▀█▀
+:...bbcccbbbbbbbbbbbbbbbbcccdd
+;...mdbbb................bbb.m
+|   █▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█
+:...dmmmmmmmmmmmmmmmmmmmmmmmmd
+;....uuuuuuuuuuuuuuuuuuuuuuuu
+|    ▀▀▀█████████████████▀▀▀▀      ▀▀▀  ▀▀▀▀
+:....duuuuuuuuuuuuuuuuuuuuuud......yyy..yyyw
+;....hbb.................hbb
+| ▄▄▀▀█▀▀███████████████▀▀█▀▀▀▄▄ ▀▀▀▀▀   ▀▀▀
+:.qqhbbbdooooooooooooooohbbbdqqq.yyyyy...yyw
+;...bd.db...............bd.dbo
+|█████▀▀██████▀████▀██████▀▀█████   ▀▀▀▀▀▀
+:qoooooqooooooooooooooooooqoooooq...yyyyyy
+;.....qo......q....q......oq
+| ▀▀▀████████▀██████▀████████▀▀▀  ▀▀▀  ▀▀▀▀▀
+:.qooqoooooooqooooooqoooooooqooq..yyy..yyyyw
+;..qq........o......o........qq
+|▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▀▀   ▀▀▀▀▀▀▀
+:wwww.qqqqqqqqqqqqqqqqqqqqqq..ww...yyyyyyy
+;
+|  ▀▀▀▀▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀   ▀▀▀▀   ▀▀▀  ▀▀▀▀▀
+:..wwwwww...www..wwwwwwww...wwww...yyy..yyyww
+;

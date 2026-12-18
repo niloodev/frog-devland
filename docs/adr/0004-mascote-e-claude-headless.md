@@ -14,6 +14,7 @@ Pedido do usuário: a Swamp Land (I10), com um sapinho de pixel (começou como A
   - nenhum timer de animação;
   - o estado também em texto.
 - **Custo**: até ~6 quadros por segundo do sapo em estado ativo, e a barra da ação em andamento a 4/s só nos primeiros 30 s dela (esperando aprovação, parada).
+- **Atualização (2026-12-18, #212, o fantoche)**: o prazo é o próximo quadro, o fim da histerese (400 ms) ou o passo de um coração do carinho (180 ms, só enquanto há corações). O ocioso é um loop que respira por 2 min depois do último sinal de vida (~75 acordadas por minuto) e então fica parado, acordando só para as raras e o sonolento; sem piscada sorteada; o erro respira e decai em 60 s como os outros loops; o "falando" chega a ~16 quadros por segundo em rajada (média ~7).
 
 ## Claude Code headless
 - **Processo**: `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --permission-mode <modo> --settings <app>\settings.json --append-system-prompt-file <app>\persona.md [--mcp-config <app>\mcp.json]`, com cwd = `%USERPROFILE%\swamp` (o lar do Wooglet).

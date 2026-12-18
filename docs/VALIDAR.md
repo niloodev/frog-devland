@@ -1,5 +1,19 @@
 # Validação visual (acumulada)
 
+## #212: Wooglet fantoche (2026-12-18)
+Conferido por captura (`scripts/visual-check.ps1`, cenário base): só as telas da Swamp Land mudaram. As rodadas de desenho (R6 a R8) estão em `target/swamp/r6.html`, `r7.html` e `r8.html`. Com o app rodando:
+- [ ] **Claro e escuro**: o fantoche atrás da vitória-régia rosa, o lago (traços do wallpaper) até a borda da ilha; no claro, o corpo e a água bem contrastados e o lago não pesando mais que o chat.
+- [ ] **Estados**: pensar, usar ferramentas e falar entram e saem sem piscar; uma ferramenta rápida não troca a animação; trocar de ferramenta (ler → editar → comando) não recomeça nada.
+- [ ] **Carinho spammável**: clicar várias vezes recomeça o afago e solta mais corações, que se somam (até 15 na tela) e sobem sem travar.
+- [ ] **Erro**: o susto uma vez, depois a pose preocupada que respira (e para depois de 60 s).
+- [ ] **Dormir e acordar**: ele afunda atrás do palco e vira o símbolo da logo na água, com o Z; clicar no símbolo acorda: ele volta de trás do palco e se espreguiça.
+- [ ] **Respirar**: parado por uns 30 s, ele respira e pisca sem parecer um tique; sem nada a fazer por 10 min, fica sonolento e parado.
+- [ ] **Animações do Windows desligadas**: poses paradas, sem corações nem respiração.
+- [ ] **Ilha pequena** (2 colunas ou 2-3 linhas da grade, e 125%/150%): estreita, o sapo fica menor (pixel de 4) e nada corta à direita; baixa, a cena fica compacta (sem o céu do alto) e o chat aparece.
+- [ ] **Lago**: depois do sapo, ele esmaece até a borda e repete a faixa de reflexo, sem costura; no claro, não pesa mais que o chat.
+- [ ] **Folha**: toda rosinha e achatada (nada de tutu).
+- [ ] **Parado**: respira uns 2 min e depois fica numa pose parada; raras de vez em quando; sonolento aos 10 min.
+
 ## v1.0.0: qualquer PC de dev (2026-12-18, trabalho autônomo; tarefa #194)
 Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pixel a pixel; inglês, pseudo-idioma e o assistente em claro/escuro. O resto precisa de você com o app rodando:
 - [ ] **Atualizar a sua instalação**: ao abrir a 1.0, a config é migrada (`[nilo]` vira `[dev]`, módulos `dev`/`agents`, `version = 2`, `setup = 1`), nada muda na tela e aparece um toast "Sua configuração foi mantida…". O backup fica em `%APPDATA%\frog-devland\config.toml.antes-v1`.
@@ -17,7 +31,7 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **Sem Android** (máquina sem Android Studio, SDK nem emulador): Dev › Desenvolvimento › Windows e Limpeza não mostram os cartões do Android.
 - [ ] **Task Land**: rolar a página da tarefa com o checklist não deixa mais a linha clara (fantasma) nos checkboxes.
 - [ ] **Janela de configuração**: ícone do sapo na barra de título e na barra de tarefas.
-- [ ] **Wooglet mais vivo**: parado, pisca a cada poucos segundos, olha de lado, e a partir de ~20 s quieto pega mosca, faz ribbit, bolha (uma a cada ~1 min). Sonolento depois de 10 min.
+- [ ] **Wooglet mais vivo**: parado, respira em loop (pisca e olha de lado no meio), e a partir de ~20 s quieto, no fim de uma volta, pega mosca, faz ribbit, bolha (uma a cada ~1 min). Sonolento depois de 10 min.
 - [ ] **Selecionar no Wooglet**: arrastar sobre uma fala (sua ou dele) seleciona; duplo clique pega a palavra; Ctrl+A e Ctrl+C copiam. Negrito, código e listas continuam formatados.
 
 
@@ -31,10 +45,10 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] Chat rolado: as bordas esmaecem (em cima sob o cabeçalho, embaixo perto do sapo) em vez de cortar seco. Em 125%, o sapo com pixels iguais.
 - [ ] Trocar a escala do Windows com a ilha aberta: o sapo continua com pixels iguais. Trocar a cor de destaque: os efeitos da cena acompanham na hora.
 - [ ] Comandos: `/model`, `/permissions`, `/mcp` abrem menu; `/status` mostra o aviso; `/agents` avisa que é só do terminal; digitar `/` não tira o foco da caixa.
-- [ ] Mandar dormir logo depois de uma resposta: o pulo para a água sai inteiro, sem voltar à folha no meio.
+- [ ] Mandar dormir logo depois de uma resposta: o mergulho atrás do palco sai inteiro, sem voltar à folha no meio.
 - [ ] Conversas do Wooglet não aparecem nas Sessões da Claude Land; as de dias anteriores somem dos transcripts (a `memory/` fica); o diário guarda só o que foi pedido ou importa.
 - [ ] Persona: classifica tudo como sapo (pato é impostor), farpa simpática sem repetir bordão; sem farpa em erro, perda de dados ou cansaço; espécie batizada volta no dia seguinte (Catálogo do brejo).
-- [ ] Clicar no sapo: corações e carinha feliz; dormindo, ele acorda **inteiro** (pulo da água) e o carinho vem depois. Mandar mensagem enquanto ele acorda não corta o pulo.
+- [ ] Clicar no sapo: afago e corações; dormindo, ele acorda **inteiro** (o símbolo afunda e ele volta de trás do palco) e o carinho vem depois. Mandar mensagem enquanto ele acorda não corta o acordar.
 - [ ] Emoções no meio: "valeu" deixa apaixonado, "kkk" rindo, teste que passou orgulhoso, erro preocupado; depois de 10 min parado ele fica sonolento.
 - [ ] Teclado: com a caixa vazia, 1 roda, 2 "sempre", Esc não roda; lista do `/` flutua sobre a caixa (sombra na GPU, linha marcada, setas, Tab completa, Enter usa).
 - [ ] Enter com turno em andamento põe na fila; "Tirar" devolve o texto à caixa.
