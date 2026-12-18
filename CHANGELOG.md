@@ -27,3 +27,10 @@ Frog Devland stops assuming one particular PC and works on any Windows 11 develo
 ### Fixed
 - A test instance can no longer take over the installed instance's status line, autostart entry or MCP registration.
 - The status line installed by the app no longer replaces another program's line without asking.
+- Without Android Studio, SDK or emulators, the Android cards are hidden instead of showing "not found".
+- Scrolling no longer leaves a thin light line behind edge-to-edge icons (Task Land checklist).
+- The setup window shows the app icon.
+
+### Wooglet
+- Livelier when idle: blinks, looks around, catches flies and ribbits more often (still sleepy after 10 quiet minutes).
+- Each message has a Copy button on hover (text in the chat can't be selected).

@@ -202,6 +202,8 @@ pub enum Msg {
     Fill(String),
     /// Link do Markdown.
     Url(markdown::Uri),
+    /// Copiar o texto de uma fala (índice no chat, texto inteiro; o do Wooglet em Markdown cru).
+    Copy(usize, String),
     /// Clique no sapo: carinho (corações).
     Pet,
     /// Clique no sapo dormindo.
@@ -264,6 +266,8 @@ pub struct Swamp {
     md: HashMap<u64, Md>,
     /// O plano pendente em Markdown: (pedido, resumo de 8 linhas, inteiro).
     plan_md: Option<(String, markdown::Content, markdown::Content)>,
+    /// Última fala copiada (o botão vira ✓ até outra cópia).
+    pub(crate) copied: Option<usize>,
     pub(crate) composer: text_editor::Content,
     pub(crate) focused: bool,
     visible: bool,
@@ -343,6 +347,7 @@ impl Default for Swamp {
             chat: Chat::default(),
             md: HashMap::new(),
             plan_md: None,
+            copied: None,
             composer: text_editor::Content::new(),
             focused: false,
             visible: true,
@@ -1395,6 +1400,10 @@ impl Swamp {
                 self.composer = text_editor::Content::with_text(&format!("{cmd} "));
                 self.composer.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
                 Task::none()
+            }
+            Msg::Copy(i, text) => {
+                self.copied = Some(i);
+                iced::clipboard::write(text)
             }
             Msg::Url(u) => {
                 let u = u.to_string();

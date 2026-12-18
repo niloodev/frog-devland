@@ -20,11 +20,12 @@ const PLAN_MAX: f32 = 320.0;
 const MONO: iced::Font = iced::Font::with_name("Cascadia Mono");
 
 fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
-    bubble_in(l, w, mine, false, content)
+    bubble_in(l, w, mine, false, content, None)
 }
 
 /// `queued`: a fala na fila fica a 60% e com contorno terciário (o iced não faz tracejado).
-fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
+/// `copy`: botão "Copiar" no canto, só com o mouse sobre a fala (o texto do iced não é selecionável).
+fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a, Msg>, copy: Option<(Msg, bool)>) -> Element<'a, Msg> {
     // A fala do usuário: no escuro um degrau de controle; no claro, a superfície elevada com contorno.
     let (bg, stroke) = match (mine, l.dark) {
         (true, true) => (l.control_fill()[1], l.card_stroke()),
@@ -32,6 +33,20 @@ fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a
         _ => (l.card(), l.card_stroke()),
     };
     let (bg, stroke) = if queued { (Color { a: bg.a * 0.6, ..bg }, l.text_tertiary()) } else { (bg, stroke) };
+    let content: Element<'a, Msg> = match copy {
+        Some((m, done)) => {
+            let (icon, tip) = if done { (icons::CHECK, t!("Copiado", "Copied")) } else { (icons::COPY, t!("Copiar", "Copy")) };
+            // Fundo da própria fala: o botão fica legível por cima do texto.
+            let chip = container(kit::tip(l, kit::icon_button(l, icon, l.text_secondary(), Some(m)), tip)).style(move |_| container::Style {
+                background: Some(Background::Color(bg)),
+                border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() },
+                ..Default::default()
+            });
+            let top = container(chip).align_right(Length::Fill).align_top(Length::Fill);
+            iced::widget::hover(content, top)
+        }
+        None => content,
+    };
     let b = container(content).padding([8, 12]).max_width(w * BUBBLE_FRAC).style(move |_| container::Style {
         background: Some(Background::Color(bg)),
         border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke },
@@ -365,12 +380,15 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
                 if *queued {
                     c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, t!("Na fila: vai depois desta resposta", "Queued: goes after this reply")).color(l.text_tertiary())).push(button(ui::caption(l, t!("Tirar", "Remove")).color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
                 }
-                bubble_in(l, w, true, *queued, c.into())
+                bubble_in(l, w, true, *queued, c.into(), Some((Msg::Copy(i, text.clone()), s.copied == Some(i))))
             }
-            Item::Woo { id, text } => match s.md_of(*id) {
-                Some(m) => bubble(l, w, false, md(m, md_settings(l))),
-                None => bubble(l, w, false, ui::body(l, text.as_str()).into()),
-            },
+            Item::Woo { id, text } => {
+                let body: Element<'a, Msg> = match s.md_of(*id) {
+                    Some(m) => md(m, md_settings(l)),
+                    None => ui::body(l, text.as_str()).into(),
+                };
+                bubble_in(l, w, false, false, body, Some((Msg::Copy(i, text.clone()), s.copied == Some(i))))
+            }
             Item::Tools(rows) => tool_rows(s, l, rows),
             Item::Card(c) => card(s, l, c, has_text),
             Item::Notice { tone, title, text, undo } => {

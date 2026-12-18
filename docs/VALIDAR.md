@@ -14,6 +14,11 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **Agente no WSL**: o app não registra a ponte; dentro do WSL, rodar `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` e chamar `tasks_list_boards`.
 - [ ] **Aviso de versão nova**: com `updates = true`, nada acontece enquanto a release do GitHub for igual ou mais antiga (só uma linha no log).
 - [ ] **Instância de teste** (`scripts/run-dev.ps1`): sobe ao lado da sua, sem atalhos globais, MCP na 7458; `scripts/guard.ps1` não acusa nada.
+- [ ] **Sem Android** (máquina sem Android Studio, SDK nem emulador): Dev › Desenvolvimento › Windows e Limpeza não mostram os cartões do Android.
+- [ ] **Task Land**: rolar a página da tarefa com o checklist não deixa mais a linha clara (fantasma) nos checkboxes.
+- [ ] **Janela de configuração**: ícone do sapo na barra de título e na barra de tarefas.
+- [ ] **Wooglet mais vivo**: parado, pisca a cada poucos segundos, olha de lado, e a partir de ~20 s quieto pega mosca, faz ribbit, bolha (uma a cada ~1 min). Sonolento depois de 10 min.
+- [ ] **Copiar no Wooglet**: passar o mouse numa fala (sua ou dele) mostra o botão de copiar no canto; copia o texto inteiro (o dele em Markdown) e vira ✓.
 
 
 ## I10: Swamp Land (2026-12-17)
