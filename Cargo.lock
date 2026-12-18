@@ -2423,6 +2423,7 @@ name = "setup"
 version = "0.7.2"
 dependencies = [
  "agents",
+ "claude",
  "frog-devland-config",
  "frog-devland-env",
  "frog-devland-i18n",

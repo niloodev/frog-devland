@@ -734,6 +734,19 @@ fn watch_files(d: &watch::Dirs) -> impl iced::futures::Stream<Item = Msg> + use<
     })
 }
 
+/// Status line do Claude Code no Windows, para o assistente de configuração: como está hoje. Bloqueia (disco).
+pub fn statusline_state() -> Result<settings::Line, String> {
+    read_line()
+}
+
+/// Liga a nossa status line no Claude Code do Windows (backup e a anterior guardada, como na ilha). Bloqueia.
+pub fn statusline_on() -> Result<(), String> {
+    let local = data::paths::local().ok_or(t!("pasta de dados indisponível", "data folder unavailable"))?;
+    settings::turn_on(&local, &settings::windows()?).map(|_| ())
+}
+
+pub use settings::Line as StatusLine;
+
 #[cfg(test)]
 mod tests {
     use super::*;

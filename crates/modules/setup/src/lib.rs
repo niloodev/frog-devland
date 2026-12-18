@@ -117,6 +117,10 @@ pub enum Msg {
     Monitor(usize),
     /// Avisar quando sair versão nova.
     Updates(bool),
+    /// Status line do Claude Code hoje (lida fora da UI).
+    StatusLineRead(Option<claude::StatusLine>),
+    /// Ligar a nossa status line (limites na ilha dos agentes).
+    StatusLine(bool),
     /// Resultado do "Aplicar".
     Applied(Vec<Line>),
     /// Ação de manutenção.
@@ -136,6 +140,8 @@ pub struct Setup {
     pub(crate) dir: PathBuf,
     pub(crate) mcp_port: u16,
     pub(crate) had_token: bool,
+    /// Status line do Claude Code hoje (`None` = não deu para ler).
+    pub(crate) statusline: Option<claude::StatusLine>,
     pub(crate) busy: bool,
     pub(crate) report: Vec<Line>,
     pub(crate) applied: bool,
@@ -172,13 +178,15 @@ impl Setup {
             dir,
             mcp_port: cfg.mcp.port,
             had_token: !cfg.mcp.token.is_empty(),
+            statusline: None,
             busy: false,
             report: Vec::new(),
             applied: false,
             close: false,
             debug: false,
         };
-        (s, bg(|| Msg::Detected(Box::new(frog_devland_env::detect()))))
+        let line = bg(|| Msg::StatusLineRead(claude::statusline_state().ok()));
+        (s, Task::batch([bg(|| Msg::Detected(Box::new(frog_devland_env::detect()))), line]))
     }
 
     /// Telas do roteiro de capturas (`debug-shot`): um passo por tela.
@@ -199,6 +207,7 @@ impl Setup {
             self.d.fill_from_env(&env, self.mode);
             self.d.projects = r"C:\Users\dev\projects".into();
         }
+        self.statusline = Some(claude::StatusLine::None);
         self.env = Some(env);
         self.debug = true;
         self.step = i.min(self.steps().len() - 1);
@@ -323,6 +332,17 @@ impl Setup {
                 if let Some(x) = self.d.islands.get_mut(i) {
                     *x = on;
                 }
+                Task::none()
+            }
+            Msg::StatusLineRead(_) if self.debug => Task::none(),
+            Msg::StatusLineRead(l) => {
+                // Sem status line (ou já a nossa): ligada por padrão. A de outro programa só se a pessoa pedir.
+                self.d.statusline = matches!(l, Some(claude::StatusLine::None | claude::StatusLine::Ours));
+                self.statusline = l;
+                Task::none()
+            }
+            Msg::StatusLine(on) => {
+                self.d.statusline = on;
                 Task::none()
             }
             Msg::Updates(on) => {

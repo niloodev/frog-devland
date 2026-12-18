@@ -31,7 +31,7 @@ impl Item {
         let label = match s.module.as_str() {
             "tasks" => "Task Land",
             "nilo" => "Dev",
-            "claude" => "Claude Land",
+            "claude" => "Agent Land",
             "swamp" => "Swamp Land",
             _ => t!("Ilha", "Island"),
         };

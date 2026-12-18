@@ -161,6 +161,19 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
             Kind::Codex => env.codex.as_deref(),
         };
         let rows = match exe {
+            Some(p) if k == Kind::Claude => {
+                let sub = match &s.statusline {
+                    Some(claude::StatusLine::Other(cmd)) => fmt(t!("Você usa outra: \"{}\". Ligar troca (a sua fica guardada para voltar)", "You use another one: \"{}\". Turning on replaces it (yours is kept to restore)"), &[&cmd.chars().take(40).collect::<String>()]),
+                    Some(claude::StatusLine::Ours) => t!("Já ligada", "Already on").to_owned(),
+                    _ => t!("Mostra os limites de uso na Agent Land", "Shows usage limits in Agent Land").to_owned(),
+                };
+                vec![
+                    row(l, icons::ROBOT, t!("Encontrado", "Found"), p.display(), None),
+                    row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
+                    row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), k.skills_dir(std::path::Path::new("~")).display(), Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
+                    row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), sub, Some(switch(s.d.statusline, Msg::StatusLine))),
+                ]
+            }
             Some(p) => vec![
                 row(l, icons::ROBOT, t!("Encontrado", "Found"), p.display(), None),
                 row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),

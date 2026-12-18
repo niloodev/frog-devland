@@ -48,6 +48,8 @@ pub struct Draft {
     pub monitor: &'static str,
     /// Avisar quando sair versão nova.
     pub updates: bool,
+    /// Ligar a nossa status line no Claude Code (limites na ilha dos agentes).
+    pub statusline: bool,
 }
 
 fn known(v: &str, list: &[&'static str]) -> &'static str {
@@ -74,6 +76,7 @@ impl Draft {
             islands: ISLANDS.map(has),
             monitor: known(monitor, &["primary", "secondary", "all"]),
             updates: cfg.updates,
+            statusline: false,
         }
     }
 
@@ -87,6 +90,7 @@ impl Draft {
             self.distro = env.default_distro().unwrap_or_default().to_owned();
         }
         let found = [env.claude.is_some(), env.codex.is_some()];
+        self.statusline &= found[0];
         for (i, f) in found.iter().enumerate() {
             self.mcp[i] &= f;
             self.skill[i] &= f;
@@ -215,6 +219,12 @@ pub(crate) fn apply(d: &Draft, mode: Mode, orig: [bool; 4], had_token: bool, env
     // O token que vale agora (o novo, ou o que já estava na config).
     let current = token.filter(|t| !t.is_empty()).or_else(|| frog_devland_config::load(dir).ok().map(|l| l.config.mcp.token).filter(|t| !t.is_empty()));
     agents(env, d.mcp, d.skill, port, current.as_deref(), &mut out);
+    if d.statusline && env.claude.is_some() && !matches!(claude::statusline_state(), Ok(claude::StatusLine::Ours)) {
+        match claude::statusline_on() {
+            Ok(()) => out.push(line(true, t!("Status line do Claude Code ligada (a anterior foi guardada)", "Claude Code status line turned on (the previous one was saved)").into())),
+            Err(e) => out.push(line(false, fmt(t!("Status line não ligada: {}", "Status line not turned on: {}"), &[&e]))),
+        }
+    }
     out
 }
 
