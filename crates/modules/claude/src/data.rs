@@ -1,6 +1,7 @@
 //! Leituras fora da UI: status da status line, plano da conta, sessões vivas, resumo de uso e avisos.
 use crate::index::{self, Index, Session};
 use claude_status::{Status, Window};
+use frog_devland_win::system::LocalTime;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -360,7 +361,12 @@ pub fn write_alerts(data: &Path, a: &Alerts) {
 
 /// Hora local de um instante: "15:30" se hoje, "amanhã 09:00", ou "qui 09:00".
 pub fn when(ts: i64, now: i64) -> String {
-    let (Some(t), Some(n)) = (frog_devland_win::system::local_time(ts), frog_devland_win::system::local_time(now)) else { return String::new() };
+    when_in(ts, now, frog_devland_win::system::local_time)
+}
+
+/// [`when`] com o relógio de parede dado (`local_time`, ou [`utc_time`] nos dados fixos).
+pub fn when_in(ts: i64, now: i64, clock: fn(i64) -> Option<LocalTime>) -> String {
+    let (Some(t), Some(n)) = (clock(ts), clock(now)) else { return String::new() };
     let day = |y: u16, m: u8, d: u8| index::days_from_civil(y as i64, m as i64, d as i64);
     let (dt, dn) = (day(t.year, t.month, t.day), day(n.year, n.month, n.day));
     let hm = format!("{:02}:{:02}", t.hour, t.minute);
@@ -373,10 +379,36 @@ pub fn when(ts: i64, now: i64) -> String {
     }
 }
 
+/// Hora UTC de um instante (dados fixos: o mesmo texto em qualquer fuso). `None` fora de 1970..=9999.
+#[cfg(any(test, feature = "fixture"))]
+pub fn utc_time(secs: i64) -> Option<LocalTime> {
+    // Inverso do `index::days_from_civil` (Howard Hinnant).
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = u16::try_from(yoe + era * 400 + i64::from(m <= 2)).ok().filter(|y| (1970..=9999).contains(y))?;
+    Some(LocalTime { year, month: m as u8, day: (doy - (153 * mp + 2) / 5 + 1) as u8, hour: (rem / 3600) as u8, minute: (rem % 3600 / 60) as u8 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn utc_clock() {
+        let t = index::parse_ts("2026-03-10T14:30:00Z").expect("data válida");
+        assert_eq!(utc_time(t), Some(LocalTime { year: 2026, month: 3, day: 10, hour: 14, minute: 30 }));
+        assert_eq!(utc_time(index::parse_ts("2024-02-29T23:59:00Z").expect("bissexto")).map(|t| (t.month, t.day, t.minute)), Some((2, 29, 59)));
+        assert_eq!(when_in(t + 2 * 3600 + 1800, t, utc_time), "17:00");
+        assert_eq!(when_in(t - 86_400, t, utc_time), "ontem 14:30");
+        assert_eq!(when_in(t + 3 * 86_400, t, utc_time), "sex 14:30", "2026-03-13 é sexta");
+    }
 
     #[test]
     fn wsl_paths() {

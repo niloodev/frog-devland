@@ -1,6 +1,6 @@
 # Módulos de ilha
 
-Cada `[[island]]` mostra um módulo (`module = "<id>"`). Contrato informal (sem trait ainda). Teclado: `keyboard_wanted()`/`keyboard_lost()` quando o módulo tem campo de texto.
+Cada `[[island]]` mostra um módulo (`module = "<id>"`; no arquivo da v1.0, `dev` = `nilo` e `agents` = `claude`: `module_id`). Capturas (`debug-shot`): `debug_steps()`, `debug_step(i)` e, com a feature `fixture`, `fixture(cenário)` (dados fixos; ver `tests/visual/README.md`). Contrato informal (sem trait ainda). Teclado: `keyboard_wanted()`/`keyboard_lost()` quando o módulo tem campo de texto.
 
 | Item | Forma |
 |---|---|
@@ -17,4 +17,4 @@ Cada `[[island]]` mostra um módulo (`module = "<id>"`). Contrato informal (sem 
 | `claude` (Claude Land) | ✅ I9 (`crates/modules/claude`; exe `frog-statusline`) | `status.json` da status line do Claude Code, `~/.claude/projects/**/*.jsonl` (índice incremental) (sem as do lar do Wooglet) + `\\wsl.localhost\<distro>\<home>\.claude\projects` (só com a distro rodando), `~/.claude/sessions`, plano do `.credentials.json` (só tipo e tier); lê e grava a `statusLine` do `settings.json` (Windows e WSL), `pins.json` | nenhum timer; vigia `devland-claude-watch` (+ notify), `devland-io` (índice, settings, pins, `wsl --list --running`), `devland-wait` (reset de cada janela; erro de 8 s), `devland-menu`, `devland-launch` (toasts, retomar); `window::frames` só animando |
 | `swamp` (Swamp Land) | ◐ I10 (`crates/modules/swamp`; exe `frog-swamp-hook`) | stream-json de um `claude -p` (cwd = lar do Wooglet (`app::swamp_home`)), `sessao.json` do dia, sprite embutido | `devland-swamp-out`/`-in` (sessão aberta), `devland-swamp-clock` (dorme até o próximo prazo; oculta: só o do sono), `devland-io` (lar, config do app, `claude.exe`, sessão do dia, Desfazer do "Sempre permitir"); conversa nova: transcripts dos dias anteriores saem no pool do iced, `devland-menu` (cabeçalho), `devland-launch` (pasta do lar, links); `window::frames` só segurando |
 
-Módulo novo: crate em `crates/modules/<x>`, id em `frog_devland_config::MODULES`, ramo no `view`/`subscription` do app, `SUMMARY.md` e uma linha aqui.
+Módulo novo: crate em `crates/modules/<x>`, id em `frog_devland_config::MODULES`, ramo no `view`/`subscription` do app, `debug_steps`/`debug_step` e a feature `fixture` (no `debug-shot = [...]` de `app/frog-devland/Cargo.toml`), `SUMMARY.md` e uma linha aqui.

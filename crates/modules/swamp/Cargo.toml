@@ -19,3 +19,7 @@ workspace = true
 [dev-dependencies]
 ttf-parser = "0.25"
 base64 = "0.22"
+
+[features]
+# Dados fixos para as capturas comparáveis do `debug-shot`.
+fixture = []

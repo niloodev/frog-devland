@@ -27,11 +27,12 @@ fn shot_dir() -> Option<&'static std::path::Path> {
 
 /// Cenário de dados fixos (`DEVLAND_FIXTURE`, 1–32 de `a-z0-9-`); só vale com a pasta de capturas.
 #[cfg(feature = "debug-shot")]
-#[allow(dead_code)] // usado pelo roteiro de dados fixos (E1)
 pub fn fixture() -> Option<&'static str> {
     static F: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
         shot_dir()?;
+        // Só numa instância de teste: dados fixos nunca rodam com as pastas da padrão.
+        frog_devland_win::app::instance()?;
         let v = std::env::var("DEVLAND_FIXTURE").ok()?;
         ((1..=32).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')).then_some(v)
     })
@@ -40,21 +41,18 @@ pub fn fixture() -> Option<&'static str> {
 
 /// Ver acima (feature desligada: nunca).
 #[cfg(not(feature = "debug-shot"))]
-#[allow(dead_code)]
 pub fn fixture() -> Option<&'static str> {
     None
 }
 
 /// O roteiro de capturas está ligado (há pasta de capturas)?
 #[cfg(feature = "debug-shot")]
-#[allow(dead_code)]
 pub fn active() -> bool {
     shot_dir().is_some()
 }
 
 /// Ver acima (feature desligada: nunca).
 #[cfg(not(feature = "debug-shot"))]
-#[allow(dead_code)]
 pub fn active() -> bool {
     false
 }

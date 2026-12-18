@@ -1,10 +1,10 @@
 # nilo — resumo (ilha Dev)
-`module = "nilo"`. Trilho: Geral · Desenvolvimento · Projetos · Docker · Processos · Limpeza · ⚙ Opções; painéis de `frog-devland-ui::kit`. Sem `unsafe` (FFI em `frog-devland-win`). `mcp_snapshot(seção)` = o que já está em memória, em JSON, para o MCP.
+`module = "dev"` (aceita `nilo`). Trilho: Geral · Desenvolvimento · Projetos · Docker · Processos · Limpeza · ⚙ Opções; painéis de `frog-devland-ui::kit`. Sem `unsafe` (FFI em `frog-devland-win`). `mcp_snapshot(seção)` = o que já está em memória, em JSON, para o MCP.
 
 | Item | Forma | Nota |
 |---|---|---|
 | `Nilo::configure(&cfg, Ctx)` | `Ctx{dir, island, islands, mcp, mode, backdrop, renderer}` | o que as Opções precisam fora do `[nilo]`; distro nova é reconfirmada |
-| `Tab`, `TAB_COUNT`, `jump_to_tab` | `General/Dev/Docker/Projects/Cleanup/Processes/Options` | indicador desliza 220 ms; `jump_to_tab` só no `debug-shot` |
+| `Tab`, `TAB_COUNT`, `debug_steps`/`debug_step(i)`, `fixture(cenário)` | `General/Dev/Docker/Projects/Cleanup/Processes/Options` | indicador desliza 220 ms; capturas (`debug-shot`): 11 telas (abas e sub-abas, sem deslize); feature `fixture` = dados fixos e fictícios, relógio parado, troca de aba sem ler o sistema |
 | `Msg` | `Sample/Frame/Tab/…/Measured/Ports/HoldStart(Target)/HoldEnd/Docker/Android/Projects/Dev/Cleanup/Procs/Options`, `AskWooglet(texto)` (o app entrega à Swamp Land; não chega ao `update`) | `windows_changed()` (o app repassa `winevents::Event::Windows`); `keyboard_wanted()` / `keyboard_lost()` (teclado só na pesquisa; ver ARCHITECTURE) |
 | `hold::Target` | `Wsl/Container/Project/Emulator/Process(pid)/Caches/Prune/Wipe(avd)/Group(exe)` | um por vez; segurar 0,9 s; soltar/sair cancela; botões de `frog_devland_ui::hold` |
 | `wsl_ready()` / `WSL_READY` | `vmmemWSL` + distro rodando + não desligando | única condição para `wsl -d`/`\\wsl.localhost`; threads de leitura abortam se cair |

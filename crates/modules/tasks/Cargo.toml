@@ -15,3 +15,7 @@ png = "0.18"
 
 [lints]
 workspace = true
+
+[features]
+# Dados fixos para as capturas comparáveis do `debug-shot`.
+fixture = []

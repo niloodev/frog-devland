@@ -277,6 +277,8 @@ pub struct Tasks {
     hidden: bool,
     width: f32,
     dark: bool,
+    /// Dados fixos das capturas (`fixture`): o quadro é montado uma vez e a leitura do disco é ignorada.
+    fixed: bool,
 }
 
 impl Tasks {
@@ -575,6 +577,7 @@ impl Tasks {
     /// Aplica uma mensagem.
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
+            Msg::Loaded(..) if self.fixed => {}
             Msg::Loaded(s, warn, writable) => {
                 self.writable = writable;
                 self.loading = false;
@@ -886,8 +889,56 @@ fn deleted_images(s: &Store, op: &Op) -> Vec<String> {
 }
 
 impl Tasks {
-    /// Depuração (`debug-shot`), pelo passo `n`: quadro, painel da 1ª tarefa, "Nova tarefa" aberta, arrasto parado.
-    pub fn debug_open(&mut self, n: usize) -> Task<Msg> {
+    /// Telas do roteiro de capturas (`debug-shot`): quadro, painel da 1ª tarefa, "Nova tarefa", arrasto parado.
+    pub fn debug_steps(&self) -> usize {
+        4
+    }
+
+    /// Dados fixos para capturas comparáveis: um quadro fictício em memória, hoje = 2026-12-12, sem
+    /// gravar nada. Idempotente (o quadro é refeito igual, com os mesmos ids).
+    #[cfg(feature = "fixture")]
+    pub fn fixture(&mut self, _scenario: &str) {
+        use store::{Op, Priority, Tone};
+        if self.fixed {
+            return;
+        }
+        // Criadas em 01/12/2026 (instante fixo: a data aparece no painel).
+        const AT: u64 = 1_796_126_400;
+        self.fixed = true;
+        let mut s = Store::new();
+        let b = s.active_board().map(|b| b.id).unwrap_or_default();
+        let _ = s.apply(Op::UpdateBoard { board: b, name: Some("Produto".into()), emoji: Some("🚀".into()) }, AT);
+        let cols: Vec<u64> = s.active_board().map(|b| b.columns.iter().map(|c| c.id).collect()).unwrap_or_default();
+        let front = s.apply(Op::CreateLabel { board: b, name: "front".into(), tone: Some(Tone::Blue) }, AT).ok();
+        let back = s.apply(Op::CreateLabel { board: b, name: "back".into(), tone: Some(Tone::Orange) }, AT).ok();
+        let task = |s: &mut Store, col: usize, title: &str, body: &str, labels: Vec<Option<u64>>, priority: Option<Priority>, due: Option<&str>| {
+            let column = cols.get(col).copied().unwrap_or_default();
+            let labels = Some(labels.into_iter().flatten().collect());
+            s.apply(Op::CreateTask { column, title: title.into(), body: (!body.is_empty()).then(|| body.into()), index: None, labels, priority, due: due.and_then(Date::parse) }, AT).ok()
+        };
+        let t1 = task(&mut s, 0, "Loja - Revisar o checkout", "## Contexto\nO botão de pagar some no **celular**.\n\n- Conferir no Safari\n- Conferir no Chrome", vec![front], Some(Priority::High), Some("2026-12-15"));
+        task(&mut s, 0, "API - Paginar pedidos", "", vec![back], Some(Priority::Medium), None);
+        task(&mut s, 0, "Escrever o changelog", "", vec![], None, Some("2026-12-10"));
+        task(&mut s, 1, "App - Tela de login", "Fluxo com e-mail e código.", vec![front, back], Some(Priority::Urgent), None);
+        task(&mut s, 2, "Configurar o CI", "", vec![back], None, None);
+        if let Some(t) = t1 {
+            for (text, done) in [("Reproduzir o erro", true), ("Corrigir o layout", false), ("Testar no celular", false)] {
+                if let Ok(c) = s.apply(Op::AddCheck { task: t, text: text.into() }, AT) {
+                    let _ = s.apply(Op::UpdateCheck { task: t, check: c, text: None, done: Some(done) }, AT);
+                }
+            }
+        }
+        self.store = Some(s);
+        self.loading = false;
+        self.writable = false;
+        self.today = Date::parse("2026-12-12");
+        self.error = None;
+        self.hold = None;
+        self.searching = false;
+    }
+
+    /// Vai para a tela `n` do roteiro (`debug-shot`): quadro, painel da 1ª tarefa, "Nova tarefa" aberta, arrasto parado.
+    pub fn debug_step(&mut self, n: usize) -> Task<Msg> {
         let first = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.iter().flat_map(|c| c.tasks.iter()).next()).map(|t| t.id);
         let col = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.first()).map(|c| c.id);
         // Cada passo começa sem arrasto (o simulado do passo 3 não fica pendurado).

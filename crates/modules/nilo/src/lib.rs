@@ -6,6 +6,8 @@ mod android;
 mod cleanup;
 mod dev;
 mod docker;
+#[cfg(feature = "fixture")]
+mod fixture;
 mod general;
 mod hold;
 mod mcp;
@@ -79,6 +81,41 @@ const TABS: [Tab; 7] = [Tab::General, Tab::Dev, Tab::Projects, Tab::Docker, Tab:
 const RAIL_FOOTER: usize = 0;
 /// Número de abas.
 pub const TAB_COUNT: usize = TABS.len();
+
+/// Uma tela do roteiro de capturas: aba, com a sub-aba/lado quando há.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Tab(Tab),
+    Dev(dev::Sub),
+    Projects(projects::Side),
+    Procs(procs::Sub),
+}
+
+impl Step {
+    fn tab(self) -> Tab {
+        match self {
+            Self::Tab(t) => t,
+            Self::Dev(_) => Tab::Dev,
+            Self::Projects(_) => Tab::Projects,
+            Self::Procs(_) => Tab::Processes,
+        }
+    }
+}
+
+/// Roteiro de capturas (`debug_step`): todas as abas e sub-abas, na ordem do trilho.
+const STEPS: [Step; 11] = [
+    Step::Tab(Tab::General),
+    Step::Dev(dev::Sub::Wsl),
+    Step::Dev(dev::Sub::Windows),
+    Step::Projects(projects::Side::Wsl),
+    Step::Projects(projects::Side::Windows),
+    Step::Tab(Tab::Docker),
+    Step::Procs(procs::Sub::Apps),
+    Step::Procs(procs::Sub::Procs),
+    Step::Procs(procs::Sub::Services),
+    Step::Tab(Tab::Cleanup),
+    Step::Tab(Tab::Options),
+];
 
 /// Mensagens do módulo.
 #[derive(Debug, Clone)]
@@ -221,6 +258,8 @@ pub struct Nilo {
     copies: usize,
     /// Largura da janela (DIP; 0 = desconhecida): grades viram 1 coluna em janela estreita.
     width: f32,
+    /// Dados fixos (feature `fixture`): trocar de aba não lê o sistema nem relista janelas.
+    frozen: bool,
 }
 
 impl Default for Nilo {
@@ -257,6 +296,7 @@ impl Default for Nilo {
             avail: 0.0,
             copies: 1,
             width: 0.0,
+            frozen: false,
         }
     }
 }
@@ -413,6 +453,10 @@ impl Nilo {
 
     /// Aplica uma mensagem.
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
+        // Dados fixos (capturas): só medidas e quadros passam; nenhum clique age no sistema de verdade.
+        if self.frozen && !matches!(msg, Msg::Measured(..) | Msg::Frame(_)) {
+            return Task::none();
+        }
         match msg {
             Msg::Sample(s) => return self.on_sample(s),
             Msg::Frame(at) => return self.on_frame(at),
@@ -571,6 +615,9 @@ impl Nilo {
 
     /// Janelas de topo mudaram (`winevents::Event::Windows`): relista os apps da barra.
     pub fn windows_changed(&mut self) -> Task<Msg> {
+        if self.frozen {
+            return Task::none();
+        }
         self.procs.update(procs::Msg::WindowsChanged, self.options.ctx.mode).map(Msg::Procs)
     }
 
@@ -735,10 +782,37 @@ impl Nilo {
         self.procs.typing = false;
     }
 
-    /// Vai direto (sem deslize) para a aba `i` (capturas de depuração).
-    pub fn jump_to_tab(&mut self, i: usize) -> Task<Msg> {
-        let t = self.update(Msg::Tab(TABS[i.min(TABS.len() - 1)]));
+    /// Telas do roteiro de capturas (abas e sub-abas).
+    pub fn debug_steps(&self) -> usize {
+        STEPS.len()
+    }
+
+    /// Vai direto (sem deslize nem "segurar") para a tela `i` do roteiro. Com dados fixos, só troca a
+    /// aba; sem eles, lê o que a aba pede, como um clique.
+    pub fn debug_step(&mut self, i: usize) -> Task<Msg> {
+        let step = STEPS[i.min(STEPS.len() - 1)];
+        let t = if self.frozen {
+            match step {
+                Step::Tab(_) => {}
+                Step::Dev(s) => self.dev.sub = s,
+                Step::Projects(s) => self.projects.side = s,
+                Step::Procs(s) => self.procs.sub = s,
+            }
+            self.tab = step.tab();
+            Task::none()
+        } else {
+            // Sub-aba antes da aba: a leitura ao abrir já vale para ela.
+            let sub = match step {
+                Step::Tab(_) => Task::none(),
+                Step::Dev(s) => self.update(Msg::Dev(dev::Msg::Sub(s))),
+                Step::Projects(s) => self.update(Msg::Projects(projects::Msg::Side(s))),
+                Step::Procs(s) => self.update(Msg::Procs(procs::Msg::Sub(s))),
+            };
+            Task::batch([sub, self.update(Msg::Tab(step.tab()))])
+        };
         self.tab_at = None;
+        self.hold = None;
+        self.procs.typing = false;
         t
     }
 
@@ -1072,6 +1146,22 @@ mod tests {
         let _ = n.update(Msg::Frame(t + TAB_ANIM));
         assert_eq!(n.tab_pos(), tab_index(Tab::Dev) as f32);
         assert!(n.tab_at.is_none());
+    }
+
+    #[test]
+    fn debug_steps_cover_every_tab_without_slide() {
+        let mut n = Nilo::default();
+        assert!(TABS.iter().all(|t| STEPS.iter().any(|s| s.tab() == *t)), "toda aba no roteiro");
+        assert_eq!(n.debug_steps(), STEPS.len());
+        for (i, s) in STEPS.iter().enumerate() {
+            let _ = n.debug_step(i);
+            assert_eq!(n.tab, s.tab());
+            assert!(n.tab_at.is_none() && n.hold.is_none(), "tela {i}: sem deslize nem segurar");
+        }
+        let _ = n.debug_step(2);
+        assert_eq!(n.dev.sub, dev::Sub::Windows);
+        let _ = n.debug_step(99);
+        assert_eq!(n.tab, Tab::Options, "além do fim: a última");
     }
 
     #[test]

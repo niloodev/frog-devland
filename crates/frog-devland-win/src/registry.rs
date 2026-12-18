@@ -99,11 +99,45 @@ pub struct Distro {
     pub name: String,
     /// Pasta do disco (`ext4.vhdx`).
     pub base: PathBuf,
+    /// Versão do WSL (1 ou 2; 2 se ausente).
+    pub version: u8,
+    /// É a distro padrão (`DefaultDistribution`).
+    pub default: bool,
+}
+
+/// Onde ler um valor do registro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hive {
+    /// `HKEY_CURRENT_USER`.
+    User,
+    /// `HKEY_LOCAL_MACHINE`.
+    Machine,
+}
+
+/// Valor de texto `name` (`None` = padrão) da chave `path` (só leitura). Detecção de programas instalados.
+pub fn string_value(hive: Hive, path: &str, name: Option<&str>) -> Option<String> {
+    let root = match hive {
+        Hive::User => HKEY_CURRENT_USER,
+        Hive::Machine => HKEY_LOCAL_MACHINE,
+    };
+    read_string(&open(root, path, KEY_READ)?, name)
+}
+
+/// Valor `REG_DWORD` de `name`.
+fn read_dword(k: &Key, name: &str) -> Option<u32> {
+    let n = HSTRING::from(name);
+    let mut v = 0u32;
+    let mut len = 4u32;
+    let mut ty = REG_VALUE_TYPE::default();
+    // SAFETY: `v` tem 4 bytes graváveis (`len`); nome vivo durante a chamada.
+    let ok = unsafe { RegQueryValueExW(k.0, PCWSTR(n.as_ptr()), None, Some(&mut ty), Some((&raw mut v).cast()), Some(&mut len)) } == ERROR_SUCCESS;
+    (ok && ty == windows::Win32::System::Registry::REG_DWORD && len == 4).then_some(v)
 }
 
 /// Distros do WSL do usuário (`HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss\{guid}`), até 32.
 pub fn wsl_distros() -> Vec<Distro> {
     let Some(root) = open(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss", KEY_READ) else { return Vec::new() };
+    let default = read_string(&root, Some("DefaultDistribution"));
     let mut out = Vec::new();
     for i in 0..32u32 {
         let mut buf = [0u16; 128];
@@ -112,12 +146,14 @@ pub fn wsl_distros() -> Vec<Distro> {
         if unsafe { RegEnumKeyExW(root.0, i, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) } != ERROR_SUCCESS {
             break;
         }
-        let sub = format!(r"Software\Microsoft\Windows\CurrentVersion\Lxss\{}", wide_to_string(&buf[..len as usize]));
+        let guid = wide_to_string(&buf[..len as usize]);
+        let sub = format!(r"Software\Microsoft\Windows\CurrentVersion\Lxss\{guid}");
         let Some(k) = open(HKEY_CURRENT_USER, &sub, KEY_READ) else { continue };
         if let (Some(name), Some(base)) = (read_string(&k, Some("DistributionName")), read_string(&k, Some("BasePath"))) {
             // `BasePath` pode vir como `\\?\C:\…`.
             let base = base.strip_prefix(r"\\?\").unwrap_or(&base).to_owned();
-            out.push(Distro { name, base: PathBuf::from(base) });
+            let version = read_dword(&k, "Version").map_or(2, |v| if v == 1 { 1 } else { 2 });
+            out.push(Distro { name, base: PathBuf::from(base), version, default: default.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(&guid)) });
         }
     }
     out

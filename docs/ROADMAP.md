@@ -1,6 +1,6 @@
 # Roadmap
 
-Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5c (substituir a barra) foram encerrados e o código removido; histórico em `docs/VALIDAR.md` e no ADR 0002. Cada etapa termina com o workflow dos 4 agentes (`CLAUDE.md`).
+Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5c (substituir a barra) foram encerrados e o código removido; histórico em `docs/VALIDAR.md` e no ADR 0002. Cada etapa termina com o workflow dos 5 agentes (`CLAUDE.md`).
 
 | # | Entrega | Critério | Status |
 |---|---|---|---|
@@ -31,3 +31,5 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | # | Entrega | Critério | Status |
 |---|---|---|---|
 | E0 | Instâncias isoladas (`--instance`, `run-dev.ps1`, `guard.ps1`; ADR 0005); 5º revisor (`portability-reviewer`) | a `dev` roda ao lado da instalada e o `guard.ps1` não acusa nada | ✅ |
+| E1 | Dados fixos (`DEVLAND_FIXTURE`, feature `fixture` dos módulos), roteiro de capturas por módulo, `scripts/visual-check.ps1` + `tools/visual-diff`; linha de base da v0.7.2 (88 capturas, claro/escuro) | duas capturas seguidas dão 0 px de diferença | ✅ |
+| E2 | Config v2 (`[dev]`, `language`, `setup`, `[agents]`, `[swamp]`, chave desconhecida = aviso), migração com backup, crate `frog-devland-i18n` (ADR 0006) | a config de quem usa a 0.7.2 migra sem perder nada; visual idêntico | ✅ |

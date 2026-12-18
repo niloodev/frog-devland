@@ -632,6 +632,7 @@ dependencies = [
  "claude",
  "embed-resource",
  "frog-devland-config",
+ "frog-devland-i18n",
  "frog-devland-mcp",
  "frog-devland-ui",
  "frog-devland-win",
@@ -651,6 +652,17 @@ dependencies = [
  "toml",
  "toml_edit",
 ]
+
+[[package]]
+name = "frog-devland-env"
+version = "0.7.2"
+dependencies = [
+ "frog-devland-win",
+]
+
+[[package]]
+name = "frog-devland-i18n"
+version = "0.7.2"
 
 [[package]]
 name = "frog-devland-mcp"
@@ -2822,6 +2834,10 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "visual-diff"
+version = "0.7.2"
 
 [[package]]
 name = "vswhom"

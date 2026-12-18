@@ -73,7 +73,7 @@ impl<'de> Deserialize<'de> for Accent {
 
 /// Espaçamentos (DIPs).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Space {
     /// Ilha ↔ borda da área de trabalho.
     pub edge: u16,
@@ -87,7 +87,7 @@ impl Default for Space {
 
 /// Tema.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Theme {
     /// Claro/escuro.
     pub mode: Mode,

@@ -189,6 +189,11 @@ pub fn ago(at: u64, now: u64) -> String {
     }
 }
 
+/// "Última limpeza: há 3 dias · caches · +4,7 GB" (`now` em segundos Unix). Puro.
+pub fn last_line(e: &Entry, now: u64) -> String {
+    format!("Última limpeza: {} · {} · +{}", ago(e.at, now), e.what, crate::gib(e.freed))
+}
+
 fn free_c() -> Option<u64> {
     frog_devland_win::system::windows_dir().and_then(frog_devland_win::tools::disk_space).map(|(f, _)| f)
 }
@@ -442,7 +447,7 @@ pub struct Cleanup {
 
 impl Cleanup {
     fn set_last(&mut self, e: Option<Entry>) {
-        self.last_text = e.map(|e| format!("Última limpeza: {} · {} · +{}", ago(e.at, now_secs()), e.what, crate::gib(e.freed)));
+        self.last_text = e.map(|e| last_line(&e, now_secs()));
     }
 
     /// Config nova (`nilo.claude`).

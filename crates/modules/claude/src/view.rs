@@ -1,6 +1,6 @@
 //! Tela da Claude Land no padrão da Dev (`docs/DESIGN.md`): cartão "Limites" fixo no topo (linhas de métrica
 //! como a de Memória da aba Sistema) e, embaixo, o cartão Sessões esticado até o fim da ilha (só ele rola).
-use crate::data::{self, SessionRow};
+use crate::data::SessionRow;
 use crate::settings::Line;
 use crate::{Claude, Msg, Place, Toggle};
 use claude_status::Window;
@@ -51,7 +51,7 @@ pub fn view<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
 }
 
 fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
-    let now = data::now();
+    let now = c.now();
     let ours = matches!(c.line, Some(Ok(Line::Ours)));
     let model = c.status.as_ref().map(|s| s.model.as_str()).filter(|m| !m.is_empty());
     let meta = match (c.plan.as_deref(), model) {
@@ -62,7 +62,7 @@ fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
     };
     let mut trailing = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
     if ours && let Some(s) = &c.status {
-        trailing = trailing.push(ui::caption(l, format!("dados de {}", data::when(s.at, now))).color(l.text_tertiary()).wrapping(Wrapping::None));
+        trailing = trailing.push(ui::caption(l, format!("dados de {}", c.when(s.at, now))).color(l.text_tertiary()).wrapping(Wrapping::None));
     }
     if ours {
         trailing = trailing.push(kit::tip(l, kit::icon_button(l, icons::MORE, l.text_secondary(), c.toggling.is_none().then_some(Msg::Menu)), "Mais opções"));
@@ -136,17 +136,17 @@ fn limits_body<'a>(c: &'a Claude, l: &Look, now: i64) -> Vec<Element<'a, Msg>> {
     if s.five_hour.is_none() && s.seven_day.is_none() {
         return vec![kit::notice(l, icons::INFO, "Sem limites nesta conta", ui::caption(l, "O Claude Code só informa limites para assinaturas Pro e Max.").into(), None)];
     }
-    let mut v = window_rows(l, "Sessão", "Janela de 5 h", s.five_hour, now);
-    v.extend(window_rows(l, "Semana", "Janela de 7 dias", s.seven_day, now));
+    let mut v = window_rows(c, l, "Sessão", "Janela de 5 h", s.five_hour, now);
+    v.extend(window_rows(c, l, "Semana", "Janela de 7 dias", s.seven_day, now));
     v
 }
 
 /// Uma janela de limite no formato da linha de Memória da Dev: rótulo, % na coluna de valores (cor de
 /// nível só ≥ 80%) e barra; embaixo, a janela e quando renova. Reset já passou = 0% "Renovou…".
-fn window_rows<'a>(l: &Look, label: &'a str, span: &'a str, w: Option<Window>, now: i64) -> Vec<Element<'a, Msg>> {
+fn window_rows<'a>(c: &Claude, l: &Look, label: &'a str, span: &'a str, w: Option<Window>, now: i64) -> Vec<Element<'a, Msg>> {
     let (pct, note, frac) = match w {
-        Some(w) if w.resets_at > now => (format!("{:.0}%", w.pct), format!("{span} · renova {}", at(&data::when(w.resets_at, now))), w.pct / 100.0),
-        Some(w) => ("0%".to_owned(), format!("{span} · renovou {}", at(&data::when(w.resets_at, now))), 0.0),
+        Some(w) if w.resets_at > now => (format!("{:.0}%", w.pct), format!("{span} · renova {}", at(&c.when(w.resets_at, now))), w.pct / 100.0),
+        Some(w) => ("0%".to_owned(), format!("{span} · renovou {}", at(&c.when(w.resets_at, now))), 0.0),
         None => ("—".to_owned(), format!("{span} · sem dado ainda"), 0.0),
     };
     let value_color = if frac >= 0.8 { l.level(frac) } else { l.text() };

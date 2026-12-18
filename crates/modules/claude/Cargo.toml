@@ -16,5 +16,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 notify = { version = "9", default-features = false }
 memchr = "2"
 
+[features]
+# Dados fixos para as capturas do renderer (o app liga com a feature `debug-shot`).
+fixture = []
+
 [lints]
 workspace = true

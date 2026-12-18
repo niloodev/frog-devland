@@ -22,7 +22,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 - `shutdown()`: a ilha saiu do layout; mata a sessão e solta o relógio.
 
 ## API (contrato de `MODULES.md`)
-- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_open}`; `Cfg { claude, mcp_port }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`. `home::dir()` / `home::transcripts_dir`: o app usa para a Claude Land esconder e não reler as conversas dele.
+- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_steps, debug_step, fixture}` (`debug_step`: 7 conversas sintéticas; `fixture`, feature de mesmo nome: movimento reduzido, lar e Claude "prontos" sem disco); `Cfg { claude, mcp_port }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`. `home::dir()` / `home::transcripts_dir`: o app usa para a Claude Land esconder e não reler as conversas dele.
 - `ask(texto)`: a Dev manda `/limpeza-pc` por `nilo::Msg::AskWooglet` (vira mensagem; na fila se ocupado; nunca responde cartão nem apaga o rascunho).
 
 ## Arquivos de dados

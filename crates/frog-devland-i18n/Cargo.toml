@@ -1,0 +1,11 @@
+[package]
+name = "frog-devland-i18n"
+description = "Idioma da interface do Frog Devland: pt-BR e inglês lado a lado no código (macro `t!`), números por idioma."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

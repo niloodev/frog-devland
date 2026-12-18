@@ -2,6 +2,8 @@
 //! Claude Code) e as sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
 mod data;
+#[cfg(feature = "fixture")]
+mod fixture;
 mod index;
 mod settings;
 mod view;
@@ -97,7 +99,7 @@ pub struct WslSide {
     pub line: Result<Line, String>,
 }
 
-/// O que a ilha usa da config (`[nilo]`).
+/// O que a ilha usa da config (`[dev]`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cfg {
     /// `claude.exe` (vazio = procurar).
@@ -162,7 +164,19 @@ pub struct Claude {
     error: Option<Shown>,
     errors: u64,
     born: Option<std::time::Instant>,
+    /// Dados fixos: o "agora" congelado (Unix, s); `Some` desliga as leituras e o relógio de verdade.
+    #[cfg(feature = "fixture")]
+    frozen: Option<i64>,
+    /// Dados fixos: passo do roteiro (ver [`Claude::debug_step`]).
+    #[cfg(feature = "fixture")]
+    step: usize,
 }
+
+/// Passos do roteiro de capturas: base, status line de outro, confirmação de ligar, limites altos com o
+/// WSL sem a status line, primeiro uso (nada ainda) e erros (`settings.json` ilegível, ação que falhou).
+const STEPS: usize = 6;
+/// Passo da confirmação inline de ligar (o único que também vale sem dados fixos).
+const STEP_CONFIRM: usize = 2;
 
 /// Roda `f` numa thread curta `devland-io` e entrega a mensagem.
 fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
@@ -260,9 +274,40 @@ impl Claude {
         self.drain()
     }
 
+    /// "Agora" congelado dos dados fixos (`None` = relógio de verdade, sem leitura bloqueada).
+    #[cfg(feature = "fixture")]
+    fn frozen_at(&self) -> Option<i64> {
+        self.frozen
+    }
+
+    /// Sem a feature `fixture`: sempre o relógio de verdade.
+    #[cfg(not(feature = "fixture"))]
+    fn frozen_at(&self) -> Option<i64> {
+        None
+    }
+
+    /// Dados fixos ligados (nada de leitura nem de dado vivo).
+    fn fixed(&self) -> bool {
+        self.frozen_at().is_some()
+    }
+
+    /// Agora (Unix, s); congelado com dados fixos.
+    fn now(&self) -> i64 {
+        self.frozen_at().unwrap_or_else(data::now)
+    }
+
+    /// [`data::when`] para a tela; com dados fixos, em UTC (o mesmo texto em qualquer fuso).
+    fn when(&self, ts: i64, now: i64) -> String {
+        #[cfg(feature = "fixture")]
+        if self.fixed() {
+            return data::when_in(ts, now, data::utc_time);
+        }
+        data::when(ts, now)
+    }
+
     /// Roda o próximo trabalho pendente do índice, se nenhum está em curso e a ilha está à vista.
     fn drain(&mut self) -> Task<Msg> {
-        if self.indexing || !self.visible {
+        if self.indexing || !self.visible || self.fixed() {
             return Task::none();
         }
         let shared = self.index.clone();
@@ -404,6 +449,10 @@ impl Claude {
 
     /// Atualiza a ilha.
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
+        // Dados fixos: leituras vivas que ainda chegam (de antes do `fixture`) não mexem na tela.
+        if self.fixed() {
+            return Task::none();
+        }
         match m {
             Msg::Started(s, a, plan, line) => {
                 self.ready = true;
@@ -598,8 +647,23 @@ impl Claude {
         }
     }
 
-    /// Captura de depuração (`debug-shot`): a ilha tem uma tela só (Limites e Sessões), nada a trocar.
-    pub fn debug_open(&mut self, _n: usize) -> Task<Msg> {
+    /// Telas do roteiro de capturas (`debug-shot`): a ilha é uma tela só; os passos mudam o estado.
+    pub fn debug_steps(&self) -> usize {
+        STEPS
+    }
+
+    /// Vai ao passo `i` do roteiro. Os dados de cada passo vêm do `fixture`; sem ele, só a confirmação muda.
+    pub fn debug_step(&mut self, i: usize) -> Task<Msg> {
+        let i = i.min(STEPS - 1);
+        self.confirm = i == STEP_CONFIRM;
+        #[cfg(feature = "fixture")]
+        {
+            self.step = i;
+            // Já com dados fixos: refaz o passo (todo cenário é o `base` nesta ilha).
+            if self.frozen.is_some() {
+                self.fixture("base");
+            }
+        }
         Task::none()
     }
 

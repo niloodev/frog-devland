@@ -1,9 +1,9 @@
-//! `[nilo]`: ilha Dev (WSL, sistema, Docker, Android, projetos).
+//! `[dev]` (antigo `[nilo]`): ilha Dev (WSL, sistema, Docker, Android, projetos).
 use serde::Deserialize;
 
 /// Configuração da ilha Dev. Caminhos vazios = detectar (ou, em `projects*`, esconder o lado).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Nilo {
     /// Distro do WSL (nome do `wsl -l`): cartão, Docker (`wsl -d`) e pastas.
     pub distro: String,
@@ -25,6 +25,12 @@ pub struct Nilo {
     pub claude: String,
     /// Notificações do Windows (container caiu, emulador pronto, WSL desligou).
     pub notify: bool,
+    /// WSL: `auto` (usa se estiver instalado) | `off` (esconde tudo do WSL).
+    pub wsl: String,
+    /// Onde está o Docker: `auto` | `windows` (`docker.exe` do Windows, ex.: Docker Desktop) | `wsl` (na distro) | `off`.
+    pub docker: String,
+    /// Terminal: `auto` (Windows Terminal se houver, senão console) | `wt` | `console`.
+    pub terminal: String,
 }
 
 impl Default for Nilo {
@@ -40,6 +46,9 @@ impl Default for Nilo {
             vscode: String::new(),
             claude: String::new(),
             notify: true,
+            wsl: "auto".into(),
+            docker: "auto".into(),
+            terminal: "auto".into(),
         }
     }
 }
@@ -64,7 +73,7 @@ fn valid_with(s: &str, extra: &str) -> bool {
 
 /// Caminho Windows absoluto com letra de unidade (`C:\…`), até 260, sem `..` nem `"<>|?*;` ou controle
 /// (vira argumento de `wt`/`Code`).
-fn valid_win_path(s: &str) -> bool {
+pub(crate) fn valid_win_path(s: &str) -> bool {
     let b = s.as_bytes();
     s.len() <= 260
         && b.len() >= 3
@@ -89,28 +98,28 @@ impl Nilo {
     pub(crate) fn validate(&self, errs: &mut Vec<String>) {
         const NAME: &str = "comece com letra/dígito; use letras, dígitos, espaço e ._-() (1–64)";
         if !valid_name(&self.distro) {
-            errs.push(format!("nilo.distro: {NAME}"));
+            errs.push(format!("dev.distro: {NAME}"));
         }
         if !valid_profile(&self.terminal_profile) {
-            errs.push(format!("nilo.terminal_profile: {NAME} (e /)"));
+            errs.push(format!("dev.terminal_profile: {NAME} (e /)"));
         }
         if !self.msys_profile.is_empty() && !valid_profile(&self.msys_profile) {
-            errs.push(format!("nilo.msys_profile: {NAME} (e /)"));
+            errs.push(format!("dev.msys_profile: {NAME} (e /)"));
         }
         for (k, v) in [("projects", &self.projects), ("android_sdk", &self.android_sdk), ("android_studio", &self.android_studio)] {
             if !v.is_empty() && !valid_win_path(v) {
-                errs.push(format!("nilo.{k}: caminho absoluto do Windows (ex.: C:\\pasta)"));
+                errs.push(format!("dev.{k}: caminho absoluto do Windows (ex.: C:\\pasta)"));
             }
         }
         let exe_ok = |s: &str| valid_win_path(s) && s.to_ascii_lowercase().ends_with(".exe");
         if !(self.vscode.is_empty() || exe_ok(&self.vscode)) {
-            errs.push("nilo.vscode: caminho absoluto do Code.exe".into());
+            errs.push("dev.vscode: caminho absoluto do Code.exe".into());
         }
         if !(self.claude.is_empty() || exe_ok(&self.claude)) {
-            errs.push("nilo.claude: caminho absoluto do claude.exe".into());
+            errs.push("dev.claude: caminho absoluto do claude.exe".into());
         }
         if !self.projects_wsl.is_empty() && !valid_linux_path(&self.projects_wsl) {
-            errs.push("nilo.projects_wsl: caminho Linux absoluto (ex.: /home/eu/projetos)".into());
+            errs.push("dev.projects_wsl: caminho Linux absoluto (ex.: /home/eu/projetos)".into());
         }
     }
 }
@@ -140,7 +149,7 @@ mod tests {
         let errs = |c: &str| {
             let mut e = Vec::new();
             Nilo { claude: c.into(), ..Nilo::default() }.validate(&mut e);
-            e.iter().any(|x| x.starts_with("nilo.claude"))
+            e.iter().any(|x| x.starts_with("dev.claude"))
         };
         assert!(!errs(""), "vazio = detectar");
         assert!(!errs(r"C:\Users\eu\.local\bin\claude.exe"));

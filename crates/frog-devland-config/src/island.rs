@@ -73,7 +73,6 @@ pub const MODULES: &[&str] = &["nilo", "tasks", "claude", "swamp"];
 
 /// Uma ilha declarada em `config.toml`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Island {
     /// Identificador único (`[a-z0-9_-]`, 1–32).
     pub id: String,
@@ -96,12 +95,37 @@ pub struct Island {
     /// Visível.
     #[serde(default = "yes")]
     pub visible: bool,
-    /// Módulo que a ilha mostra (ver [`MODULES`]).
+    /// Módulo que a ilha mostra (ver [`MODULES`]). Nomes novos da v1.0 (`dev`, `agents`) viram os internos.
+    #[serde(deserialize_with = "module_alias")]
     pub module: String,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// Nome do módulo no `config.toml` → id interno: `dev` = `nilo` (ilha Dev), `agents` = `claude` (ilha dos
+/// agentes). Os antigos continuam valendo.
+pub fn module_id(name: &str) -> &str {
+    match name {
+        "dev" => "nilo",
+        "agents" => "claude",
+        n => n,
+    }
+}
+
+/// Id interno → nome gravado no `config.toml` da v1.0 (inverso de [`module_id`]).
+pub fn module_key(id: &str) -> &str {
+    match id {
+        "nilo" => "dev",
+        "claude" => "agents",
+        n => n,
+    }
+}
+
+fn module_alias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let s = String::deserialize(d)?;
+    Ok(module_id(&s).to_owned())
 }
 
 /// Id válido (`[a-z0-9_-]`, 1–32).

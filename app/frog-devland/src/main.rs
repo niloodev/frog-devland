@@ -51,7 +51,7 @@ enum Msg {
     Opened(window::Id),
     Styled(window::Id, Result<(isize, Option<String>), String>),
     Layered(Result<(), String>),
-    Reloaded(Result<Loaded, Vec<String>>),
+    Reloaded(Box<Result<Loaded, Vec<String>>>),
     Closed(window::Id),
     /// Monitores ou tema do Windows mudaram.
     Display(frog_devland_win::display::Event),
@@ -72,10 +72,14 @@ enum Msg {
     McpStatus(Result<u16, String>),
     /// Uma janela nossa perdeu o foco (só ouvido com o teclado ligado).
     Unfocused,
-    /// Depuração (feature `debug-shot`): capturar as ilhas na aba `n` da Dev e seguir para a próxima.
+    /// Depuração (feature `debug-shot`): capturar as ilhas no passo `n` do roteiro e seguir para o próximo.
     DebugShot(usize),
-    /// Depuração: ir para a aba `n` da Dev (a captura vem depois).
+    /// Depuração: levar cada módulo à tela `n` do roteiro (a captura vem depois).
     DebugTab(usize),
+    /// Depuração: dados fixos de novo e mais uma espera antes da foto do passo `n`.
+    DebugSettle(usize),
+    /// Depuração com dados fixos: roteiro acabou, o app sai.
+    DebugDone,
     /// Uma janela mudou de tamanho (repassado ao módulo).
     Resized(window::Id, iced::Size),
     /// Áreas novas (borda solta ou Salvar no modo layout).
@@ -123,6 +127,8 @@ struct App {
     kbd: Option<&'static str>,
     /// Estado do servidor MCP (`None` = desligado/subindo).
     mcp: Option<Result<u16, String>>,
+    /// O roteiro de capturas (`debug-shot`) já começou (a 1ª janela aberta dispara; as outras, não).
+    shots_started: bool,
 }
 
 impl App {
@@ -143,6 +149,43 @@ impl App {
         out
     }
 
+    /// Telas do roteiro de capturas de um módulo.
+    fn module_steps(&self, module: &str) -> usize {
+        match module {
+            "nilo" => self.nilo.debug_steps(),
+            "tasks" => self.tasks.debug_steps(),
+            "claude" => self.claude.debug_steps(),
+            "swamp" => self.swamp.debug_steps(),
+            _ => 1,
+        }
+    }
+
+    /// Passos do roteiro de capturas: o do módulo com mais telas (os outros param na última).
+    fn debug_steps(&self) -> usize {
+        [self.nilo.debug_steps(), self.tasks.debug_steps(), self.claude.debug_steps(), self.swamp.debug_steps()].into_iter().max().unwrap_or(1)
+    }
+
+    /// Dados fixos em todos os módulos (`DEVLAND_FIXTURE`, só com `debug-shot`).
+    #[cfg(feature = "debug-shot")]
+    fn fixture(&mut self) {
+        if let Some(s) = debug::fixture() {
+            // Cenários de idioma: os dados são os do `base`, o texto muda.
+            match s {
+                "en" => frog_devland_i18n::set(frog_devland_i18n::Lang::En),
+                "pseudo" => frog_devland_i18n::set(frog_devland_i18n::Lang::Pseudo),
+                _ => {}
+            }
+            self.nilo.fixture(s);
+            self.tasks.fixture(s);
+            self.claude.fixture(s);
+            self.swamp.fixture(s);
+        }
+    }
+
+    /// Ver acima (feature desligada: nada).
+    #[cfg(not(feature = "debug-shot"))]
+    fn fixture(&mut self) {}
+
     /// Fecha as que saíram, reestiliza as mantidas que mudaram (ou todas, com `force`), abre as novas.
     fn reconcile(&mut self, force: bool) -> Task<Msg> {
         let configured = self.nilo.configure(&self.loaded.config.nilo, self.options_ctx()).map(Msg::Nilo);
@@ -153,7 +196,8 @@ impl App {
         // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões da Claude Land.
         let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify, hide: swamp::home::dir().into_iter().collect(), skip: swamp::home::dir().and_then(|l| swamp::home::transcripts_dir(&l)).into_iter().collect() };
         let visible = !self.paused();
-        let claude_cfg = if has_claude { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
+        // Dados fixos (capturas): nada de varrer os transcripts reais.
+        let claude_cfg = if has_claude && debug::fixture().is_none() { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
         let mut wanted: BTreeMap<(String, Option<String>), Island> =
             self.wanted().into_iter().map(|(s, d)| ((s.id.clone(), d), s)).collect();
         // Swamp Land: a Limpeza passa a pedir ao Wooglet; o lar só é montado com a ilha na config.
@@ -161,7 +205,10 @@ impl App {
         self.nilo.wooglet = has_swamp;
         let mcp = &self.loaded.config.mcp;
         let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port) };
-        let swamp_cfg = if has_swamp {
+        let swamp_cfg = if has_swamp && debug::fixture().is_some() {
+            // Dados fixos (capturas): nada de instalar o lar nem procurar o Claude.
+            Task::none()
+        } else if has_swamp {
             self.swamp.configure(sc, visible).map(Msg::Swamp)
         } else {
             // Sem a ilha: nada do Wooglet fica vivo (processo, relógio).
@@ -237,7 +284,7 @@ impl App {
         self.tasks.keyboard_lost().map(Msg::Tasks)
     }
 
-    /// O que a aba Opções precisa da config (fora do `[nilo]`).
+    /// O que a aba Opções precisa da config (fora do `[dev]`).
     fn options_ctx(&self) -> nilo::Ctx {
         use frog_devland_config::{Backdrop, Mode, Renderer};
         let island = self.loaded.config.islands.iter().find(|s| s.module == "nilo").map(|s| (s.id.clone(), s.monitor.key()));
@@ -380,7 +427,11 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         // O iced ignora `close` de janela ainda não criada: a ilha dispensada antes de nascer fecha aqui.
         Msg::Opened(wid) if !app.live.contains_key(&wid) => window::close(wid),
-        Msg::Opened(wid) => Task::batch([app.restyle(wid), debug::later(Msg::DebugShot(0))]),
+        Msg::Opened(wid) => {
+            // Roteiro de capturas: começa uma vez só (com várias ilhas, cada uma abre a sua janela).
+            let start = debug::active() && !std::mem::replace(&mut app.shots_started, true);
+            Task::batch([app.restyle(wid), if start { debug::later(Msg::DebugTab(0)) } else { Task::none() }])
+        }
         Msg::Styled(wid, r) => {
             let h = match r {
                 Ok((h, warn)) => {
@@ -418,8 +469,13 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             Task::none()
         }
-        Msg::Reloaded(Ok(mut loaded)) => {
+        Msg::Reloaded(r) if r.is_ok() => {
+            let Ok(mut loaded) = *r else { return Task::none() };
             test_port(&mut loaded);
+            set_language(&loaded);
+            for w in loaded.warnings.iter().filter(|w| !app.loaded.warnings.contains(w)) {
+                applog::write("aviso", w);
+            }
             let theme_changed = loaded.theme != app.loaded.theme;
             app.loaded = loaded;
             if theme_changed {
@@ -431,7 +487,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             t
         }
         // Config inválida: mantém a anterior (erros já foram para o log na thread do watcher).
-        Msg::Reloaded(Err(_)) => Task::none(),
+        Msg::Reloaded(_) => Task::none(),
         Msg::Closed(wid) => {
             app.live.remove(&wid);
             app.sync_watch();
@@ -443,13 +499,17 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.reconcile(true)
         }
         Msg::Display(frog_devland_win::display::Event::Theme(t)) => {
-            let sys = SystemColors {
+            let mut sys = SystemColors {
                 dark: t.dark,
                 accent: t.accent,
                 accent_light: t.accent_light,
                 accent_dark: t.accent_dark,
                 transparency: t.transparency,
             };
+            // Capturas com dados fixos: o azul padrão do Windows 11 (variantes de destaque reais), nunca o do PC.
+            if debug::fixture().is_some() {
+                sys = SystemColors { dark: t.dark, accent: [0x00, 0x78, 0xD4, 255], accent_light: [0x4C, 0xC2, 0xFF, 255], accent_dark: [0x00, 0x5F, 0xB8, 255], transparency: false };
+            }
             if app.sys == Some(sys) {
                 return Task::none();
             }
@@ -524,7 +584,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 applog::write("erro", &format!("grade: {e}"));
                 // Volta ao que está no disco (lido fora da UI).
                 let dir = app.dir.clone();
-                return io(move || frog_devland_config::load(&dir), Msg::Reloaded);
+                return io(move || Box::new(frog_devland_config::load(&dir)), Msg::Reloaded);
             }
             Task::none()
         }
@@ -569,10 +629,41 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Task::batch([t, app.sync_keyboard()])
         }
         Msg::DebugShot(n) => {
-            let shots = debug::shots(n, app.live.iter().map(|(w, l)| (*w, l.island.id.clone())).collect());
-            if n + 1 >= nilo::TAB_COUNT { shots } else { Task::batch([shots, debug::later(Msg::DebugTab(n + 1))]) }
+            // Dados fixos de novo logo antes da foto: algum dado vivo pode ter chegado depois do passo.
+            app.fixture();
+            // Cada ilha só até o fim do roteiro dela (depois repetiria a última tela).
+            let ids = app.live.iter().filter(|(_, l)| n < app.module_steps(&l.island.module)).map(|(w, l)| (*w, l.island.id.clone())).collect();
+            let shots = debug::shots(n, ids);
+            let next = if n + 1 < app.debug_steps() {
+                debug::later(Msg::DebugTab(n + 1))
+            } else if debug::fixture().is_some() {
+                debug::later(Msg::DebugDone)
+            } else {
+                Task::none()
+            };
+            Task::batch([shots, next])
         }
-        Msg::DebugTab(n) => Task::batch([app.nilo.jump_to_tab(n).map(Msg::Nilo), app.tasks.debug_open(n).map(Msg::Tasks), app.claude.debug_open(n).map(Msg::Claude), app.swamp.debug_open(n).map(Msg::Swamp), debug::later(Msg::DebugShot(n))]),
+        Msg::DebugTab(n) => {
+            let step = |steps: usize| n.min(steps.saturating_sub(1));
+            let t = Task::batch([
+                app.nilo.debug_step(step(app.nilo.debug_steps())).map(Msg::Nilo),
+                app.tasks.debug_step(step(app.tasks.debug_steps())).map(Msg::Tasks),
+                app.claude.debug_step(step(app.claude.debug_steps())).map(Msg::Claude),
+                app.swamp.debug_step(step(app.swamp.debug_steps())).map(Msg::Swamp),
+            ]);
+            app.fixture();
+            Task::batch([t, debug::later(Msg::DebugSettle(n))])
+        }
+        // Um redesenho a mais antes da foto: a 1ª tela depois de uma troca grande (painel, Markdown) pode sair
+        // incompleta no renderer.
+        Msg::DebugSettle(n) => {
+            app.fixture();
+            debug::later(Msg::DebugShot(n))
+        }
+        Msg::DebugDone => {
+            applog::write("info", "capturas com dados fixos: fim do roteiro");
+            iced::exit()
+        }
     }
 }
 
@@ -602,8 +693,12 @@ fn subscription(app: &App) -> Subscription<Msg> {
     let tasks = app.live.values().any(|l| l.island.module == "tasks");
     let claude = app.live.values().any(|l| l.island.module == "claude");
     let swamp = app.live.values().any(|l| l.island.module == "swamp");
+    // Dados fixos (capturas comparáveis): sem coleta, vigias, relógios, MCP nem hot-reload.
+    let live_data = debug::fixture().is_none();
+    let swamp_ui = swamp;
+    let (nilo, tasks, claude, swamp) = (nilo && live_data, tasks && live_data, claude && live_data, swamp && live_data);
     Subscription::batch([
-        Subscription::run_with(app.dir.clone(), watch_config),
+        if live_data { Subscription::run_with(app.dir.clone(), watch_config) } else { Subscription::none() },
         window::close_events().map(Msg::Closed),
         if any { window::resize_events().map(|(id, s)| Msg::Resized(id, s)) } else { Subscription::none() },
         if any { Subscription::run(display_events) } else { Subscription::none() },
@@ -612,11 +707,11 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if nilo { app.nilo.subscription().map(Msg::Nilo) } else { frog_devland_win::winevents::watch_windows(false); Subscription::none() },
         // Um ouvinte só para os eventos de janela: foco perdido (teclado ligado: clicar fora devolve tudo) e
         // escala (a cena do Wooglet arredonda no pixel físico).
-        if app.kbd.is_some() || swamp { iced::event::listen_with(window_events) } else { Subscription::none() },
+        if app.kbd.is_some() || swamp_ui { iced::event::listen_with(window_events) } else { Subscription::none() },
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
         if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
         if swamp { app.swamp.subscription().map(Msg::Swamp) } else { Subscription::none() },
-        if app.loaded.config.mcp.enabled { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
+        if app.loaded.config.mcp.enabled && live_data { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
         if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
 }
@@ -643,7 +738,7 @@ fn watch_config(dir: &PathBuf) -> impl iced::futures::Stream<Item = Msg> + use<>
             }
         };
         while let Some(r) = rx.next().await {
-            if out.send(Msg::Reloaded(r)).await.is_err() {
+            if out.send(Msg::Reloaded(Box::new(r))).await.is_err() {
                 break;
             }
         }
@@ -705,6 +800,11 @@ fn initial(dir: &Path) -> Loaded {
     });
     test_port(&mut loaded);
     loaded
+}
+
+/// Idioma da interface: `language` da config (`auto` = o do Windows).
+fn set_language(loaded: &Loaded) {
+    frog_devland_i18n::set(frog_devland_i18n::resolve(&loaded.config.language, frog_devland_win::system::locale_name()));
 }
 
 /// Instância de teste com a porta padrão do MCP (config copiada da do usuário): usa a 7458, para nunca
@@ -778,6 +878,37 @@ fn main() -> iced::Result {
         }
     };
     let mut loaded = initial(&dir);
+    // Config da 0.7.x (v1): backup `config.toml.antes-v1` (sempre o arquivo atual) e migração para a v2 (`[dev]`, nomes
+    // novos; valores e comentários ficam). Voltar para a 0.7.x = restaurar o backup.
+    let cfg_file = dir.join("config.toml");
+    // Link (dotfiles): não migra (gravar trocaria o link por um arquivo); a v1 é lida pelos nomes antigos.
+    let is_link = std::fs::symlink_metadata(&cfg_file).is_ok_and(|m| m.file_type().is_symlink());
+    if loaded.config.version < frog_devland_config::CONFIG_VERSION && cfg_file.is_file() && is_link {
+        applog::write("aviso", "config.toml é um link: fica no formato antigo (a migração para a v2 não mexe em links)");
+    } else if loaded.config.version < frog_devland_config::CONFIG_VERSION && cfg_file.is_file() {
+        // O arquivo atual é v1 por definição: o backup é sempre este (tmp + rename; um antigo de outro ciclo
+        // nunca vale).
+        let backup = dir.join("config.toml.antes-v1");
+        let tmp = dir.join("config.toml.antes-v1.tmp");
+        let len = std::fs::metadata(&cfg_file).map(|m| m.len()).ok();
+        let saved = std::fs::copy(&cfg_file, &tmp).ok() == len && std::fs::rename(&tmp, &backup).is_ok() && backup.is_file();
+        let _ = std::fs::remove_file(&tmp);
+        if saved {
+            match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::MigrateV2) {
+                Ok(()) => {
+                    applog::write("info", "config migrada para a v2 (backup em config.toml.antes-v1)");
+                    loaded = initial(&dir);
+                }
+                Err(e) => applog::write("erro", &format!("migração da config v2: {e}")),
+            }
+        } else {
+            applog::write("erro", "migração da config v2 adiada: não deu para gravar o backup");
+        }
+    }
+    for w in &loaded.warnings {
+        applog::write("aviso", w);
+    }
+    set_language(&loaded);
     // Config de antes da grade: grava `area` (e a ilha de tarefas) uma vez; ainda fora da UI.
     if loaded.config.needs_migration() {
         match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Migrate) {
@@ -825,6 +956,7 @@ fn main() -> iced::Result {
                 front: None,
                 kbd: None,
                 mcp: None,
+                shots_started: false,
             };
             app.tasks.set_dark(app.look.dark);
             app.claude.set_dark(app.look.dark);

@@ -13,11 +13,13 @@ pub enum Change {
     Areas(Vec<(String, [u8; 4])>),
     /// Config de antes da grade: `anchor`/`offset`/`size` viram `area`; ganha a ilha de tarefas se couber.
     Migrate,
+    /// Config da 0.7.x (v1) para a v2 (`[dev]`, nomes novos dos módulos, `version`, `setup`).
+    MigrateV2,
     /// `[[island]]` de `id`: `monitor = "…"`.
     IslandMonitor(String, &'static str),
-    /// `[nilo]`: chave de texto.
+    /// `[dev]` (ou `[nilo]` numa config não migrada): chave de texto.
     NiloText(&'static str, String),
-    /// `[nilo]`: chave booleana.
+    /// `[dev]` (ou `[nilo]` numa config não migrada): chave booleana.
     NiloBool(&'static str, bool),
     /// `[mcp] enabled`.
     McpEnabled(bool),
@@ -56,11 +58,18 @@ pub fn edit(cfg: &str, theme: &str, c: &Change) -> Result<(String, String), Stri
             }
         }
         Change::Migrate => migrate(&mut doc, cfg)?,
+        Change::MigrateV2 => migrate_v2(&mut doc),
         Change::IslandMonitor(id, m) => {
             keep_comment(&mut island(&mut doc, id)?["monitor"], Value::from(*m));
         }
-        Change::NiloText(k, v) => keep_comment(table(&mut doc, "nilo").entry(k).or_insert(Item::None), Value::from(v.as_str())),
-        Change::NiloBool(k, v) => keep_comment(table(&mut doc, "nilo").entry(k).or_insert(Item::None), Value::from(*v)),
+        Change::NiloText(k, v) => {
+            let dev = dev_table(&doc);
+            keep_comment(table(&mut doc, dev).entry(k).or_insert(Item::None), Value::from(v.as_str()))
+        }
+        Change::NiloBool(k, v) => {
+            let dev = dev_table(&doc);
+            keep_comment(table(&mut doc, dev).entry(k).or_insert(Item::None), Value::from(*v))
+        }
         Change::McpEnabled(v) => keep_comment(table(&mut doc, "mcp").entry("enabled").or_insert(Item::None), Value::from(*v)),
         Change::Theme(k, v) => keep_comment(&mut tdoc[*k], Value::from(*v)),
     }
@@ -76,6 +85,33 @@ fn set_area(t: &mut toml_edit::Table, a: [u8; 4]) {
     keep_comment(t.entry("area").or_insert(Item::None), Value::Array(arr));
     for k in ["anchor", "offset", "size"] {
         t.remove(k);
+    }
+}
+
+/// Config da 0.7.x (v1) para a v2: `[nilo]` vira `[dev]` (na mesma posição), `module = "nilo"`/`"claude"`
+/// viram `"dev"`/`"agents"`, `version = 2` e `setup = 1` (quem já usa não é jogado no assistente). Tudo o
+/// mais (valores, comentários, ordem) fica. Idempotente.
+fn migrate_v2(doc: &mut DocumentMut) {
+    // Com `[dev]` já presente, o `[nilo]` fica onde está (o load avisa que ele é ignorado): nada se perde.
+    if !doc.contains_key("dev")
+        && let Some(mut item) = doc.remove("nilo")
+    {
+        if let Some(t) = item.as_table_mut() {
+            t.set_implicit(false);
+        }
+        doc.insert("dev", item);
+    }
+    if let Some(arr) = doc.get_mut("island").and_then(Item::as_array_of_tables_mut) {
+        for t in arr.iter_mut() {
+            let key = t.get("module").and_then(Item::as_str).map(|m| crate::module_key(m).to_owned());
+            if let Some(k) = key.filter(|k| t.get("module").and_then(Item::as_str) != Some(k.as_str())) {
+                keep_comment(&mut t["module"], Value::from(k));
+            }
+        }
+    }
+    keep_comment(doc.entry("version").or_insert(Item::None), Value::from(i64::from(crate::CONFIG_VERSION)));
+    if !doc.contains_key("setup") {
+        doc["setup"] = value(1);
     }
 }
 
@@ -143,6 +179,11 @@ fn keep_comment(item: &mut Item, mut v: Value) {
     *item = Item::Value(v);
 }
 
+/// Tabela da ilha Dev no arquivo: `[dev]` (v2) ou, numa config ainda não migrada, `[nilo]`.
+fn dev_table(doc: &DocumentMut) -> &'static str {
+    if doc.contains_table("nilo") && !doc.contains_table("dev") { "nilo" } else { "dev" }
+}
+
 fn table<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut toml_edit::Table {
     if !doc.contains_table(name) {
         doc[name] = toml_edit::table();
@@ -184,6 +225,28 @@ mod tests {
         let (_, t) = edit(CFG, THEME, &Change::Theme("mode", "dark")).unwrap();
         assert!(t.contains("mode = \"dark\""));
         assert!(edit(CFG, THEME, &Change::IslandArea("x".into(), [0, 0, 1, 1])).is_err());
+    }
+
+    /// A config real de um usuário da 0.7.2 (nomes trocados): tudo continua igual depois da migração.
+    const USER_V1: &str = "[[island]]\nid = \"dev\"\nmonitor = \"secondary\"\nmodule = \"nilo\"\narea = [0, 0, 4, 3]\n\n[[island]]\nid = \"tasks\"\narea = [4, 0, 8, 3]\nmonitor = \"secondary\"\nmodule = \"tasks\"\n\n[nilo]\ndistro = \"Ubuntu\"                     # distro do WSL\nterminal_profile = \"Ubuntu\"\nmsys_profile = \"MSYS / MSYS2\"\nprojects = 'C:\\Users\\eu\\projects'  # pasta de projetos no Windows\nprojects_wsl = \"/home/eu/projects-wsl\"\nandroid_sdk = ''\n\n[[island]]\nid = \"claude\"\narea = [0, 3, 4, 5]\nmonitor = \"secondary\"\nmodule = \"claude\"\n\n[[island]]\nid = \"swamp\"\narea = [4, 3, 4, 5]\nmonitor = \"secondary\"\nmodule = \"swamp\"\n";
+
+    #[test]
+    fn migrate_v2_keeps_everything() {
+        let before = crate::parse(USER_V1, THEME).unwrap().config;
+        let (c, _) = edit(USER_V1, THEME, &Change::MigrateV2).unwrap();
+        let after = crate::parse(&c, THEME).unwrap();
+        assert!(after.warnings.is_empty(), "{:?}", after.warnings);
+        let a = &after.config;
+        assert_eq!((a.version, a.setup), (2, 1), "quem já usa não cai no assistente");
+        assert_eq!(a.islands, before.islands, "ilhas iguais (módulos internos iguais)");
+        assert_eq!(a.nilo, before.nilo, "valores da Dev iguais");
+        assert!(c.contains("[dev]") && !c.contains("[nilo]") && c.contains("module = \"agents\"") && c.contains("module = \"dev\""), "{c}");
+        assert!(c.contains("# distro do WSL") && c.contains("# pasta de projetos no Windows"), "comentários mantidos: {c}");
+        let (again, _) = edit(&c, THEME, &Change::MigrateV2).unwrap();
+        assert_eq!(again, c, "idempotente");
+        // Opções gravam na tabela que existir.
+        let (d, _) = edit(&c, THEME, &Change::NiloText("distro", "Debian".into())).unwrap();
+        assert!(d.contains("distro = \"Debian\"") && !d.contains("[nilo]"), "{d}");
     }
 
     #[test]

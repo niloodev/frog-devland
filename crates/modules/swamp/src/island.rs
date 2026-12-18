@@ -63,7 +63,7 @@ pub fn sprite() -> &'static Sprite {
 /// O que a ilha usa da config.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cfg {
-    /// `claude.exe` (`[nilo] claude`; vazio = procurar no PATH).
+    /// `claude.exe` (`[dev] claude`; vazio = procurar no PATH).
     pub claude: String,
     /// Porta do MCP do Devland (`None` = desligado).
     pub mcp_port: Option<u16>,
@@ -255,6 +255,10 @@ pub struct Swamp {
     plan_cut: bool,
     /// Quando o cartão pendente apareceu (as teclas 1/2 esperam 300 ms).
     card_since: Option<Instant>,
+    /// Foco da caixa no passo atual do roteiro de capturas (`debug_step`).
+    debug_focus: Option<bool>,
+    /// Dados fixos das capturas: ações e sessão desligadas.
+    fixed: bool,
     /// Recarregar a sessão no fim do turno (depois de um Desfazer).
     reload_pending: bool,
     /// Desde quando o diário de antes de dormir está rodando.
@@ -337,6 +341,8 @@ impl Default for Swamp {
             turns: 0,
             last_seen: t0,
             bar: 0.0,
+            debug_focus: None,
+            fixed: false,
             saved_id: String::new(),
         }
     }
@@ -926,6 +932,10 @@ impl Swamp {
 
     /// Aplica uma mensagem; I/O só em tarefas (`devland-io`).
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
+        // Dados fixos (capturas): só a escala passa; nada sobe processo nem envia mensagem.
+        if self.fixed && !matches!(m, Msg::Scale(_)) {
+            return Task::none();
+        }
         match m {
             Msg::Lar(Ok(r)) => {
                 self.lar = Some(r.lar);
@@ -1392,8 +1402,32 @@ impl Swamp {
         }
     }
 
-    /// Captura (`debug-shot`): cada rodada monta um estado sintético da conversa, sem processo.
-    pub fn debug_open(&mut self, n: usize) -> Task<Msg> {
+    /// Telas do roteiro de capturas (`debug-shot`): os 7 estados sintéticos da conversa.
+    pub fn debug_steps(&self) -> usize {
+        7
+    }
+
+    /// Dados fixos para capturas comparáveis: sapo sem animação (movimento reduzido: poses paradas), lar
+    /// e Claude "prontos" sem tocar no disco, sem problema na tela. Idempotente.
+    #[cfg(feature = "fixture")]
+    pub fn fixture(&mut self, _scenario: &str) {
+        self.fixed = true;
+        self.set_reduced(true);
+        // O foco da caixa é o do passo (um evento de foco atrasado do passo anterior não vale).
+        self.focused = self.debug_focus.unwrap_or(false);
+        self.bar = 0.0;
+        self.lar = Some(PathBuf::from(r"C:\Users\dev\.frog-devland\swamp"));
+        self.app = Some(PathBuf::from(r"C:\Users\dev\AppData\Local\frog-devland\swamp"));
+        self.mcp = true;
+        self.claude = Some(PathBuf::from(r"C:\Users\dev\.local\bin\claude.exe"));
+        self.problem = None;
+        self.hold = None;
+        self.scene.clear();
+    }
+
+    /// Captura (`debug-shot`), tela `n`: cada uma monta um estado sintético da conversa, sem processo.
+    pub fn debug_step(&mut self, n: usize) -> Task<Msg> {
+        self.debug_focus = Some(n % 7 == 1);
         use serde_json::json;
         let ev = |v: serde_json::Value| proto::parse(&v.to_string());
         let say = |t: &str| ev(json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}}));
@@ -1626,7 +1660,7 @@ fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
 }
 
 fn missing_claude() -> impl iced::futures::Stream<Item = Msg> + use<> {
-    iced::futures::stream::once(async { Msg::SpawnFailed("não achei o claude.exe (PATH, %USERPROFILE%\\.local\\bin ou [nilo] claude)".into()) })
+    iced::futures::stream::once(async { Msg::SpawnFailed("não achei o claude.exe (PATH, %USERPROFILE%\\.local\\bin ou [dev] claude)".into()) })
 }
 
 /// O relógio do sapo: uma thread que dorme até o próximo prazo (ADR 0004). `None` = parado.

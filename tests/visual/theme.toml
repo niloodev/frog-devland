@@ -1,0 +1,5 @@
+# Tema das capturas: claro/escuro fixo; destaque "system" com as cores padrão do Windows (fixadas pelo app). __MODE__ = dark | light.
+mode = "__MODE__"
+backdrop = "none"
+renderer = "cpu"
+accent = "system"      # o app usa o azul padrão do Windows 11 nas capturas (não o destaque do PC)

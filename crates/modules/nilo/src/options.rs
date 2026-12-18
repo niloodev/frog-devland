@@ -7,7 +7,7 @@ use frog_devland_config::edit::Change;
 use iced::Task;
 use std::path::PathBuf;
 
-/// O que a aba precisa saber da config do app (fora do `[nilo]`).
+/// O que a aba precisa saber da config do app (fora do `[dev]`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Ctx {
     /// Pasta da config.
