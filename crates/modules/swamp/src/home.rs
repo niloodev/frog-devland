@@ -59,6 +59,23 @@ pub fn dir() -> Option<PathBuf> {
     frog_devland_win::app::swamp_home()
 }
 
+/// O lar que vale: o de `[swamp] home` (só dentro da pasta do usuário, nunca ela mesma: o lar vira cwd de um
+/// agente com hooks e regras próprias) ou, vazio, o padrão ([`dir`]).
+pub fn effective_dir(cfg_home: &str) -> Option<PathBuf> {
+    if cfg_home.trim().is_empty() {
+        return dir();
+    }
+    let profile = frog_devland_win::system::user_profile()?;
+    chosen_ok(std::path::Path::new(cfg_home), profile).then(|| PathBuf::from(cfg_home))
+}
+
+/// Puro: o lar escolhido fica dentro do perfil (não é o próprio perfil) e sem `..`.
+fn chosen_ok(p: &std::path::Path, profile: &std::path::Path) -> bool {
+    let lower = |x: &std::path::Path| x.to_string_lossy().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_owned();
+    let (p_s, prof) = (lower(p), lower(profile));
+    !p_s.split('\\').any(|c| c == "..") && p_s.starts_with(&format!("{prof}\\")) && p_s.len() > prof.len() + 1
+}
+
 /// `%LOCALAPPDATA%\<app>\swamp` (config do app e `sessao.json`).
 pub fn app_dir() -> Option<PathBuf> {
     frog_devland_win::app::local_dir().map(|p| p.join("swamp"))
@@ -300,6 +317,17 @@ pub fn install(root: &Path, app: &Path, p: &Params) -> Result<Report, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chosen_home_must_be_inside_the_profile() {
+        let prof = std::path::Path::new(r"C:\Users\eu");
+        assert!(chosen_ok(std::path::Path::new(r"C:\Users\eu\wooglet"), prof));
+        assert!(chosen_ok(std::path::Path::new(r"c:/users/eu/docs/lar"), prof));
+        assert!(!chosen_ok(std::path::Path::new(r"C:\Users\eu"), prof), "o perfil inteiro não");
+        assert!(!chosen_ok(std::path::Path::new(r"C:\Windows\x"), prof));
+        assert!(!chosen_ok(std::path::Path::new(r"C:\Users\eu\..\outro"), prof));
+        assert!(!chosen_ok(std::path::Path::new(r"C:\Users\eu2\x"), prof), "prefixo não basta");
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("wooglet-lar-{name}-{}", std::process::id()));

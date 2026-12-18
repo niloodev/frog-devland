@@ -218,7 +218,7 @@ impl App {
         let has_claude = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
         let n = &self.loaded.config.nilo;
         // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões da Claude Land.
-        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify, hide: swamp::home::dir().into_iter().collect(), skip: swamp::home::dir().and_then(|l| swamp::home::transcripts_dir(&l)).into_iter().collect() };
+        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify, hide: swamp::home::effective_dir(&self.loaded.config.swamp.home).into_iter().collect(), skip: swamp::home::effective_dir(&self.loaded.config.swamp.home).and_then(|l| swamp::home::transcripts_dir(&l)).into_iter().collect() };
         let visible = !self.paused();
         // Dados fixos (capturas): nada de varrer os transcripts reais.
         let claude_cfg = if has_claude && debug::fixture().is_none() { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
@@ -228,7 +228,7 @@ impl App {
         let has_swamp = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "swamp");
         self.nilo.wooglet = has_swamp;
         let mcp = &self.loaded.config.mcp;
-        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port) };
+        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port), home: self.loaded.config.swamp.home.clone() };
         let swamp_cfg = if has_swamp && debug::fixture().is_some() {
             // Dados fixos (capturas): nada de instalar o lar nem procurar o Claude.
             Task::none()

@@ -17,9 +17,49 @@ const MAX_LINE: usize = 16 * 1024 * 1024;
 /// Variáveis que desviariam a cobrança ou o tráfego, ou vazariam de um Claude Code pai.
 const REMOVE_ENV: [&str; 5] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"];
 
+/// O "cérebro" do Wooglet: o agente que roda por trás dele. Na v1.0, só o Claude Code (o modelo de segurança
+/// da ilha depende da aprovação pelo stdio, do `deny` por `--settings` e dos hooks de memória dele); outro
+/// agente entra aqui com os seus argumentos, ambiente e leitor do stream, virando os mesmos `proto::Event`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Brain {
+    /// Claude Code (`claude -p` em stream-json).
+    #[default]
+    Claude,
+}
+
+impl Brain {
+    /// O cérebro da config (`[agents] wooglet`); desconhecido = Claude.
+    pub fn from_config(_v: &str) -> Self {
+        Brain::Claude
+    }
+
+    /// Argumentos do processo.
+    pub fn args(self, spec: &Spec) -> Vec<String> {
+        match self {
+            Brain::Claude => args(spec),
+        }
+    }
+
+    /// Variáveis que saem do ambiente do filho.
+    pub fn remove_env(self) -> &'static [&'static str] {
+        match self {
+            Brain::Claude => &REMOVE_ENV,
+        }
+    }
+
+    /// Uma linha do stdout → evento.
+    pub fn parse(self, line: &str) -> Event {
+        match self {
+            Brain::Claude => proto::parse(line),
+        }
+    }
+}
+
 /// Como abrir a sessão.
 #[derive(Debug, Clone)]
 pub struct Spec {
+    /// Quem roda por trás do Wooglet.
+    pub brain: Brain,
     /// O `claude.exe` (resolvido no `configure`).
     pub claude: PathBuf,
     /// O lar (cwd): memória, skills e `CLAUDE.md`.
@@ -69,9 +109,9 @@ impl Session {
     /// Sobe o processo e as duas threads. `on` é chamado na thread de leitura (mande para a UI por canal).
     /// Devolve também se o processo entrou no job (fora dele: só o `claude.exe` morre no `kill`).
     pub fn start(spec: &Spec, on: impl Fn(Out) + Send + 'static) -> std::io::Result<(Session, bool)> {
-        let args = args(spec);
+        let args = spec.brain.args(spec);
         let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (mut child, job) = frog_devland_win::launch::spawn_duplex(&spec.claude, &argv, &spec.lar, &REMOVE_ENV)?;
+        let (mut child, job) = frog_devland_win::launch::spawn_duplex(&spec.claude, &argv, &spec.lar, spec.brain.remove_env())?;
         let stdout = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
         let mut stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
         let child = Arc::new(Mutex::new(child));
@@ -84,6 +124,7 @@ impl Session {
             }
         })?;
         let waiter = Arc::clone(&child);
+        let brain = spec.brain;
         std::thread::Builder::new().name("devland-swamp-out".into()).stack_size(256 * 1024).spawn(move || {
             let mut r = BufReader::new(stdout);
             let mut buf = Vec::new();
@@ -111,7 +152,7 @@ impl Session {
                         let line = String::from_utf8_lossy(&buf);
                         let line = line.trim_end();
                         if !line.is_empty() {
-                            on(Out::Event(proto::parse(line)));
+                            on(Out::Event(brain.parse(line)));
                         }
                     }
                 }
@@ -158,7 +199,7 @@ mod tests {
 
     #[test]
     fn argumentos() {
-        let spec = Spec { claude: PathBuf::from(r"C:\c\claude.exe"), lar: PathBuf::from(r"C:\Users\x\swamp"), app: PathBuf::from(r"C:\L\swamp"), mcp: true, resume: Some("abc".into()), mode: "plan".into() };
+        let spec = Spec { brain: Brain::Claude, claude: PathBuf::from(r"C:\c\claude.exe"), lar: PathBuf::from(r"C:\Users\x\swamp"), app: PathBuf::from(r"C:\L\swamp"), mcp: true, resume: Some("abc".into()), mode: "plan".into() };
         let a = args(&spec);
         assert_eq!(&a[..2], ["-p", "--input-format"]);
         assert!(a.windows(2).any(|w| w == ["--permission-prompt-tool", "stdio"]));

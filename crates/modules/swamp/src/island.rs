@@ -93,6 +93,8 @@ pub struct Cfg {
     pub claude: String,
     /// Porta do MCP do Devland (`None` = desligado).
     pub mcp_port: Option<u16>,
+    /// Lar escolhido (`[swamp] home`; vazio = o padrão, ver [`crate::home::effective_dir`]).
+    pub home: String,
 }
 
 /// A sessão viva, vinda do stream da assinatura.
@@ -479,10 +481,11 @@ impl Swamp {
         self.started = true;
         let port = self.cfg.mcp_port;
         let claude_cfg = self.cfg.claude.clone();
+        let home_cfg = self.cfg.home.clone();
         Task::batch([
             bg(move || {
                 let r = (|| {
-                    let root = home::dir().ok_or(t!("pasta do usuário", "user folder"))?;
+                    let root = home::effective_dir(&home_cfg).ok_or(t!("pasta do lar inválida (precisa ficar dentro da pasta do usuário)", "invalid home folder (it must be inside your user folder)"))?;
                     let app = home::app_dir().ok_or(t!("pasta de dados do app", "app data folder"))?;
                     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
                     let dir = exe.parent().ok_or(t!("pasta do app", "app folder"))?;
@@ -1621,7 +1624,7 @@ impl Swamp {
         let session = match (&self.lar, &self.app, self.want) {
             (Some(lar), Some(app), true) => match &self.claude {
                 Some(claude) => {
-                    let spec = Spec { claude: claude.clone(), lar: lar.clone(), app: app.clone(), mcp: self.mcp, resume: self.resume.clone(), mode: if matches!(self.chat.mode.as_str(), "acceptEdits" | "plan" | "auto") { self.chat.mode.clone() } else { "default".into() } };
+                    let spec = Spec { brain: crate::session::Brain::default(), claude: claude.clone(), lar: lar.clone(), app: app.clone(), mcp: self.mcp, resume: self.resume.clone(), mode: if matches!(self.chat.mode.as_str(), "acceptEdits" | "plan" | "auto") { self.chat.mode.clone() } else { "default".into() } };
                     Subscription::run_with(Key { generation: self.generation, spec }, session_stream)
                 }
                 None => Subscription::run(missing_claude),

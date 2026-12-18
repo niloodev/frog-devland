@@ -16,7 +16,7 @@ fn main() {
     std::fs::write(lar.join("persona.md"), "Sonda do Frog Devland: não responda nada.").unwrap();
     std::fs::write(lar.join("settings.json"), "{}").unwrap();
     let (tx, rx) = channel();
-    let spec = Spec { claude, lar: lar.clone(), app: lar.clone(), mcp: false, resume: None, mode: "default".into() };
+    let spec = Spec { brain: swamp::session::Brain::Claude, claude, lar: lar.clone(), app: lar.clone(), mcp: false, resume: None, mode: "default".into() };
     let (s, in_job) = Session::start(&spec, move |o| {
         let _ = tx.send(o);
     })
