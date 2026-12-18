@@ -32,6 +32,8 @@ pub struct Params<'a> {
     pub statusline: Option<&'a Path>,
     /// Porta do MCP do Devland (`None` = MCP desligado nas Opções).
     pub mcp_port: Option<u16>,
+    /// Token do MCP (`[mcp] token`; vazio = sem `Authorization`).
+    pub mcp_token: &'a str,
     /// Pasta das notas da limpeza (`NOTAS.md`).
     pub notes: &'a Path,
 }
@@ -60,9 +62,10 @@ pub fn dir() -> Option<PathBuf> {
 }
 
 /// O lar que vale: o de `[swamp] home` (só dentro da pasta do usuário, nunca ela mesma: o lar vira cwd de um
-/// agente com hooks e regras próprias) ou, vazio, o padrão ([`dir`]).
+/// agente com hooks e regras próprias) ou, vazio, o padrão ([`dir`]). Fora da instância padrão, sempre o lar
+/// da instância (`dev`/`measure` nunca dividem o lar da instalada).
 pub fn effective_dir(cfg_home: &str) -> Option<PathBuf> {
-    if cfg_home.trim().is_empty() {
+    if cfg_home.trim().is_empty() || !frog_devland_win::app::is_default() {
         return dir();
     }
     let profile = frog_devland_win::system::user_profile()?;
@@ -238,6 +241,22 @@ pub fn sanitize_lar(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `mcp.json` do Wooglet: o servidor com o nome da instância (`name`) na porta e, com token, o cabeçalho
+/// `Authorization: Bearer <token>`. Puro.
+fn mcp_json(port: u16, name: &str, token: &str) -> String {
+    let raw = MCP.replace("__PORT__", &port.to_string()).replace("\"frog-devland\"", &format!("\"{name}\""));
+    if token.is_empty() {
+        return raw;
+    }
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) else { return raw };
+    if let Some(servers) = v.get_mut("mcpServers").and_then(serde_json::Value::as_object_mut) {
+        for s in servers.values_mut() {
+            s["headers"] = serde_json::json!({ "Authorization": format!("Bearer {token}") });
+        }
+    }
+    v.to_string()
+}
+
 /// Instala ou atualiza o lar em `root` e a config do app em `app`.
 pub fn install(root: &Path, app: &Path, p: &Params) -> Result<Report, String> {
     use nilo::limpeza::{real_dir, write_if_changed};
@@ -258,7 +277,7 @@ pub fn install(root: &Path, app: &Path, p: &Params) -> Result<Report, String> {
     let app_base = std::fs::canonicalize(app).map_err(|e| format!("{}: {e}", app.display()))?;
     let mut app_files = vec![("settings.json", settings(p, root, app)?), ("persona.md", PERSONA.to_string())];
     match p.mcp_port {
-        Some(port) => app_files.push(("mcp.json", MCP.replace("__PORT__", &port.to_string()).replace("\"frog-devland\"", &format!("\"{}\"", frog_devland_win::app::app_name())))),
+        Some(port) => app_files.push(("mcp.json", mcp_json(port, frog_devland_win::app::app_name(), p.mcp_token))),
         None => {
             let _ = std::fs::remove_file(app.join("mcp.json"));
         }
@@ -340,17 +359,26 @@ mod tests {
         let base = tmp("a");
         let (root, app, notes) = (base.join("swamp"), base.join("app"), base.join("notas"));
         let hook = Path::new(r"C:\Program Files\Frog Devland\frog-swamp-hook.exe");
-        let mut p = Params { hook: Some(hook), statusline: None, mcp_port: Some(7457), notes: &notes };
+        let mut p = Params { hook: Some(hook), statusline: None, mcp_port: Some(7457), mcp_token: "", notes: &notes };
         let r = install(&root, &app, &p).unwrap();
         assert!(r.written.iter().any(|f| f == "CLAUDE.md"));
         let s = std::fs::read_to_string(app.join("settings.json")).unwrap();
         assert!(s.contains(r#"\"C:/Program Files/Frog Devland/frog-swamp-hook.exe\" session-start \""#), "{s}");
         assert!(s.contains(r#""Edit(./.claude/**)""#) && s.contains(r#""Write(./.mcp.json)""#), "deny da própria config");
         assert!(!s.contains("statusLine") && !["__HOOK__", "__LAR__", "__APP__", "__APPPOSIX__", "__STATUSLINE__"].iter().any(|m| s.contains(m)), "sem marcadores sobrando");
-        assert!(std::fs::read_to_string(app.join("mcp.json")).unwrap().contains("127.0.0.1:7457"));
+        let mcp = std::fs::read_to_string(app.join("mcp.json")).unwrap();
+        assert!(mcp.contains("127.0.0.1:7457") && !mcp.contains("Authorization"), "sem token, sem cabeçalho");
         assert!(!root.join(r".claude\settings.json").exists() && !root.join(".mcp.json").exists(), "a config não fica no cwd");
         assert!(notes.join("NOTAS.md").is_file());
         assert_eq!(install(&root, &app, &p).unwrap(), Report::default(), "de novo: nada muda");
+        // Token novo: o mcp.json é regravado com o cabeçalho (como na troca de porta).
+        p.mcp_token = "abcdefghijklmnop_-12";
+        install(&root, &app, &p).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(app.join("mcp.json")).unwrap()).unwrap();
+        let server = v["mcpServers"].as_object().unwrap().values().next().unwrap();
+        assert_eq!(server["headers"]["Authorization"], "Bearer abcdefghijklmnop_-12");
+        assert_eq!(server["url"], "http://127.0.0.1:7457/mcp");
+        p.mcp_token = "";
         // O usuário edita o CLAUDE.md e a memória; o modelo (ou alguém) mexe na config do app.
         std::fs::write(root.join("CLAUDE.md"), "minhas regras").unwrap();
         std::fs::write(root.join(r"memoria\agora.md"), "minhas pendências").unwrap();
@@ -415,7 +443,7 @@ mod tests {
         let (root, app, notes) = (base.join("swamp"), base.join("app"), base.join("notas"));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("meu.txt"), "x").unwrap();
-        let p = Params { hook: None, statusline: None, mcp_port: None, notes: &notes };
+        let p = Params { hook: None, statusline: None, mcp_port: None, mcp_token: "", notes: &notes };
         assert!(install(&root, &app, &p).unwrap_err().contains("não é do Wooglet"));
         let evil = Path::new(r"C:\x$(calc)\frog-swamp-hook.exe");
         assert!(quoted(evil).is_err());

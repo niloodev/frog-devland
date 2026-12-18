@@ -13,7 +13,8 @@ fn pick(pt: &'static str, en: &'static str) -> &'static str {
     if lang() == Lang::En { en } else { pt }
 }
 
-/// Linha: ícone, título e legenda à esquerda; controle à direita (padrão das listas da Dev).
+/// Linha: ícone, título e legenda à esquerda; controle à direita (padrão das listas da Dev). Altura mínima
+/// de 2 linhas; legenda longa (caminho, outro idioma) quebra e a linha cresce, sem passar por cima da de baixo.
 fn row<'a>(l: &Look, i: icons::Icon, title: impl ToString, sub: impl ToString, control: Option<Element<'a, Msg>>) -> Element<'a, Msg> {
     let sub = sub.to_string();
     let mut text = Column::new().push(ui::body(l, title.to_string())).spacing(ui::SPACE_XXS);
@@ -21,14 +22,20 @@ fn row<'a>(l: &Look, i: icons::Icon, title: impl ToString, sub: impl ToString, c
         text = text.push(ui::caption(l, sub).color(l.text_secondary()));
     }
     let mut r = Row::new()
+        .push(Space::new().width(0.0).height(ui::ROW_H_2 + ui::GAP))
         .push(container(icons::icon(i, ui::ICON, l.text_secondary())).width(ui::LIST_LEAD))
-        .push(container(text).width(Length::Fill))
+        .push(container(text).width(Length::Fill).padding([ui::SPACE_XS, 0.0]))
         .spacing(ui::PAD)
         .align_y(Alignment::Center);
     if let Some(c) = control {
         r = r.push(c);
     }
-    kit::line(r, ui::ROW_H_2 + ui::GAP)
+    container(r).width(Length::Fill).padding([0.0, ui::ROW_PAD]).into()
+}
+
+/// Corta `s` em `n` caracteres, com "…" se cortou.
+fn short(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.to_owned() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
 }
 
 fn switch<'a>(on: bool, m: impl Fn(bool) -> Msg + 'a) -> Element<'a, Msg> {
@@ -52,7 +59,7 @@ pub(crate) fn view<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
     };
     let head = Column::new()
         .push(ui::subtitle(l, title))
-        .push(ui::caption(l, fmt(t!("Passo {} de {}", "Step {} of {}"), &[&(s.step + 1), &steps.len()])).color(l.text_tertiary()))
+        .push(ui::caption(l, fmt(t!("Passo {} de {}", "Step {} of {}"), &[&(s.step + 1), &steps.len()])).color(l.text_secondary()))
         .spacing(ui::SPACE_XXS)
         .padding(Padding { top: ui::PAD * 2.0, bottom: ui::PAD, left: ui::PAD * 2.0, right: ui::PAD * 2.0 });
     let content = kit::scroll(l, Column::with_children(body).spacing(ui::GAP).padding(Padding { top: 0.0, bottom: ui::PAD, left: ui::PAD * 2.0, right: ui::PAD * 2.0 }));
@@ -95,7 +102,7 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
             l,
             icons::REFRESH,
             t!("Atualizações", "Updates"),
-            vec![row(l, icons::REFRESH, t!("Avisar quando sair versão nova", "Tell me when a new version is out"), t!("Uma consulta ao GitHub quando o app abre; nada é enviado", "One check against GitHub when the app opens; nothing is sent"), Some(switch(s.d.updates, Msg::Updates)))],
+            vec![row(l, icons::REFRESH, t!("Avisar quando sair versão nova", "Tell me when a new version is out"), t!("Uma consulta ao GitHub quando o app abre; nada é baixado", "One check against GitHub when the app opens; nothing is downloaded"), Some(switch(s.d.updates, Msg::Updates)))],
         ),
     ]
 }
@@ -119,15 +126,25 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         (None, true) => t!("Sem docker.exe no Windows; no WSL, se a distro tiver", "No docker.exe on Windows; in WSL, if the distro has it"),
         (None, false) => t!("Docker não encontrado", "Docker not found"),
     };
-    let dsel = DOCKER.iter().position(|x| x.0 == s.d.docker).unwrap_or(0);
-    let dlabels: Vec<&str> = DOCKER.iter().map(|x| pick(x.1, x.2)).collect();
-    let tsel = TERMINAL.iter().position(|x| x.0 == s.d.terminal).unwrap_or(0);
-    let tlabels: Vec<&str> = TERMINAL.iter().map(|x| pick(x.1, x.2)).collect();
+    // Só as escolhas que valem nesta máquina (sem WSL não há "WSL"; sem docker.exe, sem "Windows"; sem WT,
+    // sem "Windows Terminal"). A escolhida aparece mesmo assim, para não sumir de baixo da pessoa.
+    let wsl_on = env.has_wsl() && s.d.wsl;
+    let dvalid = |v: &str| match v {
+        "windows" => env.docker_windows.is_some(),
+        "wsl" => wsl_on,
+        _ => true,
+    };
+    let didx: Vec<usize> = (0..DOCKER.len()).filter(|&i| dvalid(DOCKER[i].0) || DOCKER[i].0 == s.d.docker).collect();
+    let dsel = didx.iter().position(|&i| DOCKER[i].0 == s.d.docker).unwrap_or(0);
+    let dlabels: Vec<&str> = didx.iter().map(|&i| pick(DOCKER[i].1, DOCKER[i].2)).collect();
+    let tidx: Vec<usize> = (0..TERMINAL.len()).filter(|&i| TERMINAL[i].0 != "wt" || env.wt.is_some() || TERMINAL[i].0 == s.d.terminal).collect();
+    let tsel = tidx.iter().position(|&i| TERMINAL[i].0 == s.d.terminal).unwrap_or(0);
+    let tlabels: Vec<&str> = tidx.iter().map(|&i| pick(TERMINAL[i].1, TERMINAL[i].2)).collect();
     let wt = if env.wt.is_some() { t!("Windows Terminal encontrado", "Windows Terminal found") } else { t!("Sem Windows Terminal: abre no console do Windows", "No Windows Terminal: opens in the Windows console") };
     vec![
         panel(l, icons::TERMINAL, "WSL", wsl),
-        panel(l, icons::PACKAGE, "Docker", vec![row(l, icons::PACKAGE, docker_found, t!("Automático usa o do Windows se houver", "Automatic prefers the Windows one"), None), seg(kit::segmented(l, &dlabels, dsel, Msg::Docker))]),
-        panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, icons::TERMINAL, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, Msg::Terminal))]),
+        panel(l, icons::PACKAGE, "Docker", vec![row(l, icons::SEARCH, docker_found, t!("Automático usa o do Windows se houver", "Automatic prefers the Windows one"), None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
+        panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, icons::SEARCH, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, move |j| Msg::Terminal(tidx[j])))]),
     ]
 }
 
@@ -149,7 +166,12 @@ fn projects<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         rows.push(folder(l, Side::Wsl, t!("No WSL (com a distro ligada)", "In WSL (with the distro running)"), &s.d.projects_wsl, true));
     }
     let hint = t!("Uma pasta basta. Se você usa a mesma dos dois lados, escolha só uma.", "One folder is enough. If you use the same one on both sides, pick just one.");
-    vec![panel(l, icons::FOLDER, t!("Pastas de projetos", "Project folders"), rows), container(ui::caption(l, hint).color(l.text_tertiary())).padding([0.0, ui::SPACE_XS]).into()]
+    let mut v = vec![panel(l, icons::FOLDER, t!("Pastas de projetos", "Project folders"), rows), container(ui::caption(l, hint).color(l.text_secondary())).padding([0.0, ui::SPACE_XS]).into()];
+    if s.distro_off {
+        let off = t!("A distro está desligada: ligue o WSL e escolha de novo (o Frog Devland não liga o WSL sozinho).", "The distro is off: start WSL and choose again (Frog Devland never starts WSL on its own).");
+        v.push(container(ui::caption(l, off).color(l.caution())).padding([0.0, ui::SPACE_XS]).into());
+    }
+    v
 }
 
 fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
@@ -163,19 +185,19 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         let rows = match exe {
             Some(p) if k == Kind::Claude => {
                 let sub = match &s.statusline {
-                    Some(claude::StatusLine::Other(cmd)) => fmt(t!("Você usa outra: \"{}\". Ligar troca (a sua fica guardada para voltar)", "You use another one: \"{}\". Turning on replaces it (yours is kept to restore)"), &[&cmd.chars().take(40).collect::<String>()]),
+                    Some(claude::StatusLine::Other(cmd)) => fmt(t!("Você usa outra: \"{}\". Ligar troca (a sua fica guardada para voltar)", "You use another one: \"{}\". Turning on replaces it (yours is kept to restore)"), &[&short(cmd, 40)]),
                     Some(claude::StatusLine::Ours) => t!("Já ligada", "Already on").to_owned(),
                     _ => t!("Mostra os limites de uso na Agent Land", "Shows usage limits in Agent Land").to_owned(),
                 };
                 vec![
-                    row(l, icons::ROBOT, t!("Encontrado", "Found"), p.display(), None),
+                    row(l, icons::CHECK, t!("Encontrado", "Found"), p.display(), None),
                     row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
                     row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), k.skills_dir(std::path::Path::new("~")).display(), Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
                     row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), sub, Some(switch(s.d.statusline, Msg::StatusLine))),
                 ]
             }
             Some(p) => vec![
-                row(l, icons::ROBOT, t!("Encontrado", "Found"), p.display(), None),
+                row(l, icons::CHECK, t!("Encontrado", "Found"), p.display(), None),
                 row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
                 row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), k.skills_dir(std::path::Path::new("~")).display(), Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
             ],
@@ -183,7 +205,7 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         };
         out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), None, None), rows));
     }
-    let token = row(l, icons::INFO, t!("Exigir token no MCP", "Require a token on the MCP"), t!("Só os agentes registrados aqui conseguem usar", "Only the agents registered here can use it"), Some(switch(s.d.token, Msg::Token)));
+    let token = row(l, icons::LOCK, t!("Exigir token no MCP", "Require a token on the MCP"), t!("Só os agentes registrados aqui conseguem usar", "Only the agents registered here can use it"), Some(switch(s.d.token, Msg::Token)));
     out.push(panel(l, icons::SERVER, "MCP", vec![token]));
     out
 }
@@ -214,7 +236,11 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     if s.applied {
         return vec![report(s, l)];
     }
-    let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, ambiente, pastas e ilhas", "Language, environment, folders and islands"), None)];
+    // Cada item diz onde grava: fora da pasta do app, só o que a pessoa marcou, com cópia do original.
+    let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, ambiente, pastas e ilhas · config.toml do app", "Language, environment, folders and islands · the app's config.toml"), None)];
+    if s.d.token {
+        what.push(row(l, icons::LOCK, t!("Token do MCP", "MCP token"), t!("config.toml do app; vai junto no registro dos agentes", "the app's config.toml; sent along when registering agents"), None));
+    }
     if let Some(env) = &s.env {
         for k in Kind::ALL {
             let found = match k {
@@ -222,11 +248,22 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                 Kind::Codex => env.codex.is_some(),
             };
             if found && s.d.mcp[k as usize] {
-                what.push(row(l, icons::SERVER, fmt(t!("MCP no {}", "MCP in {}"), &[&k.name()]), t!("Pelo próprio CLI do agente (mcp add)", "Through the agent's own CLI (mcp add)"), None));
+                let file = match k {
+                    Kind::Claude => t!("~\\.claude.json, pelo claude mcp add (cópia guardada antes)", "~\\.claude.json, through claude mcp add (copy saved first)"),
+                    Kind::Codex => t!("config.toml do Codex, pelo codex mcp add (cópia guardada antes)", "Codex's config.toml, through codex mcp add (copy saved first)"),
+                };
+                what.push(row(l, icons::SERVER, fmt(t!("MCP no {}", "MCP in {}"), &[&k.name()]), file, None));
             }
             if found && s.d.skill[k as usize] {
-                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&k.name()]), t!("Uma do mesmo nome que não é nossa nunca é trocada", "One with the same name that isn't ours is never replaced"), None));
+                let dir = match k {
+                    Kind::Claude => "~\\.claude\\skills\\tarefas",
+                    Kind::Codex => "~\\.agents\\skills\\tarefas",
+                };
+                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&k.name()]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir]), None));
             }
+        }
+        if s.d.statusline && env.claude.is_some() && !matches!(s.statusline, Some(claude::StatusLine::Ours)) {
+            what.push(row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), t!("~\\.claude\\settings.json · a anterior fica guardada para voltar", "~\\.claude\\settings.json · the previous one is kept to restore"), None));
         }
     }
     vec![panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), what)]
@@ -238,18 +275,35 @@ fn report<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
         .iter()
         .map(|r| {
             let (i, c) = if r.ok { (icons::CHECK, l.accent) } else { (icons::WARNING, l.critical()) };
-            let line = Row::new().push(container(icons::icon(i, ui::ICON, c)).width(ui::LIST_LEAD)).push(ui::body(l, r.text.as_str())).spacing(ui::PAD).align_y(Alignment::Center);
-            kit::line(line, ui::ROW_H_1)
+            // Linha com caminho ou erro longo quebra e cresce (mínimo de 1 linha).
+            let line = Row::new()
+                .push(Space::new().width(0.0).height(ui::ROW_H_1))
+                .push(container(icons::icon(i, ui::ICON, c)).width(ui::LIST_LEAD))
+                .push(container(ui::body(l, r.text.as_str())).width(Length::Fill).padding([ui::SPACE_XS, 0.0]))
+                .spacing(ui::PAD)
+                .align_y(Alignment::Center);
+            container(line).width(Length::Fill).padding([0.0, ui::ROW_PAD]).into()
         })
         .collect();
-    panel(l, icons::CHECK, t!("Pronto", "Done"), rows)
+    let ok = s.report.iter().all(|r| r.ok);
+    let (i, title) = if ok { (icons::CHECK, t!("Pronto", "Done")) } else { (icons::WARNING, t!("Com problemas", "Some things failed")) };
+    panel(l, i, title, rows)
 }
 
 fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let act = |i, label, m| -> Element<'a, Msg> { kit::action(l, i, label, (!s.busy).then_some(Msg::Maint(m)), false).width(kit::BUTTON_W + ui::PAD * 2.0).into() };
+    // Destrutivo: segurar 0,9 s (neutro; vermelho só enquanto segura).
+    let p = s.hold.as_ref().map_or(0.0, |h| h.p);
+    let remove: Element<'a, Msg> = container(frog_devland_ui::hold::wide(l, icons::DELETE, t!("Segure para remover", "Hold to remove"), p, Msg::HoldStart, Msg::HoldEnd)).width(kit::BUTTON_W + ui::PAD * 2.0).into();
     let rows = vec![
         row(l, icons::REFRESH, t!("Reparar integrações", "Repair integrations"), t!("Registra de novo o MCP e a skill (porta ou pasta do app mudou)", "Registers the MCP and skill again (port or app folder changed)"), Some(act(icons::REFRESH, t!("Reparar", "Repair"), Maint::Repair))),
-        row(l, icons::DELETE, t!("Remover integrações", "Remove integrations"), t!("Tira o MCP dos agentes, as skills nossas e o iniciar com o Windows", "Removes the MCP from agents, our skills and start with Windows"), Some(act(icons::DELETE, t!("Remover", "Remove"), Maint::Remove))),
+        row(
+            l,
+            icons::DELETE,
+            t!("Remover integrações", "Remove integrations"),
+            t!("Tira o MCP dos agentes, as skills nossas, a nossa status line e o iniciar com o Windows", "Removes the MCP from agents, our skills, our status line and start with Windows"),
+            Some(remove),
+        ),
         row(l, icons::DOC, t!("Exportar diagnóstico", "Export diagnostics"), t!("Ambiente e log, sem nomes nem caminhos pessoais", "Environment and log, without personal names or paths"), Some(act(icons::DOC, t!("Exportar", "Export"), Maint::Diagnostics))),
     ];
     let mut v = vec![panel(l, icons::WRENCH, t!("Manutenção", "Maintenance"), rows)];

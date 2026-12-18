@@ -8,7 +8,7 @@ mod view;
 use agents::Kind;
 use frog_devland_config::Config;
 use frog_devland_env::Env;
-use iced::Task;
+use iced::{Subscription, Task};
 use std::path::PathBuf;
 
 pub use plan::{Draft, layout};
@@ -127,6 +127,16 @@ pub enum Msg {
     Maint(Maint),
     /// Resultado da manutenção.
     MaintDone(Vec<Line>),
+    /// "Pular" gravou só `setup` (ou não conseguiu).
+    Skipped(Result<(), String>),
+    /// A distro está desligada: a pasta do WSL não é escolhida (abrir ligaria o WSL).
+    DistroOff,
+    /// Começou a segurar "Remover integrações".
+    HoldStart,
+    /// Soltou (ou saiu) antes do fim.
+    HoldEnd,
+    /// Quadro de animação enquanto segura.
+    Frame(std::time::Instant),
 }
 
 /// O assistente aberto.
@@ -142,9 +152,17 @@ pub struct Setup {
     pub(crate) had_token: bool,
     /// Status line do Claude Code hoje (`None` = não deu para ler).
     pub(crate) statusline: Option<claude::StatusLine>,
+    /// Segurando "Remover integrações" (destrutivo: 0,9 s).
+    pub(crate) hold: Option<frog_devland_ui::hold::Hold<()>>,
+    /// Tentou escolher a pasta do WSL com a distro desligada.
+    pub(crate) distro_off: bool,
     pub(crate) busy: bool,
     pub(crate) report: Vec<Line>,
     pub(crate) applied: bool,
+    /// O relatório é da manutenção (não do "Aplicar").
+    pub(crate) maint_report: bool,
+    /// Idioma da UI ao abrir: "Fechar sem gravar" volta a ele.
+    orig_lang: frog_devland_i18n::Lang,
     close: bool,
     /// Roteiro de capturas: ambiente fictício.
     debug: bool,
@@ -179,9 +197,13 @@ impl Setup {
             mcp_port: cfg.mcp.port,
             had_token: !cfg.mcp.token.is_empty(),
             statusline: None,
+            hold: None,
+            distro_off: false,
             busy: false,
             report: Vec::new(),
             applied: false,
+            maint_report: false,
+            orig_lang: frog_devland_i18n::lang(),
             close: false,
             debug: false,
         };
@@ -214,6 +236,14 @@ impl Setup {
         self.busy = false;
     }
 
+    /// Relatório da manutenção não segue para outro passo.
+    fn clear_maint_report(&mut self) {
+        if self.maint_report {
+            self.report.clear();
+            self.maint_report = false;
+        }
+    }
+
     /// O app deve fechar a janela (concluído ou pulado).
     pub fn wants_close(&self) -> bool {
         self.close
@@ -227,8 +257,33 @@ impl Setup {
         self.steps()[self.step.min(self.steps().len() - 1)]
     }
 
+    /// Quadros só enquanto segura "Remover integrações".
+    pub fn subscription(&self) -> Subscription<Msg> {
+        if self.hold.is_some() { iced::window::frames().map(Msg::Frame) } else { Subscription::none() }
+    }
+
+    /// Tecla na janela: Enter = o primário (se dá), Esc = pular / fechar sem gravar.
+    pub fn key(&mut self, enter: bool) -> Task<Msg> {
+        if self.busy {
+            return Task::none();
+        }
+        if !enter {
+            return self.update(Msg::Skip);
+        }
+        if self.env.is_some() { self.update(Msg::Next) } else { Task::none() }
+    }
+
     /// Aplica uma mensagem.
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
+        // Mudou o rascunho depois de aplicar: o primário volta a ser "Aplicar" (nada se perde calado).
+        let edits = matches!(
+            m,
+            Msg::Lang(_) | Msg::Wsl(_) | Msg::Distro(_) | Msg::Docker(_) | Msg::Terminal(_) | Msg::Picked(_, Some(_)) | Msg::Clear(_) | Msg::Mcp(..) | Msg::Skill(..) | Msg::Token(_) | Msg::Island(..) | Msg::Monitor(_) | Msg::Updates(_) | Msg::StatusLine(_)
+        );
+        if edits && self.applied {
+            self.applied = false;
+            self.report.clear();
+        }
         match m {
             // Capturas: o ambiente fictício fica (a detecção real que chegar depois não entra).
             Msg::Detected(_) if self.debug => Task::none(),
@@ -240,6 +295,7 @@ impl Setup {
             Msg::Next if self.current() == Step::Summary && !self.applied => self.apply(),
             Msg::Next if self.step + 1 < self.steps().len() => {
                 self.step += 1;
+                self.clear_maint_report();
                 Task::none()
             }
             Msg::Next => {
@@ -248,19 +304,34 @@ impl Setup {
             }
             Msg::Back => {
                 self.step = self.step.saturating_sub(1);
+                self.clear_maint_report();
                 Task::none()
             }
             Msg::Skip => {
-                self.close = true;
+                if !self.applied {
+                    // O idioma trocado só para ver a janela não fica no app.
+                    frog_devland_i18n::set(self.orig_lang);
+                }
                 if self.mode == Mode::First && !self.applied {
-                    // Pular também conta como visto: a janela não volta a cada partida.
+                    // Pular também conta como visto: a janela não volta a cada partida. Fecha depois de gravar
+                    // (com erro, fica aberta e mostra o motivo).
+                    self.busy = true;
                     let dir = self.dir.clone();
                     let plan = frog_devland_config::edit::SetupPlan { setup: Some(SETUP_VERSION), ..Default::default() };
-                    return bg(move || {
-                        let _ = frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Setup(Box::new(plan)));
-                    })
-                    .discard();
+                    return bg(move || Msg::Skipped(frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Setup(Box::new(plan))).map_err(|e| e.to_string())));
                 }
+                self.close = true;
+                Task::none()
+            }
+            Msg::Skipped(Ok(())) => {
+                self.busy = false;
+                self.close = true;
+                Task::none()
+            }
+            Msg::Skipped(Err(e)) => {
+                self.busy = false;
+                self.maint_report = true;
+                self.report = vec![Line { ok: false, text: frog_devland_i18n::fmt(frog_devland_i18n::t!("Configuração não gravada: {}", "Settings not saved: {}"), &[&e]) }];
                 Task::none()
             }
             Msg::Lang(i) => {
@@ -275,6 +346,7 @@ impl Setup {
             }
             Msg::Distro(n) => {
                 self.d.distro = n;
+                self.d.distro_set = true;
                 Task::none()
             }
             Msg::Docker(i) => {
@@ -286,8 +358,13 @@ impl Setup {
                 Task::none()
             }
             Msg::Pick(side) => {
+                self.distro_off = false;
                 let distro = self.d.distro.clone();
                 bg(move || {
+                    // Abrir `\\wsl.localhost` liga a distro: só com ela já rodando (o app nunca liga o WSL).
+                    if side == Side::Wsl && nilo::distro_running_checked(&distro) != Some(true) {
+                        return Msg::DistroOff;
+                    }
                     let _com = frog_devland_win::launch::com_sta();
                     let start = match side {
                         Side::Windows => frog_devland_win::system::user_profile().map(std::path::Path::to_path_buf),
@@ -309,6 +386,10 @@ impl Setup {
                 Task::none()
             }
             Msg::Picked(_, None) => Task::none(),
+            Msg::DistroOff => {
+                self.distro_off = true;
+                Task::none()
+            }
             Msg::Clear(side) => {
                 match side {
                     Side::Windows => self.d.projects.clear(),
@@ -353,21 +434,45 @@ impl Setup {
                 self.d.monitor = plan::MONITORS.get(i).map_or("primary", |m| m.0);
                 Task::none()
             }
-            Msg::Applied(lines) | Msg::MaintDone(lines) => {
+            Msg::Applied(lines) => {
                 self.busy = false;
-                self.applied = self.applied || self.current() == Step::Summary;
+                // Com alguma falha, o primário continua "Aplicar" (tentar de novo).
+                self.applied = lines.iter().all(|l| l.ok);
+                self.maint_report = false;
+                self.report = lines;
+                Task::none()
+            }
+            Msg::MaintDone(lines) => {
+                self.busy = false;
+                self.maint_report = true;
                 self.report = lines;
                 Task::none()
             }
             Msg::Maint(a) if !self.busy => {
                 self.busy = true;
                 self.report.clear();
-                let (port, token_on) = (self.mcp_port, self.had_token);
+                let port = self.mcp_port;
                 let dir = self.dir.clone();
                 let env = self.env.clone().unwrap_or_default();
-                bg(move || Msg::MaintDone(plan::maintain(a, &env, &dir, port, token_on)))
+                bg(move || Msg::MaintDone(plan::maintain(a, &env, &dir, port)))
             }
             Msg::Maint(_) => Task::none(),
+            Msg::HoldStart if !self.busy => {
+                self.hold = Some(frog_devland_ui::hold::Hold::new((), std::time::Instant::now()));
+                Task::none()
+            }
+            Msg::HoldStart => Task::none(),
+            Msg::HoldEnd => {
+                self.hold = None;
+                Task::none()
+            }
+            Msg::Frame(at) => match self.hold.as_mut().map(|h| h.advance(at)) {
+                Some(true) => {
+                    self.hold = None;
+                    self.update(Msg::Maint(Maint::Remove))
+                }
+                _ => Task::none(),
+            },
         }
     }
 

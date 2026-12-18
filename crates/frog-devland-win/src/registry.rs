@@ -123,6 +123,28 @@ pub fn string_value(hive: Hive, path: &str, name: Option<&str>) -> Option<String
     read_string(&open(root, path, KEY_READ)?, name)
 }
 
+/// Nomes das subchaves de `path` (só leitura), até `max`. Chave ausente = vazio.
+pub fn subkeys(hive: Hive, path: &str, max: u32) -> Vec<String> {
+    let root = match hive {
+        Hive::User => HKEY_CURRENT_USER,
+        Hive::Machine => HKEY_LOCAL_MACHINE,
+    };
+    let Some(k) = open(root, path, KEY_READ) else { return Vec::new() };
+    let mut out = Vec::new();
+    for i in 0..max {
+        // Nome de chave: até 255 chars. Erro que não seja "fim" pula a chave (não corta a lista).
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        // SAFETY: `buf`/`len` locais (o tamanho em chars); o índice só avança até a API devolver "fim".
+        match unsafe { RegEnumKeyExW(k.0, i, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) } {
+            ERROR_SUCCESS => out.push(wide_to_string(&buf[..(len as usize).min(buf.len())])),
+            windows::Win32::Foundation::ERROR_NO_MORE_ITEMS => break,
+            _ => continue,
+        }
+    }
+    out
+}
+
 /// Valor `REG_DWORD` de `name`.
 fn read_dword(k: &Key, name: &str) -> Option<u32> {
     let n = HSTRING::from(name);
@@ -212,4 +234,17 @@ pub fn tray_executables() -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subkeys_lists_and_tolerates_missing() {
+        // `HKCU\Software\Microsoft` existe em todo Windows.
+        assert!(subkeys(Hive::User, "Software", 4096).iter().any(|k| k.eq_ignore_ascii_case("Microsoft")));
+        assert!(subkeys(Hive::User, r"Software\frog-devland-nao-existe", 16).is_empty());
+        assert!(subkeys(Hive::User, "Software", 1).len() <= 1);
+    }
 }

@@ -28,18 +28,18 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let stdin = std::io::stdin();
+    let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        if line.len() > MAX {
+    let mut buf = Vec::new();
+    while let Some(line) = next_line(&mut input, &mut buf, MAX) {
+        let Some(line) = line else {
             eprintln!("frog-mcp-bridge: mensagem grande demais");
             continue;
+        };
+        if line.is_empty() {
+            continue;
         }
-        match post(mcp.port, &mcp.token, line.as_bytes()) {
+        match post(mcp.port, &mcp.token, line) {
             Ok(Some(body)) => {
                 let _ = out.write_all(&body);
                 let _ = out.write_all(b"\n");
@@ -48,6 +48,34 @@ fn main() {
             // 202: notificação, sem resposta.
             Ok(None) => {}
             Err(e) => eprintln!("frog-mcp-bridge: {e} (o Frog Devland está aberto com o MCP ligado?)"),
+        }
+    }
+}
+
+/// Próxima linha (sem o `\n` e os espaços das pontas), lida com teto: nunca guarda mais que `max` + 1 bytes.
+/// `None` no fim da entrada; `Some(None)` = linha acima do teto (descartada até o `\n`).
+fn next_line<'b>(r: &mut impl BufRead, buf: &'b mut Vec<u8>, max: usize) -> Option<Option<&'b [u8]>> {
+    buf.clear();
+    match Read::take(&mut *r, max as u64 + 1).read_until(b'\n', buf) {
+        Ok(0) | Err(_) => return None,
+        Ok(_) => {}
+    }
+    if buf.last() != Some(&b'\n') && buf.len() > max {
+        return skip_line(r).then_some(None);
+    }
+    Some(Some(buf.trim_ascii()))
+}
+
+/// Descarta o resto da linha atual sem guardá-la; `false` no fim da entrada.
+fn skip_line(r: &mut impl BufRead) -> bool {
+    loop {
+        let (done, n) = match r.fill_buf() {
+            Ok([]) | Err(_) => return false,
+            Ok(b) => b.iter().position(|c| *c == b'\n').map_or((false, b.len()), |i| (true, i + 1)),
+        };
+        r.consume(n);
+        if done {
+            return true;
         }
     }
 }
@@ -97,5 +125,17 @@ mod tests {
         assert_eq!(parse(b"HTTP/1.1 200 OK\r\nContent-Type: x\r\n\r\n{\"ok\":1}").unwrap(), Some(b"{\"ok\":1}".to_vec()));
         assert_eq!(parse(b"HTTP/1.1 202 Accepted\r\n\r\n").unwrap(), None);
         assert!(parse(b"HTTP/1.1 401 Unauthorized\r\n\r\n").is_err());
+    }
+
+    #[test]
+    fn lines_have_a_ceiling() {
+        let mut r = std::io::BufReader::with_capacity(4, &b"abc\r\n0123456789\n  \nfim"[..]);
+        let mut buf = Vec::new();
+        assert_eq!(next_line(&mut r, &mut buf, 5), Some(Some(&b"abc"[..])));
+        assert_eq!(next_line(&mut r, &mut buf, 5), Some(None), "acima do teto: descartada");
+        assert_eq!(next_line(&mut r, &mut buf, 5), Some(Some(&b""[..])));
+        assert_eq!(next_line(&mut r, &mut buf, 5), Some(Some(&b"fim"[..])), "a linha seguinte continua inteira");
+        assert_eq!(next_line(&mut r, &mut buf, 5), None);
+        assert!(buf.capacity() < 64, "nunca guardou a linha grande");
     }
 }

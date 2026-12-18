@@ -440,7 +440,8 @@ mod tests {
         assert_eq!(n.eff.docker, Docker::Wsl);
         n.fixture("no-wt");
         assert_eq!(n.eff.terminal, Terminal::Console);
-        assert_eq!(n.eff.shortcuts.iter().map(|s| s.label()).collect::<Vec<_>>(), ["Git Bash", "MSYS", "PowerShell", "VS Code"]);
+        // Git Bash só sem o atalho do MSYS2 (aqui há os dois).
+        assert_eq!(n.eff.shortcuts.iter().map(|s| s.label()).collect::<Vec<_>>(), ["MSYS", "PowerShell", "VS Code"]);
     }
 
     #[test]

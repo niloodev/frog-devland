@@ -36,9 +36,9 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | E3 | Textos de todas as ilhas e do modo layout em pt-BR + inglês (`t!` lado a lado; datas e números pelo idioma; ADR 0006) | capturas em pt-BR idênticas à base; `en` e `pseudo` capturados | ✅ |
 | E4 | Detecção do ambiente (crate `frog-devland-env`: distros pelo registro, Docker, WT, shells, VS Code, Claude Code, Codex) | sem ligar o WSL; regras puras testadas | ✅ |
 | E5 | Ilha Dev adaptável (WSL opcional e WSL1, Docker no Windows ou no WSL, terminal WT ou console, atalhos conforme a máquina, pasta WSL por UNC, mesma pasta uma vez) | cenários `no-wsl`, `docker-win`, `no-docker`, `no-wt` capturados; `base` igual fora das Opções | ✅ |
-| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL | `tools/list` pela ponte com token; sem token = 401 | ✅ |
+| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL (registrada à mão lá dentro) | `tools/list` pela ponte com token; sem token = 401 | ✅ |
 | E7 | Aviso de versão nova (opt-in, WinHTTP), Reparar / Remover integrações, Exportar diagnóstico anonimizado | diagnóstico sem usuário nem caminhos (teste) | ✅ |
 | E8 | Janela de configuração (`crates/modules/setup`): assistente da 1ª execução e "Revisar configuração" | abre sozinha sem config; "Aplicar" grava tudo numa edição | ✅ |
 | E9 | Agent Land: sessões e limites do Codex (rollouts), "Retomar" do Codex | fixture com sessões dos dois agentes | ✅ |
-| E10 | Wooglet: o cérebro atrás de `Brain` (Claude Code hoje; Codex na 1.1), lar escolhido (`[swamp] home`) | comportamento igual | ✅ |
+| E10 | Wooglet: o cérebro atrás de `Brain` (Claude Code hoje; Codex na 1.1), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
 | E11–E13 | Inglês revisado, vestígios do PC do autor (distro vazia = padrão), docs, versão 1.0.0, QA por cenário | `docs/VALIDAR.md` (Windows Sandbox fica com o usuário) | 🟡 |

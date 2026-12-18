@@ -9,7 +9,9 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **Agent Land**: o nome aparece no modo layout; com o Codex instalado, as sessões dele entram na lista (marcadas "Codex") e os limites aparecem embaixo dos do Claude.
 - [ ] **Status line**: no assistente, com outra status line sua (ex.: ccstatusline), a opção vem desligada e o texto avisa que ligar troca a sua (guardada para voltar).
 - [ ] **MCP com token** (instalação nova): `claude mcp list` mostra o servidor e as ferramentas funcionam; sem o cabeçalho, 401.
-- [ ] **Agente no WSL**: registrar `/mnt/c/.../frog-mcp-bridge.exe` como servidor stdio no agente do WSL e chamar `tasks_list_boards`.
+- [ ] **Assistente pelo teclado**: Enter avança (e aplica no Resumo), Esc fecha sem gravar (o idioma volta); "Remover integrações" só vai segurando 0,9 s e também desliga a nossa status line (volta a anterior).
+- [ ] **Wooglet com token**: em instalação nova (token no MCP), o Wooglet usa o MCP (ex.: `tasks_list_boards`) sem 401.
+- [ ] **Agente no WSL**: o app não registra a ponte; dentro do WSL, rodar `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` e chamar `tasks_list_boards`.
 - [ ] **Aviso de versão nova**: com `updates = true`, nada acontece enquanto a release do GitHub for igual ou mais antiga (só uma linha no log).
 - [ ] **Instância de teste** (`scripts/run-dev.ps1`): sobe ao lado da sua, sem atalhos globais, MCP na 7458; `scripts/guard.ps1` não acusa nada.
 

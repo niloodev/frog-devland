@@ -27,8 +27,6 @@ pub enum Change {
     Theme(&'static str, &'static str),
     /// O assistente de configuração (`SetupPlan`).
     Setup(Box<SetupPlan>),
-    /// `[mcp] token` (vazio = sem token).
-    McpToken(String),
 }
 
 /// Uma ilha do assistente: `(id, module no arquivo, área, monitor)`.
@@ -61,7 +59,8 @@ pub struct SetupPlan {
     pub updates: Option<bool>,
 }
 
-/// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI).
+/// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI). Arquivo que é
+/// link simbólico (dotfiles) é recusado: gravar trocaria o link por um arquivo (a migração também pula link).
 pub fn apply(dir: &Path, c: &Change) -> Result<(), String> {
     // Uma gravação por vez (Opções, bordas e modo layout podem disparar juntos): sem intercalar ler/escrever.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -71,6 +70,13 @@ pub fn apply(dir: &Path, c: &Change) -> Result<(), String> {
     let theme = crate::read_capped(&theme_path)?;
     let (new_cfg, new_theme) = edit(&cfg, &theme, c)?;
     crate::parse(&new_cfg, &new_theme).map_err(|e| e.join(" | "))?;
+    // Antes de gravar qualquer um: um link no meio não deixa a mudança pela metade.
+    for (p, changed) in [(&cfg_path, new_cfg != cfg), (&theme_path, new_theme != theme)] {
+        if changed && std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return Err(format!("{name} é um link simbólico: edite o arquivo de destino à mão (gravar daqui trocaria o link por um arquivo)"));
+        }
+    }
     if new_cfg != cfg {
         write_atomic(&cfg_path, &new_cfg)?;
     }
@@ -107,7 +113,6 @@ pub fn edit(cfg: &str, theme: &str, c: &Change) -> Result<(String, String), Stri
         Change::McpEnabled(v) => keep_comment(table(&mut doc, "mcp").entry("enabled").or_insert(Item::None), Value::from(*v)),
         Change::Theme(k, v) => keep_comment(&mut tdoc[*k], Value::from(*v)),
         Change::Setup(p) => setup(&mut doc, p),
-        Change::McpToken(t) => keep_comment(table(&mut doc, "mcp").entry("token").or_insert(Item::None), Value::from(t.as_str())),
     }
     Ok((doc.to_string(), tdoc.to_string()))
 }
@@ -331,7 +336,7 @@ mod tests {
                 IslandSpec { id: "dev".into(), module: "dev".into(), area: [9, 0, 3, 8], monitor: "primary".into() },
                 IslandSpec { id: "agents".into(), module: "agents".into(), area: [0, 0, 9, 8], monitor: "primary".into() },
             ]),
-            mcp_token: Some("abc".into()),
+            mcp_token: Some("abcdefghijklmnop".into()),
             setup: Some(1),
             updates: Some(true),
         };
@@ -339,9 +344,26 @@ mod tests {
         let l = crate::parse(&c, THEME).unwrap();
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
         let k = &l.config;
-        assert_eq!((k.language.as_str(), k.setup, k.nilo.wsl.as_str(), k.nilo.docker.as_str(), k.mcp.token.as_str()), ("en", 1, "off", "windows", "abc"));
+        assert_eq!((k.language.as_str(), k.setup, k.nilo.wsl.as_str(), k.nilo.docker.as_str(), k.mcp.token.as_str()), ("en", 1, "off", "windows", "abcdefghijklmnop"));
         assert_eq!(k.islands.iter().map(|i| i.module.as_str()).collect::<Vec<_>>(), ["nilo", "claude"]);
         assert!(c.contains("# auto (o idioma do Windows)"), "comentário da chave fica: {c}");
+    }
+
+    #[test]
+    fn link_simbolico_e_recusado() {
+        let dir = std::env::temp_dir().join(format!("devland-edit-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("real.toml"), crate::DEFAULT_CONFIG).unwrap();
+        std::fs::write(dir.join("theme.toml"), THEME).unwrap();
+        // Criar link pede o modo de desenvolvedor (ou admin) no Windows: sem ele, não há o que testar.
+        if std::os::windows::fs::symlink_file(dir.join("real.toml"), dir.join("config.toml")).is_ok() {
+            let e = apply(&dir, &Change::NiloBool("notify", false)).unwrap_err();
+            assert!(e.contains("link simbólico"), "{e}");
+            assert!(std::fs::symlink_metadata(dir.join("config.toml")).unwrap().file_type().is_symlink(), "o link fica");
+            assert_eq!(std::fs::read_to_string(dir.join("real.toml")).unwrap(), crate::DEFAULT_CONFIG, "nada gravado");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

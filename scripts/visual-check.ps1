@@ -2,7 +2,7 @@
 # Uso: .\scripts\visual-check.ps1 [-Update] [-NoBuild] [-Scenarios base,en,pseudo] [-Themes dark,light]
 #   -Update: grava a captura como nova base (target\visual\baseline). Sem ele, compara e gera
 #            target\visual\diff\report.html; sai com 1 se algo mudou.
-# Cenarios: base (dados fixos), en (os mesmos em ingles), pseudo (textos ~40% maiores).
+# Cenarios (lista completa em tests\visual\README.md): base, en, pseudo, setup, no-wsl, docker-win, no-docker, no-wt.
 # Roda como instancia "vcheck" (nao precisa parar o Frog Devland). As ilhas aparecem por ~20 s por tema.
 param(
     [switch]$Update,

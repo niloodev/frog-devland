@@ -35,7 +35,7 @@ pub struct Env {
     /// Distros do WSL registradas (vazio = sem WSL). Só as do usuário: as do Docker Desktop, Podman e
     /// Rancher ficam em `engine_distros`.
     pub distros: Vec<Distro>,
-    /// Distros que são motores de container (`docker-desktop`, `podman-machine-default`, `rancher-desktop`).
+    /// Distros que são motores de container (`docker-desktop`, `podman-machine-*`, `rancher-desktop`).
     pub engine_distros: Vec<String>,
     /// `docker.exe` do Windows (Docker Desktop, Rancher, Podman com o shim).
     pub docker_windows: Option<PathBuf>,
@@ -63,12 +63,18 @@ impl Env {
     }
 }
 
-/// Distros que são o motor de um app de containers, não um Linux do usuário.
-const ENGINE_DISTROS: &[&str] = &["docker-desktop", "docker-desktop-data", "podman-machine-default", "rancher-desktop", "rancher-desktop-data"];
+/// Distros que são o motor de um app de containers, não um Linux do usuário (as do Podman por prefixo).
+const ENGINE_DISTROS: &[&str] = &["docker-desktop", "docker-desktop-data", "rancher-desktop", "rancher-desktop-data"];
+const PODMAN_PREFIX: &str = "podman-machine-";
+
+/// A distro é o motor de um app de containers (`docker-desktop`, `podman-machine-*`, `rancher-desktop`). Puro.
+pub fn is_engine_distro(name: &str) -> bool {
+    ENGINE_DISTROS.iter().any(|e| name.eq_ignore_ascii_case(e)) || name.get(..PODMAN_PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(PODMAN_PREFIX))
+}
 
 /// Detecta tudo. Bloqueia: fora da UI.
 pub fn detect() -> Env {
-    let (engine, distros): (Vec<Distro>, Vec<Distro>) = registry::wsl_distros().into_iter().partition(|d| ENGINE_DISTROS.iter().any(|e| d.name.eq_ignore_ascii_case(e)));
+    let (engine, distros): (Vec<Distro>, Vec<Distro>) = registry::wsl_distros().into_iter().partition(|d| is_engine_distro(&d.name));
     let local = system::local_app_data();
     let pf = system::program_files();
     Env {
@@ -107,9 +113,15 @@ pub fn local_path(p: &Path) -> bool {
 
 /// Raiz do MSYS2: a do desinstalador (se houver) ou `<unidade do sistema>\msys64`.
 pub fn msys2_root() -> Option<PathBuf> {
-    let uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
-    // O instalador do MSYS2 registra uma chave com GUID; o caminho padrão cobre quase todos.
-    let reg = [Hive::User, Hive::Machine].into_iter().find_map(|h| registry::string_value(h, &format!(r"{uninstall}\MSYS2"), Some("InstallLocation"))).map(PathBuf::from);
+    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    // O instalador do MSYS2 registra uma chave com GUID: procura pelo `DisplayName` ("MSYS2 64bit").
+    let reg = [Hive::User, Hive::Machine].into_iter().find_map(|h| {
+        registry::subkeys(h, UNINSTALL, 4096).into_iter().find_map(|k| {
+            let sub = format!(r"{UNINSTALL}\{k}");
+            registry::string_value(h, &sub, Some("DisplayName")).filter(|n| n.starts_with("MSYS2"))?;
+            registry::string_value(h, &sub, Some("InstallLocation")).map(PathBuf::from).filter(|p| local_path(p))
+        })
+    });
     let default = system::windows_dir().and_then(|w| w.components().next()).map(|d| PathBuf::from(format!(r"{}\msys64", d.as_os_str().to_string_lossy())));
     [reg, default].into_iter().flatten().find(|p| p.join(r"usr\bin\bash.exe").is_file())
 }
@@ -146,9 +158,31 @@ pub fn claude_exe() -> Option<PathBuf> {
 /// npm precisaria de `cmd /c`, que o app não usa).
 pub fn codex_exe() -> Option<PathBuf> {
     in_path("codex.exe").or_else(|| {
-        let npm = system::roaming_app_data().map(|r| r.join(r"npm\node_modules\@openai\codex\vendor\x86_64-pc-windows-msvc\codex\codex.exe"));
-        first_file([system::local_app_data().map(|l| l.join(r"Microsoft\WinGet\Links\codex.exe")), npm])
+        // Prefixo global do npm: o `prefix=` do `~\.npmrc` (só caminho local absoluto) ou `%APPDATA%\npm`.
+        let npmrc = system::user_profile().and_then(|h| read_small(&h.join(".npmrc"))).and_then(|t| npmrc_prefix(&t));
+        let prefix = npmrc.or_else(|| system::roaming_app_data().map(|r| r.join("npm")));
+        let pkg = prefix.map(|p| p.join(r"node_modules\@openai\codex\vendor"));
+        let npm = |arch: &str| pkg.as_ref().map(|v| v.join(arch).join(r"codex\codex.exe"));
+        first_file([system::local_app_data().map(|l| l.join(r"Microsoft\WinGet\Links\codex.exe")), npm("x86_64-pc-windows-msvc"), npm("aarch64-pc-windows-msvc")])
     })
+}
+
+/// Texto de um arquivo pequeno (até 64 KiB).
+fn read_small(p: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut s = String::new();
+    std::fs::File::open(p).ok()?.take(64 * 1024).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+/// `prefix=` de um `.npmrc` (sem aspas), só se for caminho local absoluto. Puro.
+pub fn npmrc_prefix(text: &str) -> Option<PathBuf> {
+    text.lines()
+        .filter_map(|l| l.trim().split_once('='))
+        .filter(|(k, _)| k.trim() == "prefix")
+        .map(|(_, v)| PathBuf::from(v.trim().trim_matches('"')))
+        .next_back()
+        .filter(|p| local_path(p))
 }
 
 /// Onde o Docker roda, já decidido.
@@ -233,6 +267,16 @@ mod tests {
         let e = Env { distros: vec![d("Debian", false)], ..Env::default() };
         assert_eq!(e.default_distro(), Some("Debian"));
         assert!(!Env::default().has_wsl());
+    }
+
+    #[test]
+    fn engines_and_npm_prefix() {
+        assert!(is_engine_distro("podman-machine-default") && is_engine_distro("Podman-Machine-dev") && is_engine_distro("docker-desktop"));
+        assert!(!is_engine_distro("Ubuntu") && !is_engine_distro("podman"));
+        assert_eq!(npmrc_prefix("; comentário\nprefix = \"D:\\node\\global\"\n"), Some(PathBuf::from(r"D:\node\global")));
+        assert_eq!(npmrc_prefix("prefix=~/npm"), None, "só caminho local absoluto");
+        assert_eq!(npmrc_prefix(r"prefix=\\srv\npm"), None);
+        assert_eq!(npmrc_prefix("registry=https://x"), None);
     }
 
     #[test]

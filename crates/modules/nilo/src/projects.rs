@@ -433,7 +433,8 @@ mod tests {
     use super::*;
 
     fn cfg() -> frog_devland_config::Nilo {
-        frog_devland_config::Nilo { projects: r"C:\p".into(), projects_wsl: "/home/eu/projects-wsl".into(), ..Default::default() }
+        // A distro vem escrita (o padrão da config é vazio = a padrão do WSL).
+        frog_devland_config::Nilo { distro: "Ubuntu".into(), projects: r"C:\p".into(), projects_wsl: "/home/eu/projects-wsl".into(), ..Default::default() }
     }
 
     #[test]

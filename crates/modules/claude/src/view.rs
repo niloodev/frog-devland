@@ -1,4 +1,4 @@
-//! Tela da Claude Land no padrão da Dev (`docs/DESIGN.md`): cartão "Limites" fixo no topo (linhas de métrica
+//! Tela da Agent Land no padrão da Dev (`docs/DESIGN.md`): cartão "Limites" fixo no topo (linhas de métrica
 //! como a de Memória da aba Sistema) e, embaixo, o cartão Sessões esticado até o fim da ilha (só ele rola).
 use crate::data::SessionRow;
 use crate::settings::Line;
@@ -47,15 +47,19 @@ fn error_row<'a>(c: &'a Claude, l: &Look, place: Place) -> Option<Element<'a, Ms
     Some(kit::notice(l, icons::WARNING, e.title, ui::caption(l, e.detail.as_str()).color(l.critical()).into(), None))
 }
 
+/// A ilha: cartão Limites no topo e Sessões até o fim.
 pub fn view<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
     Column::new().push(limits_panel(c, l)).push(sessions_panel(c, l)).spacing(ui::GAP).height(Length::Fill).into()
 }
 
 fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
     let now = c.now();
-    let ours = matches!(c.line, Some(Ok(Line::Ours)));
-    let model = c.status.as_ref().map(|s| s.model.as_str()).filter(|m| !m.is_empty());
-    let meta = match (c.plan.as_deref(), model) {
+    // Parte do Claude só com o Claude Code nesta máquina (o `claude.exe` ou o do WSL já visto).
+    let claude = c.has_claude || c.wsl.is_some();
+    let codex = c.usage.as_ref().and_then(|u| u.codex);
+    let ours = claude && matches!(c.line, Some(Ok(Line::Ours)));
+    let model = c.status.as_ref().map(|s| s.model.as_str()).filter(|m| !m.is_empty() && claude);
+    let meta = match (c.plan.as_deref().filter(|_| claude), model) {
         (Some(p), Some(m)) => Some(format!("{p} · {m}")),
         (Some(p), None) => Some(p.to_owned()),
         (None, Some(m)) => Some(m.to_owned()),
@@ -73,9 +77,26 @@ fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
     let head = kit::header(l, icons::GAUGE, t!("Limites", "Limits"), meta, Some(trailing.into()));
     let mut body: Vec<Element<'a, Msg>> = Vec::new();
     body.extend(error_row(c, l, Place::Limits));
+    if claude && codex.is_some() {
+        body.push(kit::subheader(l, "Claude Code"));
+    }
     match &c.line {
         // Esqueleto na altura do corpo pronto (duas janelas): nada pula ao carregar.
         _ if !c.ready => body.extend(kit::skeleton_rows(l, c.phase(), 2, ui::METRIC_H + CAPTION_H)),
+        // Sem o Claude Code: só o Codex; sem nenhum dos dois, o esqueleto até a 1ª leitura e depois o vazio.
+        _ if !claude => {
+            if c.usage.is_none() {
+                body.extend(kit::skeleton_rows(l, c.phase(), 2, ui::METRIC_H + CAPTION_H));
+            } else if codex.is_none() {
+                body.push(kit::notice(
+                    l,
+                    icons::INFO,
+                    t!("Nenhum agente encontrado", "No agent found"),
+                    ui::caption(l, t!("Os limites do Claude Code e do Codex aparecem aqui.", "Claude Code and Codex limits show up here.")).into(),
+                    None,
+                ));
+            }
+        }
         None => body.extend(kit::skeleton_rows(l, c.phase(), 2, ui::METRIC_H + CAPTION_H)),
         Some(Err(e)) => {
             let retry = kit::action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::Retry), false).width(kit::BUTTON_WIDE_W);
@@ -94,7 +115,7 @@ fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
         Some(Ok(other)) => body.push(turn_on_notice(c, l, other, false)),
     }
     // Codex: os limites que ele grava nos próprios arquivos de sessão (sem status line).
-    if let Some(cx) = c.usage.as_ref().and_then(|u| u.codex) {
+    if let Some(cx) = codex {
         let w = |x: Option<crate::codex::Window>| x.and_then(|w| w.resets_at.map(|r| Window { pct: w.pct, resets_at: r }));
         body.push(kit::subheader(l, "Codex"));
         body.extend(window_rows(c, l, t!("Sessão", "Session"), t!("Janela de 5 h", "5-hour window"), w(cx.primary), now));
@@ -206,7 +227,7 @@ fn sessions_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
             l,
             icons::INFO,
             t!("Nenhuma sessão ainda", "No sessions yet"),
-            ui::caption(l, t!("As sessões do Claude Code aparecem aqui.", "Claude Code sessions show up here.")).into(),
+            ui::caption(l, t!("As sessões do Claude Code e do Codex aparecem aqui.", "Claude Code and Codex sessions show up here.")).into(),
             None,
         )),
         Some(u) => {

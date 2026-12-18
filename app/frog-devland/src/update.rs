@@ -12,6 +12,11 @@ fn parse(v: &str) -> Option<(u32, u32, u32)> {
     Some((it.next()??, it.next()??, it.next().flatten().unwrap_or(0)))
 }
 
+/// `tag_name` que pode ir ao toast: `[0-9A-Za-z.+-]{1,32}`. Puro.
+fn tag_ok(t: &str) -> bool {
+    (1..=32).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+}
+
 /// `latest` é mais nova que `current`? Puro.
 fn newer(latest: &str, current: &str) -> bool {
     matches!((parse(latest), parse(current)), (Some(a), Some(b)) if a > b)
@@ -28,7 +33,7 @@ pub fn check() {
             }
         };
         let tag = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| v.get("tag_name").and_then(|t| t.as_str()).map(str::to_owned));
-        let Some(tag) = tag else { return };
+        let Some(tag) = tag.filter(|t| tag_ok(t)) else { return };
         if newer(&tag, env!("CARGO_PKG_VERSION")) {
             applog::write("info", &format!("versão nova disponível: {tag}"));
             let _com = frog_devland_win::launch::com_sta();
@@ -51,5 +56,7 @@ mod tests {
         assert!(!newer("v0.9.0", "1.0.0"));
         assert!(!newer("lixo", "1.0.0"));
         assert_eq!(parse("v2.3"), Some((2, 3, 0)));
+        assert!(tag_ok("v1.0.0") && tag_ok("v1.2.0-rc.1+build"));
+        assert!(!tag_ok("") && !tag_ok("v1.0.0 <script>") && !tag_ok("v1\n") && !tag_ok(&"1".repeat(33)));
     }
 }

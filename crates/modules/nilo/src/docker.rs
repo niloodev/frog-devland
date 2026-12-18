@@ -40,9 +40,9 @@ impl Cmd {
         Self { exe, pre: Vec::new() }
     }
 
-    /// `docker` dentro da distro.
-    pub fn wsl(wsl: PathBuf, distro: &str) -> Self {
-        Self { exe: wsl, pre: ["-d", distro, "--exec", "docker"].map(str::to_owned).to_vec() }
+    /// `docker` dentro da distro. `None` com distro vazia ou inválida (a mesma regra do lançador).
+    pub fn wsl(wsl: PathBuf, distro: &str) -> Option<Self> {
+        actions::distro_ok(distro).then(|| Self { exe: wsl, pre: ["-d", distro, "--exec", "docker"].map(str::to_owned).to_vec() })
     }
 
     /// Passa pelo WSL (só com ele pronto: `wsl -d` religaria a distro).
@@ -455,7 +455,9 @@ mod tests {
         assert_eq!(classify("Cannot connect to the Docker daemon at unix:///var/run/docker.sock."), Error::Down);
         assert_eq!(classify("<3>WSL (1) ERROR: execvpe(docker) failed: No such file or directory"), Error::Missing);
         assert_eq!(classify("error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."), Error::Down, "Docker Desktop fechado");
-        let w = Cmd::wsl(PathBuf::from(r"C:\Windows\System32\wsl.exe"), "Ubuntu");
+        assert_eq!(Cmd::wsl(PathBuf::from("wsl.exe"), ""), None, "sem distro, nada de `wsl -d \"\"`");
+        assert_eq!(Cmd::wsl(PathBuf::from("wsl.exe"), "-x"), None);
+        let w = Cmd::wsl(PathBuf::from(r"C:\Windows\System32\wsl.exe"), "Ubuntu").unwrap();
         assert_eq!(w.argv(&["ps", "-a"]), ["-d", "Ubuntu", "--exec", "docker", "ps", "-a"]);
         let d = Cmd::windows(PathBuf::from(r"C:\Docker\docker.exe"));
         assert!(w.is_wsl() && !d.is_wsl());

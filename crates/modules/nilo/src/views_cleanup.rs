@@ -95,7 +95,10 @@ impl Nilo {
         let caches = kit::panel(l, kit::header(l, icons::FOLDER, "Caches", meta, None), caches);
 
         // Docker: `system df` e limpar imagens soltas + cache de build (some sem Docker na máquina).
-        let docker_body: Vec<Element<'_, Msg>> = if !self.docker_ready() {
+        let docker_body: Vec<Element<'_, Msg>> = if self.env.is_none() {
+            // Ambiente ainda não lido: carregando (nada de "WSL desligado" que depois some).
+            kit::skeleton_rows(l, self.phase(SHINE), 3, ui::METRIC_H)
+        } else if !self.docker_ready() {
             vec![self.wsl_notice(l, t!("Ligue para ver o uso do Docker.", "Turn it on to see Docker's usage."))]
         } else {
             match &c.docker {
@@ -172,7 +175,7 @@ impl Nilo {
         }
         let claude = kit::panel_ext(l, kit::header(l, icons::ROBOT, "Claude Code", None, None), claude_body, self.stretch);
         // Sem Docker (nenhum, ou o da distro não instalado): o cartão sai.
-        let no_docker = self.eff.docker_cmd.is_none() || self.docker.state == crate::docker::State::Failed(crate::docker::Error::Missing);
+        let no_docker = (self.env.is_some() && self.eff.docker_cmd.is_none()) || self.docker.state == crate::docker::State::Failed(crate::docker::Error::Missing);
         if no_docker { vec![disk, caches, emus, claude] } else { vec![disk, caches, docker, emus, claude] }
     }
 }

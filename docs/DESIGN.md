@@ -53,9 +53,10 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 | Atenção / erro | `l.caution()` / `l.critical()` (só para isso) |
 | Conteúdo do usuário com cor própria (bolinha da coluna, etiquetas, prioridade da Task Land) | tons do Notion (`l.tone*`); não são estado do sistema |
 
-## Claude Land
+## Agent Land
 | Peça | Padrão |
 |---|---|
+| Codex | no cartão "Limites", subcabeçalho "Codex" com as janelas dele; com o Codex presente, as do Claude ganham o subcabeçalho "Claude Code"; sessão do Codex marcada "Codex" na linha |
 | Estrutura | cartão "Limites" fixo no topo e, embaixo, o cartão "Sessões", que estica até o fim e é o único que rola (cabeçalho fixo) |
 | Limite | a linha de métrica da Dev (Memória): rótulo secundário (76), % em `body` na coluna de valores (96, à direita; cor de nível só ≥ 80%) e `meter` no resto; embaixo, legenda terciária "Janela de 5 h · renova às 15:00"; reset passado = 0% "renovou…". **Nunca número grande** (`subtitle`/hero) |
 | Horários | absolutos ("às 15:30", "amanhã às 09:00", "qui às 18:30"), nunca "há X min" (pediria um relógio) |
@@ -106,11 +107,12 @@ Brief do `impeccable shape` (modo Operate), 2026-12-17, sem entrevista (decidido
 
 | Peça | Padrão |
 |---|---|
-| Janela | Janela normal do Windows (com barra de título, na barra de tarefas), **não é ilha**: ~720 × 600 DIP, centrada no monitor principal, fundo sólido do tema, mesmos tokens da Dev. Fecha sozinha ao concluir |
+| Janela | Janela normal do Windows (com barra de título, na barra de tarefas), **não é ilha**: 720 × 640 DIP (mín. 560 × 480), centrada no monitor principal, fundo sólido do tema, mesmos tokens da Dev. Fecha sozinha ao concluir |
 | Estrutura | Cabeçalho fixo (título do passo em `subtitle` + legenda "Passo 2 de 6"), conteúdo em cartões (`kit::panel`) que rola, rodapé fixo: "Pular configuração" à esquerda (link), "Voltar" e o primário ("Próximo" / "Aplicar") à direita |
-| Passos | 1 Idioma e boas-vindas (uma frase do que o app faz) · 2 Ambiente (WSL e distro, Docker, terminal: tudo já detectado, cada linha com estado e um segmentado `auto`/escolha) · 3 Projetos (pasta no Windows e/ou no WSL; "uma basta") · 4 Agentes de IA (Claude Code, Codex: encontrado/não; caixas "Registrar o MCP", "Instalar a skill /tarefas", e no Claude "Status line" com o aviso de encadear a atual) · 5 Ilhas (caixas por ilha + monitor) · 6 Resumo: lista do que será gravado e onde (config do app; `~/.claude`, `~/.codex`, HKCU), botão "Aplicar" |
+| Passos | 1 Idioma e boas-vindas (uma frase do que o app faz) + aviso de versão nova (opcional, desligado) · 2 Ambiente (WSL e distro, Docker, terminal: tudo já detectado, cada linha com estado e um segmentado `auto`/escolha) · 3 Projetos (pasta no Windows e/ou no WSL; "uma basta") · 4 Agentes de IA (Claude Code, Codex: encontrado/não; caixas "Registrar o MCP", "Instalar a skill /tarefas", e no Claude "Status line"; "Exigir token no MCP") · 5 Ilhas (caixas por ilha + monitor) · 6 Resumo: lista do que será gravado e onde (config do app; `~/.claude`, `~/.codex`, HKCU), botão "Aplicar". Com falha, o primário continua "Aplicar" (tentar de novo); mudar algo depois de aplicar volta a pedir "Aplicar" |
+| Status line | Não encadeia com a de outro programa (precisaria de `cmd /c`); a de outro só é trocada se a pessoa ligar, e a anterior fica guardada para voltar |
 | Detectado | Linha de lista padrão: ícone, nome, legenda com o que achou ("Ubuntu · WSL 2", "não encontrado"); nada some sem explicar |
 | Sem nada a escolher | O passo mostra o estado ("Sem WSL nesta máquina") e o "Próximo" já serve; não há passo vazio |
-| Revisar | O mesmo fluxo, aberto pelas Opções (e pelo convite após a migração), já preenchido com a config atual, mais um passo final "Manutenção": Reparar integrações, Remover integrações (segurar 0,9 s; lista o que sai), Exportar diagnóstico |
-| Teclado | Sem campos de texto (pastas pelo seletor do Windows); Enter = primário, Esc = fechar sem gravar |
+| Revisar | O mesmo fluxo, aberto pelas Opções (e pelo convite após a migração), já preenchido com a config atual, mais um passo final "Manutenção": Reparar integrações, Remover integrações (segurar 0,9 s; tira o MCP dos agentes, as skills nossas, o iniciar com o Windows e desliga a nossa status line, voltando a anterior), Exportar diagnóstico |
+| Teclado | Sem campos de texto (pastas pelo seletor do Windows); Enter = primário, Esc = pular / fechar sem gravar (fechar sem gravar volta o idioma) |
 | Proibido | Gravar antes do "Aplicar"; ligar o WSL; esconder o que vai mudar fora da pasta do app |

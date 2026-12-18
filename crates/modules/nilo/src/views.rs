@@ -54,8 +54,21 @@ impl Nilo {
         let head = kit::header(l, icons::APPS, "Containers", meta, ready.then(|| refresh(l, Some(Msg::Docker(docker::Msg::Retry)))));
         let retry = || Some(action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_WIDE_W).into());
         let in_wsl = self.docker_in_wsl();
-        let mut body: Vec<Element<'_, Msg>> = if self.eff.docker_cmd.is_none() {
-            // Sem Docker nesta máquina (ou `[dev] docker = "off"`): só o que instalar.
+        let mut body: Vec<Element<'_, Msg>> = if self.env.is_none() {
+            // Ambiente ainda não lido: carregando (nada de "Docker não encontrado" que depois some).
+            kit::skeleton_rows(l, self.phase(SHINE), 3, ui::ROW_H_2)
+        } else if self.raw.docker == "off" {
+            // Escolha da pessoa na config: não é "não encontrado".
+            let review = action(l, icons::SETTINGS, t!("Revisar configuração", "Review settings"), Some(Msg::OpenSetup), false).width(kit::BUTTON_WIDE_W);
+            vec![kit::notice(
+                l,
+                icons::INFO,
+                t!("Docker desligado", "Docker turned off"),
+                ui::caption(l, t!("Desligado na configuração (docker = \"off\").", "Turned off in the settings (docker = \"off\").")).into(),
+                Some(review.into()),
+            )]
+        } else if self.eff.docker_cmd.is_none() {
+            // Sem Docker nesta máquina: só o que instalar.
             let what = if self.eff.wsl {
                 t!("Instale o Docker Desktop ou o Docker na distro do WSL.", "Install Docker Desktop or Docker in the WSL distro.")
             } else {
@@ -67,6 +80,12 @@ impl Nilo {
         } else {
             let (missing, down) = if in_wsl {
                 (t!("Instale o Docker na distro.", "Install Docker in the distro."), t!("O serviço não está rodando.", "The service isn't running."))
+            } else if self.eff.wsl {
+                // Com WSL, o Docker pode estar só na distro.
+                (
+                    t!("Instale o Docker Desktop (ou use docker = \"wsl\" na config).", "Install Docker Desktop (or set docker = \"wsl\" in the config)."),
+                    t!("Abra o Docker Desktop (ou use docker = \"wsl\" na config).", "Open Docker Desktop (or set docker = \"wsl\" in the config)."),
+                )
             } else {
                 (t!("Instale o Docker Desktop.", "Install Docker Desktop."), t!("Abra o Docker Desktop.", "Open Docker Desktop."))
             };

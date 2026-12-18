@@ -67,6 +67,8 @@ enum Msg {
     Swamp(swamp::Msg),
     /// Janela de configuração (assistente).
     Setup(setup::Msg),
+    /// Enter (`true`) ou Esc numa janela (só vale na de configuração).
+    SetupKey(window::Id, bool),
     /// A janela de configuração abriu.
     SetupOpened,
     /// Escala (DPI) de uma janela mudou.
@@ -221,7 +223,7 @@ impl App {
         // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões.
         let lar = swamp::home::effective_dir(&self.loaded.config.swamp.home);
         let skip = lar.as_deref().and_then(swamp::home::transcripts_dir).into_iter().collect();
-        let cc = claude::Cfg { claude: n.claude.clone(), distro: self.nilo.distro().to_owned(), profile: n.terminal_profile.clone(), notify: n.notify, hide: lar.into_iter().collect(), skip };
+        let cc = claude::Cfg { claude: n.claude.clone(), codex: self.loaded.config.agents.codex.clone(), distro: self.nilo.distro().to_owned(), profile: n.terminal_profile.clone(), notify: n.notify, hide: lar.into_iter().collect(), skip };
         let visible = !self.paused();
         self.claude.configure(cc, visible).map(Msg::Claude)
     }
@@ -238,7 +240,12 @@ impl App {
         let has_swamp = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "swamp");
         self.nilo.wooglet = has_swamp;
         let mcp = &self.loaded.config.mcp;
-        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port), home: self.loaded.config.swamp.home.clone() };
+        let sc = swamp::Cfg {
+            claude: n.claude.clone(),
+            mcp_port: mcp.enabled.then_some(mcp.port),
+            mcp_token: if mcp.enabled { mcp.token.clone() } else { String::new() },
+            home: self.loaded.config.swamp.home.clone(),
+        };
         let swamp_cfg = if has_swamp && debug::fixture().is_some() {
             // Dados fixos (capturas): nada de instalar o lar nem procurar o Claude.
             Task::none()
@@ -531,6 +538,16 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if s.wants_close() { Task::none() } else { s.update(setup::Msg::Skip).map(Msg::Setup) }
         }
         Msg::SetupOpened => Task::none(),
+        Msg::SetupKey(wid, enter) => {
+            let Some((id, s)) = app.setup.as_mut().filter(|(id, _)| *id == wid) else { return Task::none() };
+            let id = *id;
+            let t = s.key(enter).map(Msg::Setup);
+            if s.wants_close() {
+                app.setup = None;
+                return Task::batch([t, window::close(id)]);
+            }
+            t
+        }
         Msg::Setup(m) => {
             let Some((id, s)) = app.setup.as_mut() else { return Task::none() };
             let id = *id;
@@ -782,6 +799,8 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
         if swamp { app.swamp.subscription().map(Msg::Swamp) } else { Subscription::none() },
         if app.loaded.config.mcp.enabled && live_data { Subscription::run_with((app.loaded.config.mcp.port, app.loaded.config.mcp.token.clone()), mcp::events) } else { Subscription::none() },
+        // Janela de configuração: Enter/Esc e os quadros do "segurar".
+        if let Some((_, s)) = &app.setup { Subscription::batch([iced::event::listen_with(setup_keys), s.subscription().map(Msg::Setup)]) } else { Subscription::none() },
         if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
 }
@@ -864,8 +883,16 @@ static CONFIG_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 fn initial(dir: &Path) -> Loaded {
     // MCP da config nova: 7457 na padrão, 7458 nas de teste (nunca a mesma porta da do usuário).
     let port = if frog_devland_win::app::is_default() { 7457 } else { 7458 };
-    // Instalação nova nasce com token no MCP (ADR 0007); quem já tem config não muda.
-    let token = frog_devland_win::system::random_hex(24).unwrap_or_default();
+    // Instalação nova nasce com token no MCP (ADR 0007); quem já tem config não muda (o token só é gerado
+    // quando não há config).
+    let token = if dir.join("config.toml").exists() {
+        String::new()
+    } else {
+        frog_devland_win::system::random_hex(24).unwrap_or_else(|| {
+            applog::write("aviso", "não deu para gerar o token do MCP: a config nova fica sem token");
+            String::new()
+        })
+    };
     if let Err(e) = frog_devland_config::ensure_defaults(dir, port, &token) {
         applog::write("erro", &format!("não foi possível criar a config padrão: {e}"));
     }
@@ -973,6 +1000,9 @@ fn main() -> iced::Result {
             match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::MigrateV2) {
                 Ok(()) => {
                     applog::write("info", "config migrada para a v2 (backup em config.toml.antes-v1)");
+                    // O toast já sai no idioma da config (relida).
+                    loaded = initial(&dir);
+                    set_language(&loaded);
                     // Convite discreto: quem já usava não cai no assistente, só fica sabendo que ele existe.
                     let _ = std::thread::Builder::new().name("devland-launch".into()).stack_size(256 * 1024).spawn(|| {
                         let _com = frog_devland_win::launch::com_sta();
@@ -984,7 +1014,6 @@ fn main() -> iced::Result {
                             ),
                         );
                     });
-                    loaded = initial(&dir);
                 }
                 Err(e) => applog::write("erro", &format!("migração da config v2: {e}")),
             }
@@ -1055,7 +1084,7 @@ fn main() -> iced::Result {
             app.swamp.set_look(app.look.dark, app.look.accent);
             let task = app.reconcile(false);
             // 1ª execução (config nova, lida sem erro): o assistente abre junto. Nunca nas capturas.
-            let first = app.loaded.config.setup == 0 && !CONFIG_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) && !debug::active();
+            let first = app.loaded.config.setup == 0 && app.loaded.config.version >= frog_devland_config::CONFIG_VERSION && !CONFIG_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) && !debug::active();
             // Capturas: o cenário `setup` abre a janela em "Revisar" (todos os passos, inclusive Manutenção).
             let shot_setup = debug::fixture().is_some_and(|s| s == "setup");
             let task = if first || shot_setup { Task::batch([task, app.open_setup(if shot_setup { setup::Mode::Review } else { setup::Mode::First })]) } else { task };
@@ -1092,6 +1121,16 @@ fn area_events() -> impl iced::futures::Stream<Item = Msg> {
 }
 
 /// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.
+/// Enter e Esc que nenhum controle usou (a janela de configuração decide se é dela).
+fn setup_keys(e: iced::Event, status: iced::event::Status, id: window::Id) -> Option<Msg> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    match e {
+        iced::Event::Keyboard(KeyPressed { key: Key::Named(Named::Enter), .. }) if status == iced::event::Status::Ignored => Some(Msg::SetupKey(id, true)),
+        iced::Event::Keyboard(KeyPressed { key: Key::Named(Named::Escape), .. }) if status == iced::event::Status::Ignored => Some(Msg::SetupKey(id, false)),
+        _ => None,
+    }
+}
+
 fn window_events(e: iced::Event, _: iced::event::Status, id: window::Id) -> Option<Msg> {
     match e {
         iced::Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),

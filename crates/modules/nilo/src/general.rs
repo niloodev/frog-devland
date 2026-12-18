@@ -191,7 +191,8 @@ impl Nilo {
             WslOp::Stopping(_) => kit::notice(l, icons::POWER, t!("Desligando o WSL…", "Turning off WSL…"), kit::busy(l, t!("Encerrando as distros.", "Shutting down the distros."), self.phase(SPIN)), None),
             WslOp::Starting(_) => kit::notice(l, icons::POWER, t!("Ligando o WSL…", "Turning on WSL…"), kit::busy(l, t!("Aguarde a distro subir.", "Wait for the distro to start."), self.phase(SPIN)), None),
             WslOp::Idle => {
-                let b = action(l, icons::PLAY, t!("Ligar", "Turn on"), Some(Msg::StartWsl), true).width(kit::BUTTON_W);
+                // Ligar só depois de ler o ambiente (como no painel do WSL).
+                let b = action(l, icons::PLAY, t!("Ligar", "Turn on"), self.env.is_some().then_some(Msg::StartWsl), true).width(kit::BUTTON_W);
                 kit::notice(l, icons::POWER, t!("WSL desligado", "WSL is off"), ui::caption(l, desc).into(), Some(b.into()))
             }
         }

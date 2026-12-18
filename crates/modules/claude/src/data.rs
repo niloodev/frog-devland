@@ -374,6 +374,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Nome da janela no texto dos avisos ("sessão", "semana").
     pub fn label(self) -> &'static str {
         match self {
             Kind::Session => t!("sessão", "session"),

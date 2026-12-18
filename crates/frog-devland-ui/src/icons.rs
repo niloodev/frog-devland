@@ -73,6 +73,8 @@ pub const GLOBE: Icon = Icon("\u{E774}");
 pub const COPY: Icon = Icon("\u{E8C8}");
 /// Confirmado.
 pub const CHECK: Icon = Icon("\u{E73E}");
+/// Cadeado (token, acesso).
+pub const LOCK: Icon = Icon("\u{E72E}");
 /// Disco rígido.
 pub const DISK: Icon = Icon("\u{EDA2}");
 /// Windows.

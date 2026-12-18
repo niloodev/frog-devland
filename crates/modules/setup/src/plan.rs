@@ -26,8 +26,12 @@ pub struct Draft {
     pub language: &'static str,
     /// Usar o WSL.
     pub wsl: bool,
-    /// Distro (vazio = a padrão do WSL).
+    /// Distro (vazio = a padrão do WSL). Mostrada com a efetiva; só vai à config se a pessoa escolheu.
     pub distro: String,
+    /// A pessoa escolheu a distro (senão a config fica como estava, ex.: vazia = a padrão).
+    pub distro_set: bool,
+    /// Havia WSL na detecção: só então "sem WSL" vira `wsl = "off"` (quem instalar depois vê o WSL).
+    pub has_wsl: bool,
     /// Docker (`plan::DOCKER`).
     pub docker: &'static str,
     /// Terminal (`plan::TERMINAL`).
@@ -66,6 +70,8 @@ impl Draft {
             language: known(&cfg.language, &["auto", "pt-BR", "en"]),
             wsl: n.wsl != "off",
             distro: n.distro.clone(),
+            distro_set: false,
+            has_wsl: true,
             docker: known(&n.docker, &["auto", "windows", "wsl", "off"]),
             terminal: known(&n.terminal, &["auto", "wt", "console"]),
             projects: n.projects.clone(),
@@ -83,7 +89,8 @@ impl Draft {
     /// Ajusta ao que foi detectado: sem WSL, desliga; distro inexistente vira a padrão; agente ausente não
     /// é marcado. Na 1ª execução, liga a ilha dos agentes se houver algum.
     pub fn fill_from_env(&mut self, env: &Env, mode: Mode) {
-        if !env.has_wsl() {
+        self.has_wsl = env.has_wsl();
+        if !self.has_wsl {
             self.wsl = false;
         }
         if !env.distros.iter().any(|d| d.name.eq_ignore_ascii_case(&self.distro)) {
@@ -105,15 +112,15 @@ impl Draft {
     pub fn plan(&self, mode: Mode, orig: [bool; 4], token: Option<String>) -> SetupPlan {
         let s = |v: &str| v.to_owned();
         let mut dev = vec![
-            (s("wsl"), s(if self.wsl { "auto" } else { "off" })),
+            (s("wsl"), s(if self.wsl || !self.has_wsl { "auto" } else { "off" })),
             (s("docker"), s(self.docker)),
             (s("terminal"), s(self.terminal)),
             (s("projects"), self.projects.clone()),
             (s("projects_wsl"), self.projects_wsl.clone()),
         ];
-        if !self.distro.is_empty() {
+        // O perfil do WT não é derivado da distro (os nomes costumam diferir): fica o que estava.
+        if self.distro_set && !self.distro.is_empty() {
             dev.push((s("distro"), self.distro.clone()));
-            dev.push((s("terminal_profile"), self.distro.clone()));
         }
         let islands = (mode == Mode::First || orig != self.islands).then(|| layout(self.islands, self.monitor));
         SetupPlan { language: Some(s(self.language)), dev, islands, mcp_token: token, setup: Some(SETUP_VERSION), updates: Some(self.updates) }
@@ -190,7 +197,10 @@ fn agents(env: &Env, mcp: [bool; 2], skill: [bool; 2], port: u16, token: Option<
                 Err(e) => out.push(line(false, fmt(t!("{}: MCP não registrado ({})", "{}: MCP not registered ({})"), &[&k.name(), &e]))),
             }
         }
-        if skill[k as usize] {
+        // As pastas de skills são de todas as instâncias: a de teste não mexe nelas.
+        if skill[k as usize] && !frog_devland_win::app::is_default() {
+            out.push(line(true, fmt(t!("{}: skill não instalada (instância de teste)", "{}: skill not installed (test instance)"), &[&k.name()])));
+        } else if skill[k as usize] {
             match agents::install_skill(k, home, "tarefas", TAREFAS) {
                 Ok(p) => out.push(line(true, fmt(t!("Skill /tarefas no {}: {}", "/tarefas skill in {}: {}"), &[&k.name(), &p.display()]))),
                 Err(e) => out.push(line(false, fmt(t!("{}: skill não instalada ({})", "{}: skill not installed ({})"), &[&k.name(), &e]))),
@@ -229,12 +239,20 @@ pub(crate) fn apply(d: &Draft, mode: Mode, orig: [bool; 4], had_token: bool, env
 }
 
 /// "Manutenção". Bloqueia.
-pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16, _token_on: bool) -> Vec<Line> {
+pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16) -> Vec<Line> {
     let mut out = Vec::new();
     match a {
         Maint::Repair => {
+            // Só onde já há algo nosso: Reparar não liga nada que a pessoa não escolheu.
             let token = frog_devland_config::load(dir).ok().map(|l| l.config.mcp.token).filter(|t| !t.is_empty());
-            agents(env, [true; 2], [true; 2], port, token.as_deref(), &mut out);
+            let home = frog_devland_win::system::user_profile();
+            let name = frog_devland_win::app::app_name();
+            let mcp = Kind::ALL.map(|k| home.is_some_and(|h| registered(k, h, name)));
+            let skill = Kind::ALL.map(|k| home.is_some_and(|h| ours_marked(&k.skills_dir(h).join("tarefas").join("SKILL.md"))));
+            if mcp == [false; 2] && skill == [false; 2] {
+                out.push(line(true, t!("Nada nosso registrado nos agentes: use o passo Agentes", "Nothing of ours registered in the agents: use the Agents step").into()));
+            }
+            agents(env, mcp, skill, port, token.as_deref(), &mut out);
         }
         Maint::Remove => {
             let home = frog_devland_win::system::user_profile();
@@ -248,14 +266,23 @@ pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16, _token_on: bo
                     let args = agents::mcp_remove_args(k, name);
                     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
                     let ok = frog_devland_win::launch::output_timeout(exe, &argv, 64 * 1024, Some(std::time::Duration::from_secs(60))).is_ok_and(|r| r.0);
-                    out.push(line(ok, fmt(t!("MCP retirado do {}", "MCP removed from {}"), &[&k.name()])));
+                    let text = if ok { t!("MCP retirado do {}", "MCP removed from {}") } else { t!("MCP não retirado do {} (talvez não estivesse lá)", "MCP not removed from {} (maybe it wasn't there)") };
+                    out.push(line(ok, fmt(text, &[&k.name()])));
                 }
-                if let Some(home) = home {
-                    let f = k.skills_dir(home).join("tarefas").join("SKILL.md");
-                    if std::fs::read_to_string(&f).is_ok_and(|t| t.contains(agents::SKILL_MARK)) {
-                        let ok = std::fs::remove_file(&f).is_ok();
-                        let _ = std::fs::remove_dir(f.parent().unwrap_or(&f));
-                        out.push(line(ok, fmt(t!("Skill /tarefas retirada do {}", "/tarefas skill removed from {}"), &[&k.name()])));
+                if let Some(home) = home.filter(|_| frog_devland_win::app::is_default()) {
+                    let dir = k.skills_dir(home).join("tarefas");
+                    // A nossa (com a marca) e a cópia `.novo` que ficou ao lado da do usuário.
+                    let mut removed = false;
+                    let mut failed = false;
+                    for f in [dir.join("SKILL.md"), dir.join("SKILL.md.novo")] {
+                        if ours_marked(&f) {
+                            if std::fs::remove_file(&f).is_ok() { removed = true } else { failed = true }
+                        }
+                    }
+                    let _ = std::fs::remove_dir(&dir);
+                    if removed || failed {
+                        let text = if failed { t!("Skill /tarefas não retirada do {}", "/tarefas skill not removed from {}") } else { t!("Skill /tarefas retirada do {}", "/tarefas skill removed from {}") };
+                        out.push(line(!failed, fmt(text, &[&k.name()])));
                     }
                 }
             }
@@ -263,7 +290,13 @@ pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16, _token_on: bo
                 let ok = frog_devland_win::registry::set_autostart(false).is_ok();
                 out.push(line(ok, t!("Iniciar com o Windows desligado", "Start with Windows turned off").into()));
             }
-            out.push(line(true, t!("A status line do Claude Code sai na Agent Land (Desligar)", "Turn off the Claude Code status line in Agent Land").into()));
+            // A nossa status line sai e volta a anterior (a instância de teste não mexe nela).
+            if frog_devland_win::app::is_default() && matches!(claude::statusline_state(), Ok(claude::StatusLine::Ours)) {
+                match claude::statusline_off() {
+                    Ok(()) => out.push(line(true, t!("Status line do Claude Code desligada (a anterior voltou)", "Claude Code status line turned off (the previous one is back)").into())),
+                    Err(e) => out.push(line(false, fmt(t!("Status line não desligada: {}", "Status line not turned off: {}"), &[&e]))),
+                }
+            }
         }
         Maint::Diagnostics => out.push(diagnostics(env)),
     }
@@ -286,7 +319,8 @@ fn diagnostics(env: &Env) -> Line {
         s.push_str(l);
         s.push('\n');
     }
-    let s = anonymize(&s, frog_devland_win::system::user_profile());
+    let pc = std::env::var("COMPUTERNAME").ok();
+    let s = anonymize(&s, frog_devland_win::system::user_profile(), pc.as_deref());
     let p = dir.join("diagnostico.txt");
     match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&p, s)) {
         Ok(()) => {
@@ -298,14 +332,75 @@ fn diagnostics(env: &Env) -> Line {
     }
 }
 
-/// Troca o caminho do perfil e o nome do usuário por marcadores (também com `/`). Puro.
-pub(crate) fn anonymize(s: &str, profile: Option<&Path>) -> String {
-    let Some(p) = profile else { return s.to_owned() };
-    let full = p.to_string_lossy().into_owned();
-    let user = p.file_name().map(|u| u.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut out = s.replace(&full, "%USERPROFILE%").replace(&full.replace('\\', "/"), "%USERPROFILE%");
-    if user.len() >= 3 {
-        out = out.replace(&user, "<usuário>");
+/// Arquivo existe e tem a marca das nossas skills.
+fn ours_marked(f: &Path) -> bool {
+    std::fs::read_to_string(f).is_ok_and(|t| t.contains(agents::SKILL_MARK))
+}
+
+/// O MCP `name` já está no arquivo que o `mcp add` do agente grava (sem rodar o CLI). Bloqueia.
+fn registered(k: Kind, home: &Path, name: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(k.mcp_config_file(home)) else { return false };
+    match k {
+        Kind::Claude => text.contains(&format!("\"{name}\"")),
+        Kind::Codex => text.contains(&format!("mcp_servers.{name}]")) || text.contains(&format!("mcp_servers.\"{name}\"]")),
+    }
+}
+
+/// Troca, sem diferenciar maiúsculas (ASCII), cada `from` por `to`. Puro.
+fn replace_ci(s: &str, from: &str, to: &str) -> String {
+    if from.is_empty() {
+        return s.to_owned();
+    }
+    let (hay, needle) = (s.to_ascii_lowercase(), from.to_ascii_lowercase());
+    let mut out = String::with_capacity(s.len());
+    let mut last = 0;
+    for (i, _) in hay.match_indices(&needle) {
+        if i >= last {
+            out.push_str(&s[last..i]);
+            out.push_str(to);
+            last = i + needle.len();
+        }
+    }
+    out.push_str(&s[last..]);
+    out
+}
+
+/// Troca por marcadores: o perfil (com `\` e `/`), o usuário (também no nome curto `FULANO~1`), o usuário
+/// do Linux em `/home/<x>` e o nome do PC. Sem diferenciar maiúsculas. Puro.
+pub(crate) fn anonymize(s: &str, profile: Option<&Path>, computer: Option<&str>) -> String {
+    let mut out = s.to_owned();
+    if let Some(p) = profile {
+        let full = p.to_string_lossy().into_owned();
+        out = replace_ci(&out, &full, "%USERPROFILE%");
+        out = replace_ci(&out, &full.replace('\\', "/"), "%USERPROFILE%");
+        let user = p.file_name().map(|u| u.to_string_lossy().into_owned()).unwrap_or_default();
+        if user.chars().count() >= 3 {
+            out = replace_ci(&out, &user, "<usuario>");
+        }
+        // Nome curto 8.3: as 6 primeiras letras/dígitos + `~`.
+        let short: String = user.chars().filter(char::is_ascii_alphanumeric).take(6).collect();
+        if user.chars().count() > 8 && short.len() >= 3 {
+            out = replace_ci(&out, &format!("{short}~"), "<usuario>~");
+        }
+    }
+    if let Some(c) = computer.filter(|c| c.chars().count() >= 3) {
+        out = replace_ci(&out, c, "<pc>");
+    }
+    for sep in ['/', '\\'] {
+        let key = format!("{sep}home{sep}");
+        let mut res = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(i) = rest.find(&key) {
+            res.push_str(&rest[..i + key.len()]);
+            rest = &rest[i + key.len()..];
+            let end = rest.find(|c: char| c == sep || c.is_whitespace() || c == '"' || c == '\'').unwrap_or(rest.len());
+            if end > 0 && !rest[..end].starts_with('<') {
+                res.push_str("<usuario>");
+                rest = &rest[end..];
+            }
+        }
+        res.push_str(rest);
+        out = res;
     }
     out
 }
@@ -346,8 +441,10 @@ mod tests {
     #[test]
     fn anonymized_diagnostics() {
         let p = Path::new(r"C:\Users\fulano");
-        let s = anonymize(r"abrindo C:\Users\fulano\x e C:/Users/fulano/y por fulano", Some(p));
-        assert_eq!(s, r"abrindo %USERPROFILE%\x e %USERPROFILE%/y por <usuário>");
+        let s = anonymize(r"abrindo c:\users\FULANO\x e C:/Users/fulano/y por Fulano no PC-CASA, /home/fu/p e \\wsl.localhost\U\home\fu\q", Some(p), Some("pc-casa"));
+        assert_eq!(s, r"abrindo %USERPROFILE%\x e %USERPROFILE%/y por <usuario> no <pc>, /home/<usuario>/p e \\wsl.localhost\U\home\<usuario>\q");
+        let long = Path::new(r"C:\Users\fulanodetal");
+        assert_eq!(anonymize(r"C:\Users\FULANO~1\AppData", Some(long), None), r"C:\Users\<usuario>~1\AppData");
     }
 
     #[test]
@@ -360,6 +457,26 @@ mod tests {
         assert_eq!((d.mcp, d.islands), ([true, false], [true, true, true, false]), "Codex ausente; ilha dos agentes ligada");
         let p = d.plan(Mode::First, d.islands, Some("tok".into()));
         assert_eq!(p.setup, Some(SETUP_VERSION));
-        assert!(p.islands.is_some() && p.dev.iter().any(|(k, v)| k == "wsl" && v == "off"));
+        // Sem WSL na máquina: fica `auto` (quem instalar depois vê o WSL); nada de distro nem perfil.
+        assert!(p.islands.is_some() && p.dev.iter().any(|(k, v)| k == "wsl" && v == "auto"));
+        assert!(!p.dev.iter().any(|(k, _)| k == "distro" || k == "terminal_profile"));
+    }
+
+    #[test]
+    fn distro_only_when_chosen_and_wsl_off_only_by_choice() {
+        let cfg = frog_devland_config::parse(frog_devland_config::DEFAULT_CONFIG, frog_devland_config::DEFAULT_THEME).unwrap().config;
+        let mut d = Draft::from_config(&cfg, Mode::First);
+        let distro = |n: &str, def| frog_devland_env::Distro { name: n.into(), base: std::path::PathBuf::new(), version: 2, default: def };
+        let env = Env { distros: vec![distro("Ubuntu", true), distro("Debian", false)], ..Env::default() };
+        d.fill_from_env(&env, Mode::First);
+        assert_eq!(d.distro, "Ubuntu", "mostra a padrão");
+        let p = d.plan(Mode::First, d.islands, None);
+        assert!(!p.dev.iter().any(|(k, _)| k == "distro"), "não escolheu: a config fica vazia (= a padrão)");
+        d.distro = "Debian".into();
+        d.distro_set = true;
+        d.wsl = false;
+        let p = d.plan(Mode::First, d.islands, None);
+        assert!(p.dev.iter().any(|(k, v)| k == "distro" && v == "Debian"));
+        assert!(p.dev.iter().any(|(k, v)| k == "wsl" && v == "off"), "havia WSL e a pessoa desligou");
     }
 }

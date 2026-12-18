@@ -4,3 +4,17 @@
 (`DEVLAND_FIXTURE`), tema fixo (`theme.toml`) e as 4 ilhas (`config.toml`), captura o roteiro de cada módulo
 no claro e no escuro e compara com a base em `target/visual/baseline` (fica fora do git: depende do monitor,
 do DPI e das fontes desta máquina). `-Update` grava a base. Relatório: `target/visual/diff/report.html`.
+
+Uso: `.\scripts\visual-check.ps1 [-Update] [-NoBuild] [-Scenarios base,en,pseudo] [-Themes dark,light]` (padrão: `base`, claro e escuro).
+
+## Cenários (`-Scenarios`)
+| Cenário | O que mostra |
+|---|---|
+| `base` | dados fixos de todas as ilhas, em pt-BR |
+| `en` | os mesmos, em inglês |
+| `pseudo` | pseudo-idioma (textos ~40% maiores) |
+| `setup` | janela de configuração em "Revisar" (todos os passos, inclusive Manutenção), ambiente fictício |
+| `no-wsl` | Dev numa máquina sem WSL |
+| `docker-win` | Dev com o Docker do Windows |
+| `no-docker` | Dev sem Docker |
+| `no-wt` | Dev sem Windows Terminal (console) |

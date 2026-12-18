@@ -46,9 +46,11 @@ impl Claude {
         // Nada em curso nem pendente: sem leituras, despertadores, esqueleto ou "Ligando…".
         self.started = true;
         self.ready = true;
+        self.has_claude = true;
         self.born = None;
         self.indexing = false;
         self.full = false;
+        self.wsl_only = false;
         self.pending.clear();
         self.resummarize = false;
         self.wsl_transcript = None;

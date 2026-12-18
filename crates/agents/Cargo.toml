@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 frog-devland-win.workspace = true
+frog-devland-i18n.workspace = true
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 
 [lints]

@@ -202,7 +202,7 @@ pub(crate) fn open_exe(path: &Path, args: Vec<String>) -> Result<(), String> {
 }
 
 /// Distro que pode virar argumento (`wsl -d`): letras, dígitos, `._-`, sem `-` no início. Puro.
-fn distro_ok(d: &str) -> bool {
+pub(crate) fn distro_ok(d: &str) -> bool {
     !d.is_empty() && !d.starts_with('-') && d.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 

@@ -31,7 +31,7 @@
 - A **Task Land island**: kanban boards (multiple boards, drag-and-drop, Markdown descriptions with pasted images, labels, priority, due dates, checklists).
 - An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code and Codex), with pinning and "Resume" in a terminal.
 - A **Swamp Land island**: Wooglet, a pixel frog that fronts a headless Claude Code session (approvals, questions, plan mode, queue, daily memory).
-- A **setup assistant** on first run: language, what it found on your machine, project folders, AI agents and islands. Nothing is written before the Summary step.
+- A **setup assistant** on first run: language, what it found on your machine, project folders, AI agents and islands. Nothing is written until you press Apply.
 - A **12 × 8 grid** for the islands. Resize by dragging an edge, or press **Win+Shift+G** for layout mode; **Win+Shift+D** brings the islands to the front.
 - A local **MCP server** (`http://127.0.0.1:7457/mcp`, loopback only, token-protected on new installs) exposing what the app knows plus full Task Land editing.
 - Native and light: no Electron / WebView, idle RAM budget of **≤ 200 MB** (about 25 MB with the default CPU renderer), no polling loops, nothing runs on the UI thread.
@@ -64,15 +64,15 @@
 | Detected | `claude.exe` (PATH, native installer, WinGet, MSYS2 home) | `codex.exe` (PATH, WinGet, the npm package's binary) |
 | MCP registration | `claude mcp add` (with the token header) | `codex mcp add` (token in `~/.codex/config.toml`) |
 | `/tarefas` skill | `~/.claude/skills` | `~/.agents/skills` |
-| Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files |
+| Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows sessions only) |
 | Resume a session | `claude --resume <id>` | `codex resume <id>` |
 | Wooglet (Swamp Land) | yes | planned |
 
-Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking.
+Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking. The app doesn't register it for you: inside WSL, run e.g. `claude mcp add frog-devland -- /mnt/c/<app folder>/frog-mcp-bridge.exe`.
 
 ## Configuration
 
-- `%APPDATA%\frog-devland\config.toml` and `theme.toml` (hot-reloaded). Format v2: `[dev]`, `[agents]`, `[swamp]`, `[mcp]`, `language` (`auto`, `pt-BR` or `en`), `updates`.
+- `%APPDATA%\frog-devland\config.toml` and `theme.toml` (hot-reloaded). Format v2: `[dev]`, `[agents]`, `[swamp]` (`home` must be inside your user folder), `[mcp]`, `language` (`auto`, `pt-BR` or `en`), `updates`.
 - Unknown keys or values only produce a warning in the log, so newer configs keep working.
 - **Upgrading from 0.7.x**: your config is migrated once (values and comments kept) and saved as `config.toml.antes-v1`. To go back to 0.7.x, restore that file.
 - Logs: `%LOCALAPPDATA%\frog-devland\frog-devland.log`.

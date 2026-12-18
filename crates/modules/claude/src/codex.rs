@@ -55,27 +55,40 @@ pub fn home() -> Option<PathBuf> {
     env.or_else(|| frog_devland_win::system::user_profile().map(|p| p.join(".codex")))
 }
 
-/// Os rollouts mais recentes (por data de modificação), sem seguir link.
+/// Os rollouts mais recentes (por data de modificação), sem seguir link. As pastas são `AAAA/MM/DD`: desce
+/// da mais nova para a mais velha (pelo nome) e para ao juntar [`MAX_FILES`], terminando o dia em curso
+/// (folga para ordenar por data dentro dele).
 fn rollouts(home: &Path) -> Vec<PathBuf> {
     let mut out: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    let mut stack = vec![(home.join("sessions"), 0u8)];
-    while let Some((d, depth)) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            let Ok(ft) = e.file_type() else { continue };
-            let p = e.path();
-            if ft.is_dir() && depth < 3 {
-                stack.push((p, depth + 1));
-            } else if ft.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl")) {
-                let m = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-                out.push((m, p));
-            }
-        }
-    }
+    collect(&home.join("sessions"), 0, &mut out);
     out.sort_by_key(|x| std::cmp::Reverse(x.0));
     out.into_iter().take(MAX_FILES).map(|(_, p)| p).collect()
 }
 
-/// Começo e fim do arquivo (o fim começa numa linha inteira).
+/// Rollouts de `dir` e, até a profundidade 3, das subpastas em ordem decrescente de nome.
+fn collect(dir: &Path, depth: u8, out: &mut Vec<(std::time::SystemTime, PathBuf)>) {
+    let mut dirs = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        let p = e.path();
+        if ft.is_dir() && depth < 3 {
+            dirs.push(p);
+        } else if ft.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl")) {
+            let m = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            out.push((m, p));
+        }
+    }
+    dirs.sort_unstable_by(|a, b| b.file_name().cmp(&a.file_name()));
+    for d in dirs {
+        if out.len() >= MAX_FILES {
+            break;
+        }
+        collect(&d, depth + 1, out);
+    }
+}
+
+/// Começo e fim do arquivo, sem sobreposição: o fim começa depois do começo e numa linha inteira (vazio
+/// quando o arquivo cabe no começo).
 fn head_tail(p: &Path) -> Option<(String, String)> {
     let mut f = std::fs::File::open(p).ok()?;
     let len = f.metadata().ok()?.len();
@@ -83,15 +96,28 @@ fn head_tail(p: &Path) -> Option<(String, String)> {
     (&mut f).take(HEAD).read_to_end(&mut head).ok()?;
     let mut tail = Vec::new();
     if len > HEAD {
-        f.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
-        f.take(TAIL).read_to_end(&mut tail).ok()?;
-        if let Some(i) = tail.iter().position(|b| *b == b'\n') {
+        let from = HEAD.max(len - TAIL);
+        f.seek(SeekFrom::Start(from)).ok()?;
+        f.take(len - from).read_to_end(&mut tail).ok()?;
+        // Começo no meio de uma linha: ela é pulada (colado no começo, só se ele não terminou numa linha).
+        let whole = from == HEAD && head.last() == Some(&b'\n');
+        if !whole && let Some(i) = tail.iter().position(|b| *b == b'\n') {
             tail.drain(..=i);
         }
-    } else {
-        tail.clone_from(&head);
     }
     Some((String::from_utf8_lossy(&head).into_owned(), String::from_utf8_lossy(&tail).into_owned()))
+}
+
+/// Só estas linhas interessam (filtro barato antes do `serde_json`).
+fn wanted(line: &str) -> bool {
+    ["session_meta", "turn_context", "token_count", "user_message", r#""role":"user""#].iter().any(|k| line.contains(k))
+}
+
+/// `"timestamp":"…"` da linha sem montar o JSON (para a última atividade das linhas puladas).
+fn quick_ts(line: &str) -> Option<i64> {
+    const KEY: &str = r#""timestamp":""#;
+    let i = line.find(KEY)? + KEY.len();
+    iso_to_unix(line.get(i..)?)
 }
 
 /// `2025-09-10T12:34:56.789Z` → unix (UTC). Puro.
@@ -136,6 +162,10 @@ pub fn parse(head: &str, tail: &str) -> (Option<Session>, Option<Limits>) {
     let mut limits = None;
     for (i, part) in [head, tail].iter().enumerate() {
         for line in part.lines() {
+            if !wanted(line) {
+                last = last.max(quick_ts(line).unwrap_or(0));
+                continue;
+            }
             let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
             let at = v.get("timestamp").and_then(Value::as_str).and_then(iso_to_unix).unwrap_or(0);
             last = last.max(at);
@@ -216,5 +246,31 @@ quebrada
         assert_eq!(l.primary, Some(Window { pct: 42.0, resets_at: Some(1_796_126_400 + 300 + 600), minutes: Some(300) }));
         assert_eq!(l.secondary.unwrap().resets_at, Some(1_796_700_000));
         assert_eq!(parse("{}", "{}"), (None, None));
+        // Linha que o filtro pula ainda conta para a última atividade.
+        let tail = r#"{"timestamp":"2026-12-01T13:00:00Z","type":"response_item","payload":{"type":"reasoning"}}"#;
+        assert_eq!(parse(head, tail).0.unwrap().last, 1_796_126_400 + 3600);
+    }
+
+    #[test]
+    fn rollouts_do_dia_mais_novo_primeiro() {
+        let home = std::env::temp_dir().join(format!("devland-codex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for (day, n) in [("2026/11/30", MAX_FILES), ("2026/12/01", 2)] {
+            let d = home.join("sessions").join(day);
+            std::fs::create_dir_all(&d).unwrap();
+            for i in 0..n {
+                std::fs::write(d.join(format!("rollout-{i}.jsonl")), "{}").unwrap();
+            }
+        }
+        let mut old = home.join("sessions/2025/01/01");
+        std::fs::create_dir_all(&old).unwrap();
+        old.push("rollout-velho.jsonl");
+        std::fs::write(&old, "{}").unwrap();
+        let got = rollouts(&home);
+        assert_eq!(got.len(), MAX_FILES);
+        // O dia mais novo entra inteiro; o ano velho nem é aberto (já juntou o bastante).
+        assert_eq!(got.iter().filter(|p| p.starts_with(home.join("sessions/2026/12/01"))).count(), 2);
+        assert!(!got.contains(&old));
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

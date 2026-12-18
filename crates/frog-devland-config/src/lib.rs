@@ -301,6 +301,11 @@ fn unknown_keys(config: &str, theme: &str) -> Vec<String> {
     out
 }
 
+/// `[mcp] token` aceito: vazio ou `[A-Za-z0-9_-]{16,128}` (vai num cabeçalho HTTP e no `mcp.json` do Wooglet).
+pub fn mcp_token_ok(t: &str) -> bool {
+    t.is_empty() || ((16..=128).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+}
+
 fn validate_config(c: &Config, errs: &mut Vec<String>) {
     c.nilo.validate(errs);
     if !(c.agents.codex.is_empty() || (nilo::valid_win_path(&c.agents.codex) && c.agents.codex.to_ascii_lowercase().ends_with(".exe"))) {
@@ -321,6 +326,9 @@ fn validate_config(c: &Config, errs: &mut Vec<String>) {
     }
     if c.mcp.port < 1024 {
         errs.push("mcp.port deve ser 1024..=65535".into());
+    }
+    if !mcp_token_ok(&c.mcp.token) {
+        errs.push("mcp.token: vazio ou de 16 a 128 caracteres entre A-Z, a-z, 0-9, _ e -".into());
     }
     // Ilhas visíveis que podem dividir um monitor não podem dividir células.
     let vis: Vec<&Island> = c.islands.iter().filter(|s| s.visible).collect();
@@ -346,9 +354,9 @@ mod tests {
         std::fs::write(base.join(r"ferros\config.toml"), "# antiga").unwrap();
         // Instância de teste: porta própria e nada copiado da pasta antiga.
         let dev = base.join("frog-devland-dev");
-        ensure_defaults(&dev, 7458, "abc123").unwrap();
+        ensure_defaults(&dev, 7458, "abc123abc123abc123").unwrap();
         let fresh = load(&dev).expect("config nova válida").config;
-        assert_eq!((fresh.mcp.port, fresh.mcp.token.as_str()), (7458, "abc123"), "o exemplo precisa ter `port = 7457` e `token = \"\"` literais");
+        assert_eq!((fresh.mcp.port, fresh.mcp.token.as_str()), (7458, "abc123abc123abc123"), "o exemplo precisa ter `port = 7457` e `token = \"\"` literais");
         // Pasta principal: a antiga é copiada (migração do nome do projeto).
         let main = base.join("frog-devland");
         ensure_defaults(&main, 7457, "").unwrap();
@@ -381,6 +389,16 @@ mod tests {
         let errs = parse(cfg, DEFAULT_THEME).unwrap_err();
         assert!(errs.iter().any(|e| e.contains("duplicado")), "{errs:?}");
         assert!(errs.iter().any(|e| e.contains("size")), "{errs:?}");
+    }
+
+    #[test]
+    fn mcp_token_is_validated() {
+        let with = |t: &str| parse(&format!("{DEFAULT_CONFIG}\n").replace("token = \"\"", &format!("token = \"{t}\"")), DEFAULT_THEME);
+        assert!(with("").is_ok() && with("0123456789abcdef_-AZ").is_ok());
+        for bad in ["curto", "tem espaço no meio 123", "aspas\\\"x0123456789", &"a".repeat(129)] {
+            let errs = with(bad).unwrap_err();
+            assert!(errs.iter().any(|e| e.contains("mcp.token")), "{bad}: {errs:?}");
+        }
     }
 
     #[test]

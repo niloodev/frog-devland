@@ -3,6 +3,7 @@
 //! agente (`register_mcp`, `version`) ou gravam a skill (`install_skill`): bloqueiam, fora da UI. Gravação
 //! fora da pasta do app só aqui e sempre mínima: um `SKILL.md` (com backup do que não era nosso) e o que o
 //! próprio CLI do agente grava no `mcp add`. ADR 0007. Sem `unsafe`.
+use frog_devland_i18n::{fmt, t};
 use std::path::{Path, PathBuf};
 
 /// Um agente de terminal suportado.
@@ -50,13 +51,46 @@ impl Kind {
         }
     }
 
-    /// Pasta de config do agente no perfil (`~/.claude` ou `~/.codex`).
+    /// Pasta de config do agente: `~/.claude`, ou `~/.codex` (o `CODEX_HOME`, se for caminho local absoluto).
     pub fn config_home(self, home: &Path) -> PathBuf {
         match self {
             Kind::Claude => home.join(".claude"),
-            Kind::Codex => home.join(".codex"),
+            Kind::Codex => std::env::var_os("CODEX_HOME").map(PathBuf::from).filter(|p| local_abs(p)).unwrap_or_else(|| home.join(".codex")),
         }
     }
+
+    /// Arquivo onde o `mcp add` do agente grava (o que recebe backup antes).
+    pub fn mcp_config_file(self, home: &Path) -> PathBuf {
+        match self {
+            Kind::Claude => home.join(".claude.json"),
+            Kind::Codex => self.config_home(home).join("config.toml"),
+        }
+    }
+}
+
+/// Caminho absoluto de disco local (`C:\…`), sem `..` nem UNC. Puro.
+pub fn local_abs(p: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut c = p.components();
+    matches!(c.next(), Some(Component::Prefix(x)) if matches!(x.kind(), Prefix::Disk(_)))
+        && matches!(c.next(), Some(Component::RootDir))
+        && c.all(|x| matches!(x, Component::Normal(_)))
+}
+
+/// Cópia do arquivo de config do agente antes da 1ª mudança nossa, na pasta do app
+/// (`%LOCALAPPDATA%\<app>\backup\<agente>-<arquivo>`): uma vez só, guarda o original. Bloqueia.
+fn backup_once(kind: Kind, home: &Path) -> Result<(), String> {
+    let src = kind.mcp_config_file(home);
+    if !src.is_file() {
+        return Ok(());
+    }
+    let dir = frog_devland_win::app::local_dir().ok_or(t!("pasta do app indisponível", "app folder unavailable"))?.join("backup");
+    let file = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let dst = dir.join(format!("{}-{file}", kind.id()));
+    if dst.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(&src, &dst).map(|_| ())).map_err(|e| fmt(t!("backup de {}: {}", "backup of {}: {}"), &[&src.display(), &e]))
 }
 
 /// Argumentos do `<agente> mcp add` para o servidor `name` em `url` (HTTP), com o token no cabeçalho
@@ -87,19 +121,22 @@ pub fn mcp_name_ok(name: &str) -> bool {
 }
 
 /// Registra o MCP no agente (remove o antigo, adiciona o novo). No Codex, o token vai como
-/// `http_headers.Authorization` no `~/.codex/config.toml` (só essa chave, com backup). Bloqueia.
+/// `http_headers.Authorization` no `config.toml` (só essa chave). O arquivo que o CLI muda é copiado antes,
+/// uma vez, para a pasta do app. Bloqueia.
 pub fn register_mcp(kind: Kind, exe: &Path, home: &Path, name: &str, url: &str, token: Option<&str>) -> Result<(), String> {
     use frog_devland_win::launch::output_timeout;
     if !mcp_name_ok(name) || !url.starts_with("http://127.0.0.1:") {
-        return Err("nome ou endereço do MCP inválido".into());
+        return Err(t!("nome ou endereço do MCP inválido", "invalid MCP name or address").into());
     }
+    // O original fica guardado antes de o CLI do agente mexer no arquivo.
+    backup_once(kind, home)?;
     let limit = Some(std::time::Duration::from_secs(60));
     let (remove, add) = (mcp_remove_args(kind, name), mcp_add_args(kind, name, url, token));
     let _ = output_timeout(exe, &remove.iter().map(String::as_str).collect::<Vec<_>>(), 64 * 1024, limit);
     let (ok, out, err) = output_timeout(exe, &add.iter().map(String::as_str).collect::<Vec<_>>(), 64 * 1024, limit).map_err(|e| e.to_string())?;
     if !ok {
         let msg = String::from_utf8_lossy(if err.is_empty() { &out } else { &err }).trim().chars().take(200).collect::<String>();
-        return Err(if msg.is_empty() { format!("{} mcp add falhou", kind.name()) } else { msg });
+        return Err(if msg.is_empty() { fmt(t!("{} mcp add falhou", "{} mcp add failed"), &[&kind.name()]) } else { msg });
     }
     if let (Kind::Codex, Some(t)) = (kind, token.filter(|t| !t.is_empty())) {
         codex_token(&Kind::Codex.config_home(home).join("config.toml"), name, t)?;
@@ -107,13 +144,12 @@ pub fn register_mcp(kind: Kind, exe: &Path, home: &Path, name: &str, url: &str, 
     Ok(())
 }
 
-/// Põe `Authorization: Bearer <token>` em `[mcp_servers.<name>].http_headers` (só essa chave; backup
-/// `config.toml.frog-devland.bak` antes). Bloqueia.
+/// Põe `Authorization: Bearer <token>` em `[mcp_servers.<name>].http_headers` (só essa chave; o original
+/// já foi guardado por `backup_once`). Bloqueia.
 fn codex_token(path: &Path, name: &str, token: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let new = with_codex_header(&text, name, token)?;
     if new != text {
-        std::fs::write(path.with_extension("toml.frog-devland.bak"), &text).map_err(|e| e.to_string())?;
         let tmp = path.with_extension("toml.frog-devland.tmp");
         std::fs::write(&tmp, &new).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
@@ -123,13 +159,13 @@ fn codex_token(path: &Path, name: &str, token: &str) -> Result<(), String> {
 
 /// Puro: o `config.toml` do Codex com o cabeçalho do token no servidor `name` (que o `mcp add` criou).
 pub fn with_codex_header(text: &str, name: &str, token: &str) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("config.toml do Codex: {e}"))?;
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| fmt(t!("config.toml do Codex: {}", "Codex config.toml: {}"), &[&e]))?;
     let server = doc
         .get_mut("mcp_servers")
         .and_then(toml_edit::Item::as_table_like_mut)
         .and_then(|t| t.get_mut(name))
         .and_then(toml_edit::Item::as_table_like_mut)
-        .ok_or_else(|| format!("servidor '{name}' não está no config.toml do Codex"))?;
+        .ok_or_else(|| fmt(t!("servidor '{}' não está no config.toml do Codex", "server '{}' is not in the Codex config.toml"), &[&name]))?;
     let mut headers = toml_edit::InlineTable::new();
     headers.insert("Authorization", format!("Bearer {token}").into());
     server.insert("http_headers", toml_edit::value(headers));
@@ -144,16 +180,20 @@ pub const SKILL_MARK: &str = "Skill do Frog Devland";
 /// Bloqueia.
 pub fn install_skill(kind: Kind, home: &Path, name: &str, body: &str) -> Result<PathBuf, String> {
     if !mcp_name_ok(name) || !body.contains(SKILL_MARK) {
-        return Err("skill inválida".into());
+        return Err(t!("skill inválida", "invalid skill").into());
     }
     let dir = kind.skills_dir(home).join(name);
     // Sem seguir link: a pasta tem que ser uma pasta de verdade (ou não existir).
     if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(format!("{}: é um link", dir.display()));
+        return Err(fmt(t!("{}: é um link", "{}: is a link"), &[&dir.display()]));
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("SKILL.md");
-    let ours = std::fs::read_to_string(&file).map(|t| t.contains(SKILL_MARK)).unwrap_or(true);
+    // Nossa só com a marca (ou sem arquivo): ilegível (UTF-16, travado) conta como do usuário.
+    let ours = match std::fs::read_to_string(&file) {
+        Ok(t) => t.contains(SKILL_MARK),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
     let target = if ours { file } else { dir.join("SKILL.md.novo") };
     if std::fs::read_to_string(&target).ok().as_deref() != Some(body) {
         std::fs::write(&target, body).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -220,6 +260,14 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "minha skill");
         assert!(install_skill(Kind::Claude, &home, "x", "sem marca").is_err());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn codex_home_only_from_a_local_absolute_path() {
+        assert!(local_abs(Path::new(r"C:\Users\eu\.codex")));
+        assert!(!local_abs(Path::new(r"\\servidor\x\.codex")), "UNC");
+        assert!(!local_abs(Path::new(r"C:\Users\..\x")), "..");
+        assert!(!local_abs(Path::new("relativo")));
     }
 
     #[test]

@@ -93,6 +93,8 @@ pub struct Cfg {
     pub claude: String,
     /// Porta do MCP do Devland (`None` = desligado).
     pub mcp_port: Option<u16>,
+    /// Token do MCP (`[mcp] token`, só com o MCP ligado; vazio = sem). Mudou = o `mcp.json` é regravado.
+    pub mcp_token: String,
     /// Lar escolhido (`[swamp] home`; vazio = o padrão, ver [`crate::home::effective_dir`]).
     pub home: String,
 }
@@ -480,6 +482,7 @@ impl Swamp {
         }
         self.started = true;
         let port = self.cfg.mcp_port;
+        let token = self.cfg.mcp_token.clone();
         let claude_cfg = self.cfg.claude.clone();
         let home_cfg = self.cfg.home.clone();
         Task::batch([
@@ -492,7 +495,7 @@ impl Swamp {
                     let hook = dir.join("frog-swamp-hook.exe");
                     let line = dir.join(claude_status::EXE);
                     let notes = nilo::limpeza::notes_dir().ok_or(t!("pasta das notas", "notes folder"))?;
-                    let p = home::Params { hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, notes: &notes };
+                    let p = home::Params { hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, mcp_token: &token, notes: &notes };
                     home::install(&root, &app, &p)?;
                     // O exe do Claude é procurado aqui (PATH e pastas conhecidas): nunca na thread de UI.
                     Ok::<_, String>(Ready { lar: root, app, mcp: port.is_some(), claude: nilo::claude_exe(&claude_cfg), resume: read_day() })

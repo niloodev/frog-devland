@@ -4,13 +4,14 @@ Assistente da 1ª execução e "Revisar configuração" (`docs/DESIGN.md` › Co
 | Item | Forma | Nota |
 |---|---|---|
 | `Setup::new(Mode, &Config, dir)` | `-> (Setup, Task<Msg>)` | `Mode::{First, Review}`; detecta o ambiente (`frog-devland-env`) e lê a status line do Claude Code fora da UI |
-| `update` / `view` / `wants_close` | contrato de módulo | o app abre a janela (`open_setup`), repassa as mensagens e fecha quando `wants_close` |
-| Passos | Idioma (+ aviso de versão), Ambiente, Projetos, Agentes, Ilhas, Resumo, Manutenção (só em Revisar) | nada é gravado antes do "Aplicar" |
-| "Aplicar" (`plan::apply`) | uma `edit::Change::Setup(SetupPlan)` + agentes | MCP e `/tarefas` nos agentes marcados (`agents`), status line (`claude::statusline_on`, só se pedida); relatório linha a linha |
-| Manutenção (`plan::maintain`) | Reparar, Remover integrações, Exportar diagnóstico | diagnóstico sem perfil nem usuário (`anonymize`), em `%LOCALAPPDATA%\<app>\diagnostico.txt` |
+| `update` / `view` / `wants_close` / `key(enter)` | contrato de módulo | o app abre a janela (`open_setup`), repassa as mensagens e fecha quando `wants_close`; Enter = o primário, Esc = pular / fechar sem gravar (fechar sem gravar volta o idioma) |
+| Passos | Idioma (+ aviso de versão), Ambiente, Projetos, Agentes (MCP, `/tarefas`, status line, "Exigir token no MCP"), Ilhas, Resumo, Manutenção (só em Revisar) | nada é gravado antes do "Aplicar" |
+| "Aplicar" (`plan::apply`) | uma `edit::Change::Setup(SetupPlan)` + agentes | token: ligar gera um (`random_hex`), desligar apaga; MCP e `/tarefas` nos agentes marcados (`agents`), status line (`claude::statusline_on`, só se pedida); relatório linha a linha. Com falha, o primário continua "Aplicar" (tentar de novo); mudar algo depois de aplicar volta a pedir "Aplicar" |
+| Manutenção (`plan::maintain`) | Reparar, Remover integrações (segurar 0,9 s), Exportar diagnóstico | Remover: tira o MCP dos agentes, as skills nossas, o iniciar com o Windows e desliga a nossa status line (volta a anterior); diagnóstico sem perfil nem usuário (`anonymize`), em `%LOCALAPPDATA%\<app>\diagnostico.txt` |
 | `layout(ilhas, monitor)` | puro | Dev à direita, Task Land à esquerda, agentes/Swamp na coluna do meio; nunca sobrepõe (testado) |
 | `debug_steps` / `debug_step(i)` | capturas | ambiente fictício fixo (cenário `setup` do `visual-check`) |
 
 ## Invariantes
 - Pular (ou fechar pelo X) na 1ª execução grava só `setup`, para não abrir de novo.
-- Agente não encontrado não é marcado; skill de mesmo nome que não é nossa nunca é trocada; a status line de outro programa só é trocada se a pessoa ligar (a anterior fica guardada).
+- Agente não encontrado não é marcado; skill de mesmo nome que não é nossa nunca é trocada; a status line de outro programa só é trocada se a pessoa ligar (a anterior fica guardada; não encadeia, que precisaria de `cmd /c`).
+- Instância de teste: a skill `/tarefas` não é instalada nem removida (as pastas de skills são compartilhadas).

@@ -206,13 +206,21 @@ impl Nilo {
     fn dev_windows(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let d = &self.dev;
         let dm = Msg::Dev;
-        let mut terms = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
-        for s in &self.eff.shortcuts {
-            let icon = if *s == Shortcut::Code { icons::CODE } else { icons::TERMINAL };
-            terms = terms.push(action(l, icon, s.label(), Some(Msg::Shortcut(*s)), false).width(Length::Fill));
-        }
+        // Numa linha só em janela larga; na estreita, 2 por linha (os rótulos não estouram).
+        let per_row = if self.grid_cols() == 1 { 2 } else { self.eff.shortcuts.len().max(1) };
         let mut rows: Vec<Element<'_, Msg>> = self.launch_note(l).into_iter().collect();
-        rows.push(kit::line(terms, ui::CONTROL_H + ui::GAP));
+        for chunk in self.eff.shortcuts.chunks(per_row) {
+            let mut terms = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
+            for s in chunk {
+                let icon = if *s == Shortcut::Code { icons::CODE } else { icons::TERMINAL };
+                terms = terms.push(action(l, icon, s.label(), Some(Msg::Shortcut(*s)), false).width(Length::Fill));
+            }
+            // Linha incompleta: a vaga fica vazia (os botões mantêm a largura das outras linhas).
+            for _ in chunk.len()..per_row {
+                terms = terms.push(Space::new().width(Length::Fill));
+            }
+            rows.push(kit::line(terms, ui::CONTROL_H + ui::GAP));
+        }
         let shortcuts = kit::panel(l, kit::header(l, icons::APPS, t!("Atalhos", "Shortcuts"), None, None), rows);
         let [studio, emulators] = self.android_panels(l);
         let tools: Vec<Element<'_, Msg>> = match &d.win_tools {
@@ -266,10 +274,14 @@ impl Nilo {
             (Some(exe), busy) => {
                 // Um registro por vez (os dois CLIs mexem em arquivos do usuário).
                 let press = busy.is_none().then(|| Msg::Options(options::Msg::RegisterMcp(kind, exe.clone(), port)));
-                let b = iced::widget::button(container(ui::body(l, t!("Registrar", "Register")).color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press_maybe(press).style(ui::button_accent(l));
+                let done = matches!(o.registered[options::kind_index(kind)], Some(Ok(())));
+                let label = if done { t!("Registrar de novo", "Register again") } else { t!("Registrar", "Register") };
+                // Neutro (não é a ação principal da tela); largura fixa nos dois rótulos (o botão não muda de tamanho).
+                let b = action(l, icons::ADD, label, press, false).width(kit::BUTTON_WIDE_W);
                 let note: Option<Element<'_, Msg>> = match &o.registered[options::kind_index(kind)] {
                     Some(Ok(())) => Some(kit::status(l, l.accent, t!("Registrado", "Registered"))),
-                    Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
+                    // Cortado na linha; o texto inteiro na dica.
+                    Some(Err(e)) => Some(kit::tip(l, kit::status(l, l.critical(), e.chars().take(40).collect::<String>()), e.as_str())),
                     None => None,
                 };
                 let mut row = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
@@ -310,7 +322,7 @@ impl Nilo {
             geral.push(option_row(l, "Monitor", kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
         }
         // O assistente (WSL, Docker, terminal, agentes) é do app: só a mensagem sai daqui.
-        geral.push(option_row(l, t!("Assistente", "Setup"), action(l, icons::SETTINGS, t!("Revisar configuração", "Review setup"), Some(Msg::OpenSetup), false).into()));
+        geral.push(option_row(l, t!("Assistente", "Setup"), action(l, icons::SETTINGS, t!("Revisar configuração", "Review settings"), Some(Msg::OpenSetup), false).into()));
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, t!("Geral", "General"), status, None), geral));
         // Layout: só os gestos e atalhos (o mapa daqui saiu: pesava a aba).
         let hint = |what: &'static str, how: &'static str| option_row(l, what, ui::caption(l, how).into());
@@ -324,7 +336,7 @@ impl Nilo {
         let on = o.ctx.mcp.is_some();
         let meta = match &o.ctx.mcp {
             Some(Ok(_)) => Some(kit::status(l, l.accent, t!("Ouvindo", "Listening"))),
-            Some(Err(e)) => Some(kit::status(l, l.critical(), e.chars().take(40).collect::<String>())),
+            Some(Err(e)) => Some(kit::tip(l, kit::status(l, l.critical(), e.chars().take(40).collect::<String>()), e.as_str())),
             None => Some(kit::status(l, l.text_tertiary(), t!("Desligado", "Off"))),
         };
         let mut agents_rows = vec![option_row(l, t!("Servidor MCP", "MCP server"), toggler(on).on_toggle(move |v| set(Change::McpEnabled(v))).size(20).into())];

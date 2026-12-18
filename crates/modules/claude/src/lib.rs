@@ -1,5 +1,5 @@
-//! Ilha Claude Land (`module = "claude"`): limites da conta (sessão de 5 h e semana, pela status line do
-//! Claude Code) e as sessões (dos transcripts, Windows e WSL). Sem timer: vigia de
+//! Ilha Agent Land (`module = "agents"`, id interno `claude`): limites e sessões do Claude Code e do Codex
+//! (limites do Claude pela status line; sessões dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
 mod codex;
 mod data;
@@ -53,8 +53,10 @@ pub enum Place {
 /// Mensagens.
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// Primeira leitura: status, avisos já dados, plano, status line.
-    Started(Option<Box<Status>>, Alerts, Option<String>, Result<Line, String>),
+    /// Primeira leitura: status, avisos já dados, plano, status line e se o `claude.exe` foi encontrado.
+    Started(Option<Box<Status>>, Alerts, Option<String>, Result<Line, String>, bool),
+    /// `claude.exe` procurado de novo (o `[dev] claude` mudou).
+    Found(bool),
     /// `status.json` relido.
     Status(Option<Box<Status>>),
     /// Plano relido (`.credentials.json`).
@@ -101,11 +103,13 @@ pub struct WslSide {
     pub line: Result<Line, String>,
 }
 
-/// O que a ilha usa da config (`[dev]`).
+/// O que a ilha usa da config (`[dev]` e `[agents]`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cfg {
     /// `claude.exe` (vazio = procurar).
     pub claude: String,
+    /// `codex.exe` (`[agents] codex`; vazio = procurar).
+    pub codex: String,
     /// Distro do WSL.
     pub distro: String,
     /// Perfil do Windows Terminal do WSL.
@@ -150,6 +154,10 @@ pub struct Claude {
     indexing: bool,
     /// Varredura completa pendente (início, volta de escondida, rajada grande).
     full: bool,
+    /// Só a etapa do WSL pendente (a distro mudou).
+    wsl_only: bool,
+    /// `claude.exe` encontrado (resolvido fora da UI): sem ele, a parte do Claude nos limites some.
+    has_claude: bool,
     /// `.jsonl` apontados pendentes (`é do WSL`) e "só resumir" (sessões abertas mudaram).
     pending: Vec<(PathBuf, bool)>,
     resummarize: bool,
@@ -205,8 +213,8 @@ fn toast(title: String, body: String) {
 }
 
 /// Com o índice (carregado na 1ª vez): `f`, grava (sempre com `force`, senão no máximo a cada
-/// [`SAVE_EVERY`]) e resume. Bloqueia (disco): fora da UI.
-fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
+/// [`SAVE_EVERY`]) e resume. `codex` = reler o Codex (só na varredura do Windows). Bloqueia (disco): fora da UI.
+fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, codex: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
     // Pins lidos do disco antes da 1ª poda (senão uma fixada antiga sairia do índice).
     let pins = pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| paths::data().map(|d| data::read_pins(&d)).unwrap_or_default()).clone();
     static SAVED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -220,10 +228,11 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
         index::save(idx, &path);
         *last = Some(std::time::Instant::now());
     }
-    // Codex: relido só nas varreduras completas (início, voltar a aparecer), não a cada rajada do vigia.
+    // Codex (só do Windows): relido nas varreduras completas (início, voltar a aparecer), não a cada rajada
+    // do vigia nem na etapa do WSL.
     static CODEX: Mutex<Option<(Vec<codex::Session>, Option<codex::Limits>)>> = Mutex::new(None);
     let mut cx = CODEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if force || cx.is_none() {
+    if codex || cx.is_none() {
         *cx = Some(codex::read());
     }
     let (sessions, limits) = cx.as_ref().map(|(s, l)| (s.as_slice(), *l)).unwrap_or_default();
@@ -244,19 +253,31 @@ impl Claude {
     /// vista agora (escondida, o índice só é lido quando aparecer).
     pub fn configure(&mut self, cfg: Cfg, visible: bool) -> Task<Msg> {
         let distro_changed = self.cfg.distro != cfg.distro;
+        let claude_changed = self.cfg.claude != cfg.claude;
         self.hide = cfg.hide.iter().map(|p| data::norm_cwd(&p.to_string_lossy())).collect();
         self.cfg = cfg;
         if self.started {
-            return if distro_changed { self.reindex() } else { Task::none() };
+            let mut t = Vec::new();
+            if claude_changed {
+                let exe = self.cfg.claude.clone();
+                t.push(bg(move || Msg::Found(nilo::claude_exe(&exe).is_some())));
+            }
+            // Só a distro mudou: relê só o lado do WSL (nada de varrer o Windows e o Codex de novo).
+            if distro_changed {
+                self.wsl_only = true;
+                t.push(self.drain());
+            }
+            return Task::batch(t);
         }
         self.started = true;
         self.visible = visible;
         self.born = Some(std::time::Instant::now());
-        let first = bg(|| {
+        let exe = self.cfg.claude.clone();
+        let first = bg(move || {
             let d = paths::data();
             let status = d.as_deref().and_then(data::read_status).map(Box::new);
             let alerts = d.as_deref().map(data::read_alerts).unwrap_or_default();
-            Msg::Started(status, alerts, data::read_plan(), read_line())
+            Msg::Started(status, alerts, data::read_plan(), read_line(), nilo::claude_exe(&exe).is_some())
         });
         Task::batch([first, self.reindex()])
     }
@@ -330,13 +351,19 @@ impl Claude {
         let pins = self.pins.clone();
         let hide = self.hide.clone();
         if std::mem::take(&mut self.full) {
+            // A completa termina pelo WSL: cobre o pedido só do WSL.
+            self.wsl_only = false;
             self.pending.clear();
             self.resummarize = false;
             self.indexing = true;
             return bg(move || {
                 let Some(home) = paths::claude_home() else { return Msg::Usage(Box::default(), None, Stage::Wsl) };
-                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
+                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
             });
+        }
+        if std::mem::take(&mut self.wsl_only) {
+            self.indexing = true;
+            return self.scan_wsl();
         }
         let files = std::mem::take(&mut self.pending);
         let wsl_path = self.wsl_transcript.take();
@@ -351,7 +378,7 @@ impl Claude {
             if let Some(p) = wsl_path.and_then(|p| data::wsl::unc(&distro, &p)) {
                 files.push((p, true));
             }
-            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
+            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
         })
     }
 
@@ -365,7 +392,7 @@ impl Claude {
             // Só com a distro rodando (`home` não toca o `\\wsl.localhost` com ela parada).
             let home = data::wsl::home(&distro);
             let roots: Vec<_> = home.iter().map(|h| (h.join("projects"), true)).collect();
-            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), |i| index::scan(i, &roots));
+            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), false, |i| index::scan(i, &roots));
             let wsl = home.map(|h| WslSide { line: settings::read(&h.join("settings.json")).map(|(v, _)| settings::state(&v)), home: h });
             Msg::Usage(Box::new(usage), wsl, Stage::Wsl)
         })
@@ -470,8 +497,9 @@ impl Claude {
             return Task::none();
         }
         match m {
-            Msg::Started(s, a, plan, line) => {
+            Msg::Started(s, a, plan, line, found) => {
                 self.ready = true;
+                self.has_claude = found;
                 self.alerts = a;
                 self.plan = plan;
                 self.line = Some(line);
@@ -487,6 +515,10 @@ impl Claude {
             }
             Msg::Plan(p) => {
                 self.plan = p;
+                Task::none()
+            }
+            Msg::Found(found) => {
+                self.has_claude = found;
                 Task::none()
             }
             Msg::Line(l) => {
@@ -608,7 +640,7 @@ impl Claude {
                 let cfg = self.cfg.clone();
                 bg(move || {
                     let r = if row.codex {
-                        match nilo::codex_exe("") {
+                        match nilo::codex_exe(&cfg.codex) {
                             Some(exe) => nilo::codex_resume(exe, row.cwd.clone(), &row.id, &row.label()),
                             None => Err(t!("codex.exe não encontrado", "codex.exe not found").into()),
                         }
@@ -750,6 +782,14 @@ pub fn statusline_on() -> Result<(), String> {
     settings::turn_on(&local, &settings::windows()?).map(|_| ())
 }
 
+/// Desliga a nossa status line no Claude Code do Windows (volta a anterior, se havia). Bloqueia.
+pub fn statusline_off() -> Result<(), String> {
+    let local = data::paths::local().ok_or(t!("pasta de dados indisponível", "data folder unavailable"))?;
+    let path = settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?;
+    settings::turn_off(&local, &path, "").map(|_| ())
+}
+
+/// Estado da status line do Claude Code no Windows (ver [`statusline_state`]).
 pub use settings::Line as StatusLine;
 
 #[cfg(test)]

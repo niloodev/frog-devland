@@ -272,7 +272,7 @@ pub(crate) fn compute(raw: &Cfg, env: Option<&frog_devland_env::Env>) -> (Cfg, E
     let docker = frog_devland_env::docker_backend(&raw.docker, env.and_then(|e| e.docker_windows.as_deref()), wsl);
     let docker_cmd = match &docker {
         Backend::Windows(p) => Some(docker::Cmd::windows(p.clone())),
-        Backend::Wsl => actions::wsl_exe().map(|w| docker::Cmd::wsl(w, &cfg.distro)),
+        Backend::Wsl => actions::wsl_exe().and_then(|w| docker::Cmd::wsl(w, &cfg.distro)),
         Backend::Off => None,
     };
     let wt = env.map_or_else(default_wt, |e| e.wt.clone());
@@ -292,10 +292,12 @@ pub(crate) fn compute(raw: &Cfg, env: Option<&frog_devland_env::Env>) -> (Cfg, E
     let has = |k: ShellKind| env.is_some_and(|e| e.shells.iter().any(|s| s.kind == k));
     let wt_on = matches!(terminal, Terminal::Wt(_));
     let mut shortcuts = Vec::new();
-    if has(ShellKind::GitBash) {
+    // Git Bash só sem o atalho do MSYS2 (quem já usava o MSYS2 vê a mesma tela de antes).
+    let msys = (wt_on && !raw.msys_profile.is_empty()) || has(ShellKind::Msys2);
+    if has(ShellKind::GitBash) && !msys {
         shortcuts.push(dev::Shortcut::Shell(ShellKind::GitBash));
     }
-    if (wt_on && !raw.msys_profile.is_empty()) || has(ShellKind::Msys2) {
+    if msys {
         shortcuts.push(dev::Shortcut::Shell(ShellKind::Msys2));
     }
     // Com o WT, "Terminal" (o perfil padrão dele); sem, o 1º PowerShell num console.
@@ -433,13 +435,13 @@ fn tab_index(t: Tab) -> usize {
 }
 
 impl Nilo {
-    /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou. Na 1ª
-    /// vez também detecta o ambiente (fora da UI).
     /// Distro do WSL que vale nesta máquina (a configurada se existir, senão a padrão; vazio sem WSL).
     pub fn distro(&self) -> &str {
         if self.eff.wsl { &self.cfg.distro } else { "" }
     }
 
+    /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou. Na 1ª
+    /// vez também detecta o ambiente (fora da UI).
     pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {
         self.options.set_ctx(ctx);
         let agents = Task::batch([self.cleanup.configure(&cfg.claude).map(Msg::Cleanup), self.options.configure(&cfg.claude).map(Msg::Options)]);
@@ -537,6 +539,19 @@ impl Nilo {
         self.eff.docker_cmd.as_ref().is_some_and(docker::Cmd::is_wsl)
     }
 
+    /// `docker.exe` do Windows parado ou ausente: o vigia fica parado até o "Tentar de novo", abrir a aba
+    /// Docker ou redetectar o ambiente (voltar a ficar visível não chama o `docker` de novo).
+    fn docker_parked(&self) -> bool {
+        !self.docker_in_wsl() && matches!(self.docker.state, docker::State::Failed(docker::Error::Down | docker::Error::Missing))
+    }
+
+    /// Tira o vigia do Docker do Windows da espera (ver [`Nilo::docker_parked`]).
+    fn unpark_docker(&mut self) {
+        if self.docker_parked() {
+            self.docker.update(docker::Msg::Retry);
+        }
+    }
+
     /// Com o que a aba Projetos abre as pastas.
     fn openers(&self) -> projects::Openers {
         let shell = self.env.as_ref().and_then(|e| e.shells.iter().find(|s| matches!(s.kind, ShellKind::Pwsh | ShellKind::WindowsPowerShell))).map(|s| s.exe.clone());
@@ -548,10 +563,15 @@ impl Nilo {
         self.env.as_ref()?.shells.iter().find(|s| s.kind == k).map(|s| s.exe.clone())
     }
 
-    /// Terminal da distro (`wsl -d <distro> --cd ~`, no perfil do WSL), com o resultado em `Launched`.
+    /// Terminal da distro, com o resultado em `Launched`: com o WT e o perfil do WSL, só o perfil (como antes
+    /// da v1.0); sem um dos dois, `wsl -d <distro> --cd ~`.
     fn open_wsl(&mut self) -> Task<Msg> {
         self.launch_error = None;
         let term = self.eff.terminal.clone();
+        if matches!(term, Terminal::Wt(_)) && !self.cfg.terminal_profile.is_empty() {
+            let r = actions::Run { profile: self.cfg.terminal_profile.clone(), ..actions::Run::default() };
+            return actions::bg(move || Msg::Launched(actions::open_terminal(&term, &r)));
+        }
         match actions::wsl_exe().and_then(|w| actions::wsl_run(&w, &self.cfg.distro, None, &self.cfg.terminal_profile)) {
             Some(r) => actions::bg(move || Msg::Launched(actions::open_terminal(&term, &r))),
             None => Task::done(Msg::Launched(Err(t!("distro inválida", "invalid distro").into()))),
@@ -742,7 +762,11 @@ impl Nilo {
                         Task::batch([self.cleanup.ensure().map(Msg::Cleanup), self.android.ensure(&self.cfg).map(Msg::Android), self.cleanup_avds(), docker])
                     }
                     Tab::Processes => self.procs.ensure().map(Msg::Procs),
-                    Tab::General | Tab::Docker => Task::none(),
+                    Tab::Docker => {
+                        self.unpark_docker();
+                        Task::none()
+                    }
+                    Tab::General => Task::none(),
                 };
             }
             Msg::Tab(_) => {}
@@ -777,6 +801,8 @@ impl Nilo {
                 self.env_loading = false;
                 self.options.distros = e.distros.iter().map(|d| d.name.clone()).collect();
                 self.env = Some(*e);
+                // Redetectou (o Docker Desktop pode ter aberto): o do Windows parado tenta de novo.
+                self.unpark_docker();
                 return self.rederive();
             }
             Msg::Launched(r) => {
@@ -958,16 +984,18 @@ impl Nilo {
             if !running && self.hold.as_ref().is_some_and(|h| h.target == Target::Wsl) {
                 self.hold = None;
             }
+            // Antes de ler o ambiente, nenhum comando do WSL (numa máquina sem WSL, o `wsl.exe` ofereceria instalar).
+            let detected = self.env.is_some();
             if self.eff.v1 {
                 // WSL1 não tem VM: o estado vem só do `wsl --list --running` (mais amiúde ligando/desligando).
                 let every = if self.wsl_op == WslOp::Idle { DISTRO_RECHECK } else { DISTRO_RECHECK_BUSY };
-                if !self.checking && self.distro_check.is_none_or(|t| age(t) >= every) {
+                if detected && !self.checking && self.distro_check.is_none_or(|t| age(t) >= every) {
                     tasks.push(self.check_distro(now));
                 }
             } else if !s.wsl.running {
                 self.distro_up = false;
                 self.distro_check = None;
-            } else if !self.distro_up && !self.checking && self.distro_check.is_none_or(|t| age(t) >= DISTRO_RECHECK) {
+            } else if detected && !self.distro_up && !self.checking && self.distro_check.is_none_or(|t| age(t) >= DISTRO_RECHECK) {
                 // VM no ar: confirma a distro (a VM pode ser só de outra distro; `wsl -d` ligaria a nossa).
                 tasks.push(self.check_distro(now));
             }
@@ -1069,8 +1097,9 @@ impl Nilo {
         Subscription::batch([
             Subscription::run(samples),
             if self.visible && self.animating() { Subscription::run_with(fps, clock) } else { Subscription::none() },
-            // Coberta: o vigia cai (o WSL pode desligar por ociosidade); ao voltar, relista.
-            match self.docker_cmd().filter(|_| self.visible) {
+            // Coberta: o vigia cai (o WSL pode desligar por ociosidade); ao voltar, relista (menos o do
+            // Windows parado: espera o "Tentar de novo", a aba Docker ou a redetecção).
+            match self.docker_cmd().filter(|_| self.visible && !self.docker_parked()) {
                 Some(c) => self.docker.subscription(c).map(Msg::Docker),
                 None => Subscription::none(),
             },
@@ -1424,10 +1453,13 @@ mod tests {
     #[test]
     fn hold_to_shutdown() {
         let mut n = Nilo::default();
+        n.raw.distro = "Ubuntu".into();
+        let _ = n.rederive();
         let _ = n.update(Msg::HoldStart(Target::Wsl));
         assert!(n.hold.is_none(), "sem WSL ligado não arma");
         let _ = n.update(Msg::Sample(running()));
         assert!(!n.wsl_ready(), "VM no ar, distro ainda não confirmada");
+        assert!(!n.checking, "ambiente não lido: nenhum comando do WSL");
         let _ = n.update(Msg::Distro(true));
         assert!(n.wsl_ready());
         let _ = n.update(Msg::HoldStart(Target::Wsl));
@@ -1515,8 +1547,10 @@ mod tests {
     #[test]
     fn compute_adapts_to_the_machine() {
         use frog_devland_env::Env;
-        let raw = Cfg { projects: r"C:\p".into(), projects_wsl: "/mnt/c/p".into(), ..Cfg::default() };
-        // Antes da detecção: como antes da v1.0 (WSL, Docker no WSL, WT).
+        let raw = Cfg { distro: "Ubuntu".into(), projects: r"C:\p".into(), projects_wsl: "/mnt/c/p".into(), ..Cfg::default() };
+        // Sem distro escrita, o WSL só entra depois da detecção.
+        assert!(!compute(&Cfg { distro: String::new(), ..raw.clone() }, None).1.wsl);
+        // Antes da detecção, com distro escrita: como antes da v1.0 (WSL, Docker no WSL, WT).
         let (_, e) = compute(&raw, None);
         assert!(e.wsl && e.docker == Backend::Wsl && matches!(e.terminal, Terminal::Wt(_)));
         // Sem distro: nada do WSL; Docker do Windows direto; sem WT, console e PowerShell.
@@ -1536,6 +1570,11 @@ mod tests {
         // `wsl = "off"`: some mesmo com distro; `docker = "off"`: sem Docker.
         assert!(!compute(&Cfg { wsl: "off".into(), ..raw.clone() }, Some(&env)).1.wsl);
         assert_eq!(compute(&Cfg { docker: "off".into(), ..raw.clone() }, Some(&env)).1.docker_cmd, None);
+        // Git Bash só sem o atalho do MSYS2.
+        let sh = |kinds: &[ShellKind]| Env { shells: kinds.iter().map(|k| frog_devland_env::Shell { kind: *k, exe: PathBuf::from(r"C:\x.exe") }).collect(), ..Env::default() };
+        let has_git = |e: &Env| compute(&raw, Some(e)).1.shortcuts.contains(&dev::Shortcut::Shell(ShellKind::GitBash));
+        assert!(has_git(&sh(&[ShellKind::GitBash])));
+        assert!(!has_git(&sh(&[ShellKind::GitBash, ShellKind::Msys2])));
         // `\\wsl.localhost` sem WSL: a pasta não vale (tocá-la ligaria o WSL).
         let unc = Cfg { wsl: "off".into(), projects: r"\\wsl.localhost\Ubuntu\home\eu".into(), ..Cfg::default() };
         assert!(compute(&unc, Some(&env)).0.projects.is_empty());
@@ -1571,6 +1610,16 @@ mod tests {
         let _ = n.update(Msg::Distro(true));
         assert!(n.wsl_ready() && n.wsl_state().running, "rodando sem vmmemWSL");
         assert_eq!(n.wsl_state().mem, None);
+    }
+
+    #[test]
+    fn docker_do_windows_parado_espera() {
+        let mut n = Nilo::default();
+        let _ = n.update(Msg::Env(Box::new(frog_devland_env::Env { docker_windows: Some(PathBuf::from(r"C:\D\docker.exe")), ..Default::default() })));
+        let _ = n.update(Msg::Docker(docker::Msg::Listed(Err(docker::Error::Down))));
+        assert!(n.docker_parked(), "voltar a ficar visível não relista");
+        let _ = n.update(Msg::Tab(Tab::Docker));
+        assert!(!n.docker_parked() && n.docker.state == docker::State::Loading, "abrir a aba tenta de novo");
     }
 
     #[test]
