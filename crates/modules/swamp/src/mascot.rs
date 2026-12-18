@@ -179,7 +179,8 @@ const HEART_STEP: u64 = 180;
 const HEART_STEPS: u64 = 5;
 const HEARTS_PER_PET: u64 = 3;
 const HEART_CAP: usize = 15;
-/// Onde cada trilha de coração nasce (pixel da cena) e o vão entre os corações de um clique.
+/// Onde cada trilha de coração nasce (pixel da cena, à direita da cabeça do Palco: `art/r8/v3/gen.pl`) e o vão
+/// entre os corações de um clique.
 const HEART_TRAILS: [(u16, u16); 3] = [(34, 10), (37, 9), (40, 10)];
 const HEART_GAP: u64 = 180;
 
@@ -1093,6 +1094,7 @@ mod tests {
         assert_eq!(m.frame().0, "carinho", "digitar não corta o afago");
         m.set_activity(Activity::Approval, 1_250, &t);
         assert_eq!(m.frame().0, "aprovacao", "aprovação corta");
+        assert!(m.hearts(1_300).is_empty(), "a aprovação tira os corações (não passam por cima da mão levantada)");
         // Os corações sobem e somem sozinhos.
         run_until(&mut m, &t, 1_250, 5_000);
         assert!(m.hearts(5_000).is_empty());

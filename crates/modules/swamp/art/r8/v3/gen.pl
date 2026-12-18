@@ -349,7 +349,7 @@ sub scene {
     my $k = $o{k} // 0;
     my $h = $o{nofrog} ? 'none' : $o{hands} // (($k >= 4 || ($o{dy} // 0) > 0) ? 'up' : $k < 0 ? 'press' : 'base');
     put(@$_[0, 1], @{ $_->[2] }) for $h eq 'slide' ? @{ $HANDS{$h} } : ();
-    pad(3);
+    pad();
     put(@$_[0, 1], @{ $_->[2] }) for $h eq 'slide' ? () : @{ $HANDS{$h} };
     symbol($o{sym}, $o{ripple}) if $o{sym} || $o{ripple};
     put(@$_) for @{ $o{fx} // [] };

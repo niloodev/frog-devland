@@ -402,6 +402,16 @@ mod tests {
     }
 
     #[test]
+    fn quadros_iguais_dividem_a_memoria() {
+        let s = parse("sprite t\nanim a\nframe\n| ▄█\n: ee\nframe\n| ▀▀\n: ee\nanim b\nframe dur=50\n| ▄█\n: ee\n").unwrap();
+        let (a, b) = (&s.anims[0], &s.anims[1]);
+        assert!(Arc::ptr_eq(&a.frames[0].rows, &b.frames[0].rows), "a mesma grade em outra animação é a mesma memória");
+        assert!(Arc::ptr_eq(&a.frames[0].bg, &b.frames[0].bg));
+        assert!(!Arc::ptr_eq(&a.frames[0].rows, &a.frames[1].rows), "grade diferente, memória própria");
+        assert_eq!((a.frames[0].dur_ms, b.frames[0].dur_ms), (250, 50), "a duração fica em cada quadro");
+    }
+
+    #[test]
     fn recusa_mascara_incoerente() {
         assert!(parse("sprite t\nanim a\nframe\n|ab\n:b.\n").is_err(), "glifo sem papel");
         assert!(parse("sprite t\nanim a\nframe\n|a \n:bb\n").is_err(), "papel em vazio");

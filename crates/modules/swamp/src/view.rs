@@ -25,6 +25,15 @@ const NARROW_SLACK: f32 = 24.0;
 /// chat não sumir.
 const COMPACT_BELOW: f32 = 480.0;
 const COMPACT_SKIP: usize = 3;
+
+/// Como a cena cabe na ilha (`size`) com um sprite de `cols` colunas: numa ilha estreita, pixel de 4 (tudo
+/// aparece, menor); numa ilha baixa, sem o céu vazio do alto (cena compacta), para o chat não sumir.
+fn fit_for(size: iced::Size, cols: usize, scale: f32) -> scene::Fit {
+    scene::Fit {
+        px: if size.width < scene::sprite_width(cols, scene::PX, scale) + NARROW_SLACK { NARROW_PX } else { scene::PX },
+        skip: if size.height < COMPACT_BELOW { COMPACT_SKIP } else { 0 },
+    }
+}
 const MONO: iced::Font = crate::selectable::MONO;
 
 fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
@@ -736,13 +745,8 @@ pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
         let (anim, frame) = s.mascot.frame();
         let sp = sprite();
         let fr = sp.anim(anim).and_then(|a| a.frames.get(frame)).or_else(|| sp.anim("eye-open").and_then(|a| a.frames.first()));
-        // Como a cena cabe: numa ilha estreita, pixel de 4 (tudo aparece, menor); numa ilha baixa, sem o céu vazio
-        // do alto (cena compacta), para o chat não sumir.
         let cols = fr.and_then(|f| f.rows.first()).map_or(0, Vec::len);
-        let fit = scene::Fit {
-            px: if w < scene::sprite_width(cols, scene::PX, s.scale) + NARROW_SLACK { NARROW_PX } else { scene::PX },
-            skip: if size.height < COMPACT_BELOW { COMPACT_SKIP } else { 0 },
-        };
+        let fit = fit_for(size, cols, s.scale);
         let scene: Element<'a, Msg> = match fr {
             Some(f) => {
                 // O sapo é clicável (carinho): a folha acordado, o símbolo na água dormindo.
@@ -783,7 +787,20 @@ pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
 
 #[cfg(test)]
 mod tests {
-    use super::pretty_model;
+    use super::{COMPACT_BELOW, COMPACT_SKIP, NARROW_PX, fit_for, pretty_model};
+    use crate::scene::{self, Fit};
+    use iced::Size;
+
+    #[test]
+    fn a_cena_cabe_na_ilha() {
+        let full = scene::sprite_width(44, scene::PX, 1.0);
+        assert_eq!(fit_for(Size::new(800.0, 700.0), 44, 1.0), Fit { px: scene::PX, skip: 0 }, "ilha grande: a cena inteira");
+        assert_eq!(fit_for(Size::new(full, 700.0), 44, 1.0).px, NARROW_PX, "estreita: pixel menor em vez de cortar");
+        assert_eq!(fit_for(Size::new(800.0, COMPACT_BELOW - 1.0), 44, 1.0).skip, COMPACT_SKIP, "baixa: sem o céu do alto");
+        assert_eq!(fit_for(Size::new(800.0, COMPACT_BELOW), 44, 1.0).skip, 0);
+        let compact = Fit { px: scene::PX, skip: COMPACT_SKIP };
+        assert!(compact.height() < Fit { px: scene::PX, skip: 0 }.height(), "a compacta é mais baixa");
+    }
 
     #[test]
     fn nome_do_modelo() {

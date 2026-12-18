@@ -103,7 +103,7 @@ const TEMPLATE: &str = r##"<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<meta name="claude:search" content="Página de revisão de conceitos de um mascote: um sapinho em arte ASCII de meio bloco, animado em canvas. Cada versão da rodada (protótipo e depois de cada crítica) fica guardada e mostra os conceitos piscando e olhando de lado, com notas de design. Dá para alternar tema claro e escuro, tamanho e a cor do sapo.">
+<meta name="claude:search" content="Página de revisão de conceitos de um mascote: um sapinho em pixel art (desenhado em meio bloco), animado em canvas. Cada versão da rodada (protótipo e depois de cada crítica) fica guardada e mostra os conceitos piscando e olhando de lado, com notas de design. Dá para alternar tema claro e escuro, tamanho e a cor do sapo.">
 <style>
 @font-face { font-family: "Cascadia Mono Embed"; src: url(data:font/ttf;base64,__FONT__) format("truetype"); }
 :root { --bg:#202020; --card:#171717; --stroke:rgba(255,255,255,.08); --text:#fff; --text2:rgba(255,255,255,.786); --text3:rgba(255,255,255,.545); --accent:#99ebff; }
