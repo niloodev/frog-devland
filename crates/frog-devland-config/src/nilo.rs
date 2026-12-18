@@ -5,7 +5,7 @@ use serde::Deserialize;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Nilo {
-    /// Distro do WSL (nome do `wsl -l`): cartão, Docker (`wsl -d`) e pastas.
+    /// Distro do WSL (nome do `wsl -l`): cartão, Docker (`wsl -d`) e pastas. Vazio = a padrão do WSL.
     pub distro: String,
     /// Perfil do Windows Terminal do WSL.
     pub terminal_profile: String,
@@ -36,8 +36,8 @@ pub struct Nilo {
 impl Default for Nilo {
     fn default() -> Self {
         Self {
-            distro: "Ubuntu".into(),
-            terminal_profile: "Ubuntu".into(),
+            distro: String::new(),
+            terminal_profile: String::new(),
             msys_profile: String::new(),
             projects: String::new(),
             projects_wsl: String::new(),
@@ -111,10 +111,10 @@ fn valid_linux_path(s: &str) -> bool {
 impl Nilo {
     pub(crate) fn validate(&self, errs: &mut Vec<String>) {
         const NAME: &str = "comece com letra/dígito; use letras, dígitos, espaço e ._-() (1–64)";
-        if !valid_name(&self.distro) {
+        if !self.distro.is_empty() && !valid_name(&self.distro) {
             errs.push(format!("dev.distro: {NAME}"));
         }
-        if !valid_profile(&self.terminal_profile) {
+        if !self.terminal_profile.is_empty() && !valid_profile(&self.terminal_profile) {
             errs.push(format!("dev.terminal_profile: {NAME} (e /)"));
         }
         if !self.msys_profile.is_empty() && !valid_profile(&self.msys_profile) {

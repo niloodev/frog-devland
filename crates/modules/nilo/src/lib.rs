@@ -259,7 +259,8 @@ fn default_vscode() -> Option<PathBuf> {
 /// dois lados na mesma pasta, o lado de projetos que não vale esvaziado. Sem I/O.
 pub(crate) fn compute(raw: &Cfg, env: Option<&frog_devland_env::Env>) -> (Cfg, Eff) {
     let mut cfg = raw.clone();
-    let wsl = env.map_or(raw.wsl != "off", |e| frog_devland_env::wsl_on(&raw.wsl, e.distros.len()));
+    // Sem distro escrita, o WSL só entra depois da detecção (não há nome para o `wsl -d`).
+    let wsl = env.map_or(raw.wsl != "off" && !raw.distro.is_empty(), |e| frog_devland_env::wsl_on(&raw.wsl, e.distros.len()));
     let mut v1 = false;
     if let Some(e) = env.filter(|_| wsl) {
         let chosen = e.distros.iter().find(|d| d.name.eq_ignore_ascii_case(&raw.distro)).or_else(|| e.default_distro().and_then(|n| e.distros.iter().find(|d| d.name == n)));
@@ -434,6 +435,11 @@ fn tab_index(t: Tab) -> usize {
 impl Nilo {
     /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou. Na 1ª
     /// vez também detecta o ambiente (fora da UI).
+    /// Distro do WSL que vale nesta máquina (a configurada se existir, senão a padrão; vazio sem WSL).
+    pub fn distro(&self) -> &str {
+        if self.eff.wsl { &self.cfg.distro } else { "" }
+    }
+
     pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {
         self.options.set_ctx(ctx);
         let agents = Task::batch([self.cleanup.configure(&cfg.claude).map(Msg::Cleanup), self.options.configure(&cfg.claude).map(Msg::Options)]);

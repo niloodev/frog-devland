@@ -210,18 +210,28 @@ impl App {
     #[cfg(not(feature = "debug-shot"))]
     fn fixture(&mut self) {}
 
+    /// Config da ilha dos agentes: a distro é a efetiva da Dev (a padrão do WSL quando a config deixa vazio).
+    /// A ilha só lê algo estando na config (a 1ª leitura dos transcripts é cara); dados fixos: nada.
+    fn configure_agents(&mut self) -> Task<Msg> {
+        let has = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
+        if !has || debug::fixture().is_some() {
+            return Task::none();
+        }
+        let n = &self.loaded.config.nilo;
+        // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões.
+        let lar = swamp::home::effective_dir(&self.loaded.config.swamp.home);
+        let skip = lar.as_deref().and_then(swamp::home::transcripts_dir).into_iter().collect();
+        let cc = claude::Cfg { claude: n.claude.clone(), distro: self.nilo.distro().to_owned(), profile: n.terminal_profile.clone(), notify: n.notify, hide: lar.into_iter().collect(), skip };
+        let visible = !self.paused();
+        self.claude.configure(cc, visible).map(Msg::Claude)
+    }
+
     /// Fecha as que saíram, reestiliza as mantidas que mudaram (ou todas, com `force`), abre as novas.
     fn reconcile(&mut self, force: bool) -> Task<Msg> {
         let configured = self.nilo.configure(&self.loaded.config.nilo, self.options_ctx()).map(Msg::Nilo);
         let tasks_cfg = self.tasks.configure(&self.dir).map(Msg::Tasks);
-        // A Claude Land só lê algo com a ilha na config (a 1ª leitura dos transcripts é cara).
-        let has_claude = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
+        let claude_cfg = self.configure_agents();
         let n = &self.loaded.config.nilo;
-        // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões da Claude Land.
-        let cc = claude::Cfg { claude: n.claude.clone(), distro: n.distro.clone(), profile: n.terminal_profile.clone(), notify: n.notify, hide: swamp::home::effective_dir(&self.loaded.config.swamp.home).into_iter().collect(), skip: swamp::home::effective_dir(&self.loaded.config.swamp.home).and_then(|l| swamp::home::transcripts_dir(&l)).into_iter().collect() };
-        let visible = !self.paused();
-        // Dados fixos (capturas): nada de varrer os transcripts reais.
-        let claude_cfg = if has_claude && debug::fixture().is_none() { self.claude.configure(cc, visible).map(Msg::Claude) } else { Task::none() };
         let mut wanted: BTreeMap<(String, Option<String>), Island> =
             self.wanted().into_iter().map(|(s, d)| ((s.id.clone(), d), s)).collect();
         // Swamp Land: a Limpeza passa a pedir ao Wooglet; o lar só é montado com a ilha na config.
@@ -233,6 +243,7 @@ impl App {
             // Dados fixos (capturas): nada de instalar o lar nem procurar o Claude.
             Task::none()
         } else if has_swamp {
+            let visible = !self.paused();
             self.swamp.configure(sc, visible).map(Msg::Swamp)
         } else {
             // Sem a ilha: nada do Wooglet fica vivo (processo, relógio).
@@ -669,8 +680,11 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         // Opções › Revisar configuração: a janela do assistente, já preenchida.
         Msg::Nilo(nilo::Msg::OpenSetup) => app.open_setup(setup::Mode::Review),
         Msg::Nilo(m) => {
+            let env = matches!(m, nilo::Msg::Env(_));
             let t = app.nilo.update(m).map(Msg::Nilo);
-            Task::batch([t, app.sync_keyboard()])
+            // Ambiente detectado: a distro efetiva pode ter mudado (config com a distro vazia).
+            let agents = if env { app.configure_agents() } else { Task::none() };
+            Task::batch([t, agents, app.sync_keyboard()])
         }
         Msg::DebugShot(n) => {
             // Dados fixos de novo logo antes da foto: algum dado vivo pode ter chegado depois do passo.
