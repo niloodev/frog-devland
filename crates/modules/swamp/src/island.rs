@@ -278,6 +278,7 @@ pub struct Swamp {
     md: HashMap<u64, Md>,
     /// Falas do usuário selecionáveis, pelo índice no chat.
     users: HashMap<usize, crate::selectable::Sel>,
+    users_sig: (u64, usize, usize),
     /// O plano pendente em Markdown: (pedido, resumo de 8 linhas, inteiro).
     plan_md: Option<(String, markdown::Content, markdown::Content)>,
     /// Uma fala foi clicada: a ilha pede o teclado (para o Ctrl+C chegar).
@@ -361,6 +362,7 @@ impl Default for Swamp {
             chat: Chat::default(),
             md: HashMap::new(),
             users: HashMap::new(),
+            users_sig: (0, 0, 0),
             plan_md: None,
             sel_focus: false,
             composer: text_editor::Content::new(),
@@ -569,9 +571,14 @@ impl Swamp {
     }
 
     /// O app tirou o teclado (clique fora).
-    pub fn keyboard_lost(&mut self) {
+    /// Uma fala clicada solta o foco também (sem o cursor piscando, que redesenharia a ilha sem parar).
+    pub fn keyboard_lost(&mut self) -> Task<Msg> {
         self.focused = false;
-        self.sel_focus = false;
+        if std::mem::replace(&mut self.sel_focus, false) {
+            iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
+        } else {
+            Task::none()
+        }
     }
 
     /// Pede ao Wooglet (botão da aba Limpeza): vira uma mensagem do usuário (na fila, se ele está ocupado).
@@ -829,6 +836,12 @@ impl Swamp {
     /// Falas do usuário na tela viram selecionáveis, pelo índice no chat. A que já está certa fica (a seleção
     /// não se perde); índice que mudou de fala (poda, fila, outra conversa) é refeito; o resto sai.
     fn sync_users(&mut self) {
+        // Chat igual ao da última vez (mesmo vetor, tamanho e poda): nada a fazer (roda depois de todo update).
+        let sig = (self.chat.pruned, self.chat.items.len(), self.chat.items.as_ptr() as usize);
+        if sig == self.users_sig {
+            return;
+        }
+        self.users_sig = sig;
         let skip = self.chat.items.len().saturating_sub(SHOWN);
         let items = &self.chat.items;
         self.users.retain(|i, s| *i >= skip && matches!(items.get(*i), Some(Item::User { text, .. }) if s.is_plain(text)));

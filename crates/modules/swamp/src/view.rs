@@ -24,38 +24,35 @@ fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Elemen
     bubble_in(l, w, mine, false, content)
 }
 
-/// Fala selecionável (arrastar, duplo clique, Ctrl+A, Ctrl+C): um editor só de leitura sobre uma cópia
-/// invisível do mesmo texto, que dá a largura natural da fala (o editor sozinho ocuparia a largura toda).
+/// Fala selecionável (arrastar, duplo clique, Ctrl+A, Ctrl+C): um editor só de leitura na largura natural da
+/// fala (medida uma vez na `Sel`; o editor sozinho ocuparia a largura toda).
 fn selectable<'a>(s: &Swamp, l: &Look, sel: &'a Sel, key: SelKey, color: Color) -> Element<'a, Msg> {
-    // Capturas (dados fixos): a foto do renderer não desenha `text_editor`; a cópia vai visível, nas
-    // mesmas fontes (o link no destaque, como no editor).
-    let fixed = s.is_fixed();
-    let link = l.accent;
-    let spans: Vec<text::Span<'a, Msg>> = sel
-        .pieces
-        .iter()
-        .map(|(t, m)| {
-            let sp = text::Span::new(t.as_str()).font(selectable::font_of(*m));
-            if fixed && *m == Some(selectable::Mark::Link) { sp.color(link) } else { sp }
-        })
-        .collect();
-    let rich = iced::widget::rich_text(spans).size(ui::BODY.0).line_height(text::LineHeight::Absolute(ui::BODY.1.into())).wrapping(Wrapping::WordOrGlyph);
-    if fixed {
-        return rich.color(color).into();
+    if s.is_fixed() {
+        // Capturas (dados fixos): a foto do renderer não desenha `text_editor`; o mesmo texto vai como texto
+        // rico, nas mesmas fontes (o link no destaque, como no editor). Só nas capturas: aloca por quadro.
+        let link = l.accent;
+        let spans: Vec<text::Span<'a, Msg>> = selectable::pieces(&sel.content.text(), &sel.marks)
+            .into_iter()
+            .map(|(t, m)| {
+                let sp = text::Span::new(t).font(selectable::font_of(m));
+                if m == Some(selectable::Mark::Link) { sp.color(link) } else { sp }
+            })
+            .collect();
+        return iced::widget::rich_text(spans).size(ui::BODY.0).line_height(text::LineHeight::Absolute(ui::BODY.1.into())).wrapping(Wrapping::WordOrGlyph).color(color).into();
     }
-    // 2 px de folga: o editor nunca quebra uma linha a mais que a cópia (o que cortaria o fim da fala).
-    let base = container(rich.color(Color::TRANSPARENT)).padding(Padding { right: 2.0, ..Padding::ZERO });
     let selection = Color { a: 0.35, ..l.accent };
-    let editor = text_editor(&sel.content)
+    // 2 px de folga: arredondamento da medida não quebra uma linha a mais.
+    text_editor(&sel.content)
         .highlight_with::<selectable::Painter>(sel.marks.clone(), selectable::format)
         .on_action(move |a| Msg::Select(key, a))
+        .width(sel.natural.ceil() + 2.0)
         .padding(0)
         .size(ui::BODY.0)
         .line_height(text::LineHeight::Absolute(ui::BODY.1.into()))
         .font(ui::FONT)
         .wrapping(Wrapping::WordOrGlyph)
-        .style(move |_, _| text_editor::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), placeholder: color, value: color, selection });
-    iced::widget::stack![base, editor].into()
+        .style(move |_, _| text_editor::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), placeholder: color, value: color, selection })
+        .into()
 }
 
 /// `queued`: a fala na fila fica a 60% e com contorno terciário (o iced não faz tracejado).

@@ -36,9 +36,9 @@ impl PartialEq for Marks {
 pub struct Sel {
     pub content: Content,
     pub marks: Marks,
-    /// O texto em pedaços com a marca de cada um: a cópia invisível que dá a largura natural da fala (as
-    /// mesmas fontes do editor, para quebrar igual).
-    pub pieces: Vec<(String, Option<Mark>)>,
+    /// Largura natural (a linha mais longa, nas fontes do editor), medida uma vez: o editor sozinho ocuparia
+    /// a largura toda.
+    pub natural: f32,
     /// Texto de origem da fala do usuário (para saber se o índice ainda é a mesma fala, sem refazer nada).
     src: String,
 }
@@ -48,7 +48,8 @@ impl Sel {
     pub fn plain(text: &str) -> Self {
         let flat = clean(text);
         let flat = flat.trim_end();
-        Self { content: Content::with_text(flat), marks: Marks::default(), pieces: vec![(flat.to_owned(), None)], src: text.to_owned() }
+        let natural = measure(&[(flat.to_owned(), None)]);
+        Self { content: Content::with_text(flat), marks: Marks::default(), natural, src: text.to_owned() }
     }
 
     /// É a fala de usuário com este texto (para não refazer a que já está certa).
@@ -59,8 +60,8 @@ impl Sel {
     /// Markdown do Wooglet, achatado.
     pub fn markdown(md: &str) -> Self {
         let (flat, marks) = flatten(&clean(md));
-        let pieces = pieces(&flat, &marks);
-        Self { content: Content::with_text(&flat), marks, pieces, src: String::new() }
+        let natural = measure(&pieces(&flat, &marks));
+        Self { content: Content::with_text(&flat), marks, natural, src: String::new() }
     }
 
     /// Ação do editor: só seleção e movimento (editar não existe numa fala).
@@ -69,6 +70,25 @@ impl Sel {
             self.content.perform(a);
         }
     }
+}
+
+/// Largura da linha mais longa dos pedaços, sem quebrar (o mesmo motor de texto do editor).
+fn measure(pieces: &[(String, Option<Mark>)]) -> f32 {
+    use iced::advanced::text::{Alignment, LineHeight, Paragraph as _, Shaping, Span, Text, Wrapping};
+    type P = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph;
+    let spans: Vec<Span<'_, (), Font>> = pieces.iter().map(|(t, m)| Span::new(t.as_str()).font(font_of(*m))).collect();
+    let p = P::with_spans(Text {
+        content: spans.as_slice(),
+        bounds: iced::Size::INFINITE,
+        size: iced::Pixels(frog_devland_ui::BODY.0),
+        line_height: LineHeight::Absolute(frog_devland_ui::BODY.1.into()),
+        font: frog_devland_ui::FONT,
+        align_x: Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: Shaping::Advanced,
+        wrapping: Wrapping::None,
+    });
+    p.min_width()
 }
 
 /// Teto do que vai para o editor (uma fala enorme não trava a ilha; o resto vira "…").
@@ -245,9 +265,10 @@ pub fn flatten(md: &str) -> (String, Marks) {
             spans.push((s..end, m));
         }
     }
+    out.truncate(out.trim_end().len());
     let fixed = fix_spans(&spans, &out);
-    let out = out.trim_end().to_owned();
-    (out.clone(), Marks(Arc::new(per_line(&out, &fixed))))
+    let marks = Marks(Arc::new(per_line(&out, &fixed)));
+    (out, marks)
 }
 
 fn close(open: &mut Vec<(usize, Mark)>, spans: &mut Vec<(Range<usize>, Mark)>, at: usize, m: Mark) {

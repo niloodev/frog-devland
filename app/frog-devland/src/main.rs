@@ -322,8 +322,8 @@ impl App {
         }
         // O Windows negou o foco: os campos fecham (sem modo teclado preso).
         self.nilo.keyboard_lost();
-        self.swamp.keyboard_lost();
-        self.tasks.keyboard_lost().map(Msg::Tasks)
+        let s = self.swamp.keyboard_lost().map(Msg::Swamp);
+        Task::batch([s, self.tasks.keyboard_lost().map(Msg::Tasks)])
     }
 
     /// O que a aba Opções precisa da config (fora do `[dev]`).
@@ -673,9 +673,9 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::none();
             }
             app.nilo.keyboard_lost();
-            app.swamp.keyboard_lost();
+            let s = app.swamp.keyboard_lost().map(Msg::Swamp);
             let t = app.tasks.keyboard_lost().map(Msg::Tasks);
-            Task::batch([t, app.sync_keyboard()])
+            Task::batch([s, t, app.sync_keyboard()])
         }
         Msg::Mcp(p) => app.mcp_call(p),
         Msg::McpStatus(s) => {
