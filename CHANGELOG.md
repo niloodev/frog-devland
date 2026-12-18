@@ -1,0 +1,26 @@
+# Changelog
+
+## 1.0.0
+
+Frog Devland stops assuming one particular PC and works on any Windows 11 developer machine.
+
+### Added
+- **Setup assistant** on first run (language, detected environment, project folders, AI agents, islands, update notice) and **Review settings** in Options, with Repair integrations, Remove integrations and Export diagnostics (anonymized).
+- **English** interface next to Portuguese (Brazil); `language = "auto"` follows Windows.
+- **Environment detection**: WSL distros (from the registry, never starting WSL), Docker on Windows or inside WSL, Windows Terminal, PowerShell 7, Git Bash, MSYS2, VS Code, Claude Code and Codex.
+- **Codex CLI** support: MCP registration, `/tarefas` skill, sessions and rate limits in the agents island, resume.
+- **Agent Land**: the Claude Land island now shows every supported agent.
+- **MCP token** (new installs) and `frog-mcp-bridge.exe` so agents inside WSL reach the Windows MCP server without mirrored networking.
+- Opt-in **new-version notice** (one HTTPS request at startup, off by default).
+- `--instance <name>` for fully isolated test copies; `scripts/run-dev.ps1`, `scripts/guard.ps1`.
+- Deterministic **visual regression** checks (`scripts/visual-check.ps1`, fixed-data captures in light/dark, English and pseudo-locale).
+
+### Changed
+- Config format v2: `[dev]` (was `[nilo]`), `module = "dev"`/`"agents"`, `[agents]`, `[swamp]`, `language`, `setup`, `updates`, `[mcp] token`, `[dev] wsl/docker/terminal`. Unknown keys and values are warnings, not errors.
+- The 0.7.x config is migrated once on startup and kept as `config.toml.antes-v1`.
+- New installs keep the Wooglet home in `%USERPROFILE%\.frog-devland\swamp` (existing homes stay where they are).
+- Logs and data folders are resolved through Windows Known Folders.
+
+### Fixed
+- A test instance can no longer take over the installed instance's status line, autostart entry or MCP registration.
+- The status line installed by the app no longer replaces another program's line without asking.
