@@ -7,6 +7,7 @@
 //!
 //! Tudo é lido ao abrir a aba ou no ↻, numa thread curta; nada fica rodando.
 use crate::actions;
+use frog_devland_i18n::{fmt, t};
 use iced::Task;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -258,24 +259,24 @@ fn trim(distro: String) -> Msg {
     };
     // Nunca liga a distro por conta própria.
     if !crate::WSL_READY.load(std::sync::atomic::Ordering::SeqCst) {
-        return fail("ligue o WSL para liberar o espaço".into());
+        return fail(t!("ligue o WSL para liberar o espaço", "turn on WSL to release the space").into());
     }
-    let Some(wsl) = actions::wsl_exe() else { return fail("wsl.exe não encontrado".into()) };
+    let Some(wsl) = actions::wsl_exe() else { return fail(t!("wsl.exe não encontrado", "wsl.exe not found").into()) };
     // A distro pode ter parado sozinha (ociosidade) com a VM no ar: `wsl -d` a religaria.
     if actions::distro_running_checked(&distro) != Some(true) {
-        return fail("ligue o WSL para liberar o espaço".into());
+        return fail(t!("ligue o WSL para liberar o espaço", "turn on WSL to release the space").into());
     }
     match frog_devland_win::launch::output_timeout(&wsl, &["-d", &distro, "-u", "root", "--exec", FSTRIM, "/"], 4096, Some(TRIM_LIMIT)) {
         Ok((true, ..)) => Msg::Compacted(Ok(disk_of(&distro))),
         Ok((false, o, e)) => {
             let msg = crate::docker::decode(if e.is_empty() { &o } else { &e });
             if !crate::WSL_READY.load(std::sync::atomic::Ordering::SeqCst) {
-                return fail("o WSL foi desligado durante a liberação".into());
+                return fail(t!("o WSL foi desligado durante a liberação", "WSL was turned off during the release").into());
             }
-            let line = msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("falhou").chars().filter(|c| !c.is_control()).take(80).collect::<String>();
+            let line = msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(t!("falhou", "failed")).chars().filter(|c| !c.is_control()).take(80).collect::<String>();
             fail(format!("fstrim: {line}"))
         }
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => fail("o fstrim passou de 10 min e foi encerrado".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => fail(t!("o fstrim passou de 10 min e foi encerrado", "fstrim took over 10 min and was stopped").into()),
         Err(e) => fail(e.to_string()),
     }
 }
@@ -324,21 +325,21 @@ fn compact(disk: PathBuf, distro: String) -> Msg {
         eprintln!("[frog-devland] compactar: {e}");
         Msg::Compacted(Err(e))
     };
-    let (Some(windows), Some(local)) = (frog_devland_win::system::windows_dir(), frog_devland_win::system::local_app_data()) else { return fail("pastas do sistema".into()) };
+    let (Some(windows), Some(local)) = (frog_devland_win::system::windows_dir(), frog_devland_win::system::local_app_data()) else { return fail(t!("pastas do sistema", "system folders").into()) };
     let path = disk.to_string_lossy().into_owned();
     if !local_vhdx(&path) {
-        return fail("caminho do disco inválido".into());
+        return fail(t!("caminho do disco inválido", "invalid disk path").into());
     }
     // Sem resposta do `wsl` conta como "rodando" (não arrisca anexar o disco em uso).
     if actions::distro_running_checked(&distro) != Some(false) {
-        return fail("desligue o WSL antes de compactar".into());
+        return fail(t!("desligue o WSL antes de compactar", "turn off WSL before compacting").into());
     }
     // Virou esparso depois da última leitura: o diskpart falharia; não pede o UAC à toa.
     if disk_of(&distro).is_some_and(|d| d.sparse) {
-        return fail("disco esparso: use com o WSL ligado".into());
+        return fail(t!("disco esparso: use com o WSL ligado", "sparse disk: use it with WSL on").into());
     }
     if !path.is_ascii() {
-        return fail("caminho do disco com acentos não é suportado pelo diskpart".into());
+        return fail(t!("caminho do disco com acentos não é suportado pelo diskpart", "diskpart doesn't support accents in the disk path").into());
     }
     // Script na pasta do app (do usuário, pela API), recriado e FECHADO antes do UAC: o diskpart precisa
     // abri-lo sem conflito de compartilhamento. Conferido logo antes de elevar.
@@ -357,15 +358,15 @@ fn compact(disk: PathBuf, distro: String) -> Msg {
     }
     if small_text(&script).as_deref() != Some(body.as_str()) {
         let _ = std::fs::remove_file(&script);
-        return fail("script do diskpart alterado".into());
+        return fail(t!("script do diskpart alterado", "diskpart script was changed").into());
     }
     let _com = frog_devland_win::launch::com_sta();
     let r = frog_devland_win::tools::run_elevated_wait(&windows.join(r"System32\diskpart.exe"), &["/s", &script.to_string_lossy()]);
     let _ = std::fs::remove_file(&script);
     match r {
         Ok(0) => Msg::Compacted(Ok(disk_of(&distro))),
-        Ok(code) => fail(format!("o diskpart terminou com código {code}")),
-        Err(e) if e.code().0 as u32 == 0x8007_04C7 => fail("cancelado no aviso do Windows".into()),
+        Ok(code) => fail(fmt(t!("o diskpart terminou com código {}", "diskpart ended with code {}"), &[&code])),
+        Err(e) if e.code().0 as u32 == 0x8007_04C7 => fail(t!("cancelado no aviso do Windows", "canceled at the Windows prompt").into()),
         Err(e) => fail(e.message()),
     }
 }

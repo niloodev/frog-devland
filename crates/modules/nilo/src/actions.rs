@@ -1,4 +1,5 @@
 //! Ações e leituras fora da UI: threads curtas, sempre argv com `.exe` absoluto (nunca shell).
+use frog_devland_i18n::{fmt, t};
 use frog_devland_win::launch::{self, Target};
 use iced::Task;
 use std::path::{Path, PathBuf};
@@ -145,14 +146,14 @@ pub fn claude_exe(cfg: &str) -> Option<PathBuf> {
 
 /// Claude Code numa aba nova do Windows Terminal na pasta `dir`, já rodando a skill `/limpeza-pc`.
 pub fn claude_cleanup(claude: PathBuf, dir: PathBuf) -> Result<(), String> {
-    let wt = wt_exe().ok_or("Windows Terminal não encontrado")?;
+    let wt = wt_exe().ok_or(t!("Windows Terminal não encontrado", "Windows Terminal not found"))?;
     let d = dir.to_string_lossy().into_owned();
     // Sem `;` (separa subcomandos no `wt`) e sem UNC (o Claude leria `.claude/` remoto); pasta existente.
     let local = crate::android::local_path;
     if d.contains(';') || claude.to_string_lossy().contains(';') || !local(&dir) || !local(&claude) || !dir.is_dir() {
-        return Err("caminho inválido".into());
+        return Err(t!("caminho inválido", "invalid path").into());
     }
-    let args = ["new-tab", "--title", "Limpeza", "-d", &d, &claude.to_string_lossy(), "/limpeza-pc"].map(|s| s.to_string()).to_vec();
+    let args = ["new-tab", "--title", t!("Limpeza", "Cleanup"), "-d", &d, &claude.to_string_lossy(), "/limpeza-pc"].map(|s| s.to_string()).to_vec();
     open(Target::Exe(wt, args), "claude");
     Ok(())
 }
@@ -160,11 +161,11 @@ pub fn claude_cleanup(claude: PathBuf, dir: PathBuf) -> Result<(), String> {
 /// Retoma a sessão `id` do Claude Code numa aba nova do Windows Terminal na pasta `dir` (`--resume`).
 /// `id` = UUID da sessão (hex e `-`); título só exibição (sem `;`, até 60 caracteres).
 pub fn claude_resume(claude: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
-    let wt = wt_exe().ok_or("Windows Terminal não encontrado")?;
+    let wt = wt_exe().ok_or(t!("Windows Terminal não encontrado", "Windows Terminal not found"))?;
     let d = dir.to_string_lossy().into_owned();
     let local = crate::android::local_path;
     if !session_id_ok(id) || d.contains(';') || claude.to_string_lossy().contains(';') || !local(&dir) || !local(&claude) || !dir.is_dir() {
-        return Err("sessão ou pasta inválida".into());
+        return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
     }
     // Sem `;` (separa subcomandos no `wt`) e sem `-` no início (o `wt` leria como opção).
     let title: String = title.chars().filter(|c| *c != ';' && !c.is_control()).take(60).collect::<String>().trim_start_matches(['-', ' ']).to_owned();
@@ -177,8 +178,8 @@ pub fn claude_resume(claude: PathBuf, dir: PathBuf, id: &str, title: &str) -> Re
 /// Retoma a sessão `id` do Claude Code do WSL: aba nova do WT no `profile`, `wsl -d <distro> --cd <dir>`
 /// rodando `claude --resume <id>` num shell de login (o PATH do usuário acha o `claude`).
 pub fn claude_resume_wsl(profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
-    let (wt, wsl) = (wt_exe().ok_or("Windows Terminal não encontrado")?, wsl_exe().ok_or("wsl.exe não encontrado")?);
-    let mut args = wsl_terminal_args(&wsl, profile, distro, dir).filter(|_| session_id_ok(id)).ok_or("sessão, distro ou pasta inválida")?;
+    let (wt, wsl) = (wt_exe().ok_or(t!("Windows Terminal não encontrado", "Windows Terminal not found"))?, wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?);
+    let mut args = wsl_terminal_args(&wsl, profile, distro, dir).filter(|_| session_id_ok(id)).ok_or(t!("sessão, distro ou pasta inválida", "invalid session, distro or folder"))?;
     // O id já foi validado (só hex e `-`): não há como virar outro comando no shell.
     args.extend(["--".into(), "bash".into(), "-lc".into(), format!("exec claude --resume {id}")]);
     open(Target::Exe(wt, args), "claude --resume (WSL)");
@@ -320,16 +321,16 @@ pub fn service(name: String, start: bool) -> Task<Option<String>> {
         Ok(()) => None,
         Err(e) if frog_devland_win::tools::is_access_denied(&e) => {
             let _com = launch::com_sta();
-            let Some(sc) = services::sc_exe() else { return Some("sc.exe não encontrado".to_owned()) };
+            let Some(sc) = services::sc_exe() else { return Some(t!("sc.exe não encontrado", "sc.exe not found").to_owned()) };
             match frog_devland_win::tools::run_elevated_wait(&sc, &[if start { "start" } else { "stop" }, &name]) {
                 Ok(0) => None,
                 // 1223 = o usuário recusou o UAC.
-                Err(e) if e.code().0 as u32 == 0x8007_04C7 => Some("Cancelado no pedido de administrador".to_owned()),
-                Ok(code) => Some(format!("O serviço não aceitou (código {code})")),
-                Err(e) => Some(format!("Falhou: {}", e.message())),
+                Err(e) if e.code().0 as u32 == 0x8007_04C7 => Some(t!("Cancelado no pedido de administrador", "Canceled at the administrator prompt").to_owned()),
+                Ok(code) => Some(fmt(t!("O serviço não aceitou (código {})", "The service refused (code {})"), &[&code])),
+                Err(e) => Some(fmt(t!("Falhou: {}", "Failed: {}"), &[&e.message()])),
             }
         }
-        Err(e) => Some(format!("Falhou: {}", e.message())),
+        Err(e) => Some(fmt(t!("Falhou: {}", "Failed: {}"), &[&e.message()])),
     })
 }
 

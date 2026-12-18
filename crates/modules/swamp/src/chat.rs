@@ -3,6 +3,7 @@
 
 use crate::mascot::{Activity, Mood, Tool};
 use crate::proto::{Ask, Event, MoodTag, ToolUse};
+use frog_devland_i18n::{fmt, t};
 use serde_json::Value;
 
 /// Estado de uma linha de ferramenta.
@@ -18,7 +19,7 @@ pub enum Run {
     Failed(String),
 }
 
-/// Uma ação do Wooglet, já em português ("Buscou…", "Editou… +12 −3").
+/// Uma ação do Wooglet, já no idioma da interface ("Buscou…", "Editou… +12 −3").
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolRow {
     pub id: String,
@@ -136,8 +137,8 @@ const CHECKS: [&str; 6] = ["test", "clippy", "check", "lint", "build", "tsc"];
 const MAX_ITEMS: usize = 400;
 const KEEP_ITEMS: usize = 300;
 
-/// Título do aviso de API cheia (trocado no lugar a cada tentativa).
-const RETRY: &str = "A API está cheia";
+/// Título do aviso de API cheia (trocado no lugar a cada tentativa), em pt-BR e inglês.
+const RETRY: (&str, &str) = ("A API está cheia", "The API is busy");
 
 /// Programas que apagam ou reescrevem algo sem volta (sempre perigosos).
 const DESTROY: [&str; 21] = [
@@ -199,21 +200,21 @@ pub fn dangerous(cmd: &str) -> bool {
 pub fn danger_reason(cmd: &str) -> &'static str {
     let c = cmd.to_lowercase();
     if c.contains("\\u{") {
-        "Tem caracteres invisíveis: o que aparece pode não ser o que roda."
+        t!("Tem caracteres invisíveis: o que aparece pode não ser o que roda.", "Has invisible characters: what you see may not be what runs.")
     } else if c.contains("git") && c.contains("push") {
-        "Reescreve o histórico no remoto: os commits de lá que você não tem somem."
+        t!("Reescreve o histórico no remoto: os commits de lá que você não tem somem.", "Rewrites the remote history: commits there that you don't have are lost.")
     } else if c.contains("git") {
-        "Descarta mudanças locais que ainda não foram guardadas num commit."
+        t!("Descarta mudanças locais que ainda não foram guardadas num commit.", "Discards local changes that aren't in a commit yet.")
     } else if c.contains("wsl") {
-        "Desliga o WSL: tudo o que roda nele para."
+        t!("Desliga o WSL: tudo o que roda nele para.", "Shuts down WSL: everything running in it stops.")
     } else if ["bash", "sh -c", "cmd", "powershell", "pwsh", "iex", "invoke-expression", "eval"].iter().any(|w| c.contains(w)) {
-        "Roda um comando escondido que não dá para conferir antes."
+        t!("Roda um comando escondido que não dá para conferir antes.", "Runs a hidden command that can't be checked first.")
     } else if c.contains("docker") {
-        "Apaga imagens, volumes ou containers do Docker."
+        t!("Apaga imagens, volumes ou containers do Docker.", "Deletes Docker images, volumes or containers.")
     } else if ["rm", "del", "erase", "rd", "remove-item", "rmdir", "find"].iter().any(|w| c.split_whitespace().any(|x| x.trim_start_matches(['(', '/']).ends_with(w))) {
-        "Apaga arquivos sem passar pela lixeira."
+        t!("Apaga arquivos sem passar pela lixeira.", "Deletes files without using the Recycle Bin.")
     } else {
-        "Pode apagar ou reescrever algo sem volta. Confira antes."
+        t!("Pode apagar ou reescrever algo sem volta. Confira antes.", "May delete or overwrite something for good. Check first.")
     }
 }
 
@@ -313,10 +314,28 @@ pub fn user_mood(text: &str) -> Option<Mood> {
 }
 
 /// A ação em andamento no gerúndio ("Rodou cargo test" → "Rodando cargo test"): o passado mentiria
-/// sobre o estado enquanto ela roda.
+/// sobre o estado enquanto ela roda. Vale nos dois idiomas (a linha nasce no idioma do momento).
 pub fn doing(label: &str) -> String {
-    const VERBS: [(&str, &str); 8] = [("Leu", "Lendo"), ("Buscou", "Buscando"), ("Procurou", "Procurando"), ("Editou", "Editando"), ("Escreveu", "Escrevendo"), ("Rodou", "Rodando"), ("Abriu", "Abrindo"), ("Pesquisou", "Pesquisando")];
-    VERBS.iter().find_map(|(past, now)| label.strip_prefix(past).map(|rest| format!("{now}{rest}"))).unwrap_or_else(|| label.to_string())
+    const VERBS: [(&str, &str); 16] = [
+        ("Leu", "Lendo"),
+        ("Buscou", "Buscando"),
+        ("Procurou", "Procurando"),
+        ("Editou", "Editando"),
+        ("Escreveu", "Escrevendo"),
+        ("Rodou", "Rodando"),
+        ("Abriu", "Abrindo"),
+        ("Pesquisou", "Pesquisando"),
+        ("Read", "Reading"),
+        ("Searched", "Searching"),
+        ("Looked for", "Looking for"),
+        ("Edited", "Editing"),
+        ("Wrote", "Writing"),
+        ("Ran", "Running"),
+        ("Opened", "Opening"),
+        ("Looked up", "Looking up"),
+    ];
+    // Só o verbo inteiro (um nome de ferramenta como "ReadX" não vira "ReadingX").
+    VERBS.iter().find_map(|(past, now)| label.strip_prefix(past).filter(|rest| rest.starts_with(' ')).map(|rest| format!("{now}{rest}"))).unwrap_or_else(|| label.to_string())
 }
 /// Linha e alvo de uma ferramenta.
 fn describe(t: &ToolUse) -> (Tool, String, Option<(usize, usize)>) {
@@ -324,15 +343,15 @@ fn describe(t: &ToolUse) -> (Tool, String, Option<(usize, usize)>) {
     let tool = Tool::of(&t.name);
     let lines = |k: &str| s(i, k).lines().count();
     let (label, diff) = match t.name.as_str() {
-        "Read" => (format!("Leu {}", file_name(&s(i, "file_path"))), None),
-        "Grep" => (format!("Buscou “{}”", short(&s(i, "pattern"), 40)), None),
-        "Glob" => (format!("Procurou {}", short(&s(i, "pattern"), 40)), None),
-        "Edit" | "MultiEdit" => (format!("Editou {}", file_name(&s(i, "file_path"))), Some((lines("new_string"), lines("old_string")))),
-        "Write" => (format!("Escreveu {}", file_name(&s(i, "file_path"))), Some((lines("content"), 0))),
-        "Bash" | "PowerShell" => (format!("Rodou {}", short(&s(i, "command"), 60)), None),
-        "WebFetch" => (format!("Abriu {}", short(&s(i, "url"), 60)), None),
-        "WebSearch" => (format!("Pesquisou “{}”", short(&s(i, "query"), 40)), None),
-        "Task" | "Agent" => (format!("Subagente: {}", short(&s(i, "description"), 50)), None),
+        "Read" => (fmt(t!("Leu {}", "Read {}"), &[&file_name(&s(i, "file_path"))]), None),
+        "Grep" => (fmt(t!("Buscou “{}”", "Searched “{}”"), &[&short(&s(i, "pattern"), 40)]), None),
+        "Glob" => (fmt(t!("Procurou {}", "Looked for {}"), &[&short(&s(i, "pattern"), 40)]), None),
+        "Edit" | "MultiEdit" => (fmt(t!("Editou {}", "Edited {}"), &[&file_name(&s(i, "file_path"))]), Some((lines("new_string"), lines("old_string")))),
+        "Write" => (fmt(t!("Escreveu {}", "Wrote {}"), &[&file_name(&s(i, "file_path"))]), Some((lines("content"), 0))),
+        "Bash" | "PowerShell" => (fmt(t!("Rodou {}", "Ran {}"), &[&short(&s(i, "command"), 60)]), None),
+        "WebFetch" => (fmt(t!("Abriu {}", "Opened {}"), &[&short(&s(i, "url"), 60)]), None),
+        "WebSearch" => (fmt(t!("Pesquisou “{}”", "Looked up “{}”"), &[&short(&s(i, "query"), 40)]), None),
+        "Task" | "Agent" => (fmt(t!("Subagente: {}", "Subagent: {}"), &[&short(&s(i, "description"), 50)]), None),
         n if n.starts_with("mcp__frog-devland") => (format!("Devland: {}", n.splitn(3, "__").nth(2).unwrap_or(n)), None),
         n => (n.to_string(), None),
     };
@@ -355,15 +374,15 @@ fn preview(t: &str, max_lines: usize, max_chars: usize) -> String {
 /// aprovar às cegas um `send_email` não pode acontecer.
 fn card_text(name: &str, i: &Value) -> (&'static str, String, String) {
     match name {
-        "Bash" | "PowerShell" => ("Rodar este comando?", s(i, "command"), s(i, "description")),
-        "Edit" | "MultiEdit" => ("Editar este arquivo?", s(i, "file_path"), preview(&s(i, "new_string"), 6, 400)),
-        "Write" => ("Criar ou trocar este arquivo?", s(i, "file_path"), preview(&s(i, "content"), 6, 400)),
-        "NotebookEdit" => ("Editar este notebook?", s(i, "notebook_path"), preview(&s(i, "new_source"), 6, 400)),
-        "WebFetch" => ("Abrir este endereço?", s(i, "url"), preview(&s(i, "prompt"), 2, 200)),
+        "Bash" | "PowerShell" => (t!("Rodar este comando?", "Run this command?"), s(i, "command"), s(i, "description")),
+        "Edit" | "MultiEdit" => (t!("Editar este arquivo?", "Edit this file?"), s(i, "file_path"), preview(&s(i, "new_string"), 6, 400)),
+        "Write" => (t!("Criar ou trocar este arquivo?", "Create or replace this file?"), s(i, "file_path"), preview(&s(i, "content"), 6, 400)),
+        "NotebookEdit" => (t!("Editar este notebook?", "Edit this notebook?"), s(i, "notebook_path"), preview(&s(i, "new_source"), 6, 400)),
+        "WebFetch" => (t!("Abrir este endereço?", "Open this address?"), s(i, "url"), preview(&s(i, "prompt"), 2, 200)),
         n => {
             let shown = n.strip_prefix("mcp__").map(|r| r.replacen("__", " › ", 1)).unwrap_or_else(|| n.to_string());
             let json = serde_json::to_string_pretty(i).unwrap_or_default();
-            ("Usar esta ferramenta?", shown, if json == "{}" { String::new() } else { preview(&json, 10, 600) })
+            (t!("Usar esta ferramenta?", "Use this tool?"), shown, if json == "{}" { String::new() } else { preview(&json, 10, 600) })
         }
     }
 }
@@ -455,7 +474,7 @@ impl Chat {
     pub fn abort_running(&mut self) {
         self.busy = false;
         self.writing = None;
-        self.set_runs(|r| matches!(r, Run::Running | Run::Waiting), Run::Failed("A sessão fechou no meio.".into()));
+        self.set_runs(|r| matches!(r, Run::Running | Run::Waiting), Run::Failed(t!("A sessão fechou no meio.", "The session closed midway.").into()));
         self.items.retain(|i| !matches!(i, Item::Card(_)));
     }
 
@@ -494,7 +513,7 @@ impl Chat {
 
     /// A API está cheia e o CLI está tentando de novo (o aviso é o último item).
     pub fn retrying(&self) -> bool {
-        matches!(self.items.last(), Some(Item::Notice { title, .. }) if title == RETRY)
+        matches!(self.items.last(), Some(Item::Notice { title, .. }) if title == RETRY.0 || title == RETRY.1)
     }
 
     /// O aviso de "tentando de novo" sai quando a resposta volta (e é trocado no lugar a cada tentativa).
@@ -506,8 +525,8 @@ impl Chat {
 
     /// "Sempre permitir" gravado: o aviso diz a regra e oferece Desfazer.
     pub fn allowed(&mut self, rules: Vec<String>) {
-        let text = format!("Liberado sem perguntar: {}.", rules.join(", "));
-        self.items.push(Item::Notice { tone: Tone::Info, title: "Sempre permitir".into(), text, undo: rules });
+        let text = fmt(t!("Liberado sem perguntar: {}.", "Allowed without asking: {}."), &[&rules.join(", ")]);
+        self.items.push(Item::Notice { tone: Tone::Info, title: t!("Sempre permitir", "Always allow").into(), text, undo: rules });
     }
 
     /// As regras que o Desfazer do aviso `index` vai tirar (vazio = não é um aviso com Desfazer).
@@ -523,15 +542,19 @@ impl Chat {
     pub fn undone(&mut self, rules: &[String], later: bool) {
         let found = self.items.iter_mut().rev().find(|i| matches!(i, Item::Notice { undo, .. } if !undo.is_empty() && undo == rules));
         if let Some(Item::Notice { title, text, undo, .. }) = found {
-            *title = "Desfeito".into();
-            *text = if later { "A regra saiu das permissões do lar; vale quando esta resposta terminar (a sessão recarrega).".into() } else { "A regra saiu das permissões do lar e a sessão recarregou: vou perguntar de novo.".into() };
+            *title = t!("Desfeito", "Undone").into();
+            *text = if later {
+                t!("A regra saiu das permissões do lar; vale quando esta resposta terminar (a sessão recarrega).", "The rule left the home folder's permissions; it applies when this reply ends (the session reloads).").into()
+            } else {
+                t!("A regra saiu das permissões do lar e a sessão recarregou: vou perguntar de novo.", "The rule left the home folder's permissions and the session reloaded: I'll ask again.").into()
+            };
             undo.clear();
         }
     }
 
     /// O Desfazer não conseguiu gravar: a regra continua valendo, e o aviso diz isso.
     pub fn undo_failed(&mut self, why: &str) {
-        self.notice(Tone::Critical, "Não deu para desfazer", &format!("{why}. A regra continua liberada: tire à mão em ⋯ › Abrir as permissões."));
+        self.notice(Tone::Critical, t!("Não deu para desfazer", "Couldn't undo"), &fmt(t!("{}. A regra continua liberada: tire à mão em ⋯ › Abrir as permissões.", "{}. The rule is still allowed: remove it by hand in ⋯ › Open permissions."), &[&why]));
     }
 
     /// O id da fala mais antiga entre os últimos `shown` itens (o Markdown das anteriores pode sair).
@@ -668,11 +691,13 @@ impl Chat {
             }
             Event::Retry { attempt, delay_ms, .. } => {
                 self.drop_retry();
-                self.notice(Tone::Caution, RETRY, &format!("Tentando de novo em {} s ({}ª tentativa). Nada se perde: o pedido continua de onde parou.", delay_ms.div_ceil(1000), attempt));
+                let text = fmt(t!("Tentando de novo em {} s ({}ª tentativa). Nada se perde: o pedido continua de onde parou.", "Trying again in {} s (attempt {}). Nothing is lost: the request picks up where it left off."), &[&delay_ms.div_ceil(1000), attempt]);
+                self.notice(Tone::Caution, t!(RETRY.0, RETRY.1), &text);
                 Some(Beat::Emote(Activity::Thinking, Mood::Bravinho))
             }
             Event::Compacted { before, after } => {
-                self.notice(Tone::Info, "Guardei a memória", &format!("Resumi a conversa ({} mil → {} mil tokens). O que importa continua comigo.", before / 1000, after / 1000));
+                let text = fmt(t!("Resumi a conversa ({} mil → {} mil tokens). O que importa continua comigo.", "Summarized the conversation ({}k → {}k tokens). What matters is still with me."), &[&(before / 1000), &(after / 1000)]);
+                self.notice(Tone::Info, t!("Guardei a memória", "Saved my memory"), &text);
                 None
             }
             Event::Denied { .. } => None,
@@ -690,7 +715,7 @@ impl Chat {
                 self.cost_usd = *cost_usd;
                 self.set_runs(|r| matches!(r, Run::Running | Run::Waiting), Run::Done);
                 if *interrupted {
-                    self.notice(Tone::Info, "Parei", "Interrompido. É só falar o que fazer agora.");
+                    self.notice(Tone::Info, t!("Parei", "Stopped"), t!("Interrompido. É só falar o que fazer agora.", "Interrupted. Just say what to do now."));
                     return Some(Beat::Emote(Activity::Idle, Mood::Surpreso));
                 }
                 if !ok {
@@ -818,6 +843,9 @@ mod tests {
     fn gerundio() {
         assert_eq!(doing("Rodou cargo test"), "Rodando cargo test");
         assert_eq!(doing("Subagente: x"), "Subagente: x");
+        assert_eq!(doing("Ran cargo test"), "Running cargo test");
+        assert_eq!(doing("Looked for *.rs"), "Looking for *.rs");
+        assert_eq!(doing("ReadMcpResource"), "ReadMcpResource", "só o verbo inteiro");
     }
 
     #[test]

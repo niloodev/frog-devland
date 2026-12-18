@@ -3,6 +3,7 @@
 //! (`frog_devland_win::overlay`): as ilhas ficam paradas e só vão para o lugar da prévia ao confirmar.
 use frog_devland_config::grid::{COLS, MIN_PUSHED, ROWS, push};
 use frog_devland_config::{Cells, Island, MonitorSel};
+use frog_devland_i18n::t;
 use frog_devland_ui::{self as ui, Look};
 use frog_devland_win::monitors::{self, Grid};
 use frog_devland_win::overlay::{self, Cursor, Input, Label, Rect, Reply, Rgba, Scene, Shape};
@@ -32,7 +33,7 @@ impl Item {
             "nilo" => "Dev",
             "claude" => "Claude Land",
             "swamp" => "Swamp Land",
-            _ => "Ilha",
+            _ => t!("Ilha", "Island"),
         };
         Self { id: s.id.clone(), label, cells: s.cells(), monitor: s.monitor }
     }
@@ -230,8 +231,8 @@ impl Editor {
                 continue;
             }
             let sub = match bad {
-                true if rect.2 - rect.0 < self.px(160) => "Ocupado".to_owned(),
-                true => "Já tem uma ilha aqui".to_owned(),
+                true if rect.2 - rect.0 < self.px(160) => t!("Ocupado", "Taken").to_owned(),
+                true => t!("Já tem uma ilha aqui", "Island already here").to_owned(),
                 false => format!("{} × {}", c.w, c.h),
             };
             self.title(&mut s, rect, self.items[j].label, sub, if on { l.text() } else { l.text_secondary() });
@@ -385,7 +386,6 @@ struct Session {
     pressed: Option<(usize, Button)>,
 }
 
-const HINT: &str = "Arraste para mover, puxe as bordas para redimensionar";
 
 impl Session {
     /// Barra embaixo, no centro: caixa, texto, Cancelar e Salvar. Em monitor estreito a dica sai (largura 0).
@@ -430,10 +430,10 @@ impl Session {
         s.pieces.push(Shape { rect: save, radius, fill: rgba(l.accent, if on(Button::Save) { 0.88 } else { 1.0 }), border: [0; 4], width: 0 }.into());
         let label = |rect: Rect, t: &str, c: iced::Color| Label { rect, text: t.to_owned(), size: b.px(ui::BODY.0 as i32), strong: false, color: rgba(c, 1.0) };
         if text.2 > text.0 {
-            s.pieces.push(label(text, HINT, l.text_secondary()).into());
+            s.pieces.push(label(text, t!("Arraste para mover, puxe as bordas para redimensionar", "Drag to move, pull the edges to resize"), l.text_secondary()).into());
         }
-        s.pieces.push(label(cancel, "Cancelar (Esc)", l.text()).into());
-        s.pieces.push(label(save, "Salvar (Enter)", l.on_accent).into());
+        s.pieces.push(label(cancel, t!("Cancelar (Esc)", "Cancel (Esc)"), l.text()).into());
+        s.pieces.push(label(save, t!("Salvar (Enter)", "Save (Enter)"), l.on_accent).into());
         s
     }
 

@@ -1,6 +1,7 @@
 //! Aba Limpeza (parte sem julgamento da skill `limpeza-pc`): espaço do C:, caches, Docker, emuladores
 //! e histórico; o resto fica com o Claude Code (`/limpeza-pc`). Lido ao abrir a aba ou no ↻, em threads curtas.
 use crate::actions;
+use frog_devland_i18n::{fmt, t};
 use iced::Task;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -26,8 +27,10 @@ enum Base {
 
 /// Grupo de caches: rótulo, pastas (só os filhos são apagados; a pasta fica) e idade mínima.
 pub struct Group {
-    /// Rótulo.
+    /// Rótulo (pt-BR; o MCP usa este).
     pub label: &'static str,
+    /// Rótulo em inglês.
+    label_en: &'static str,
     dirs: &'static [(Base, &'static str)],
     /// Só filhos sem mudança há esse tempo (`None` = todos).
     min_age: Option<Duration>,
@@ -35,15 +38,23 @@ pub struct Group {
 
 /// Caches recriáveis da etapa 3 da skill. `~\.cache` fica de fora (modelos de IA etc.: vai para o Claude).
 pub const GROUPS: [Group; 4] = [
-    Group { label: "Shaders da GPU", dirs: &[(Base::Local, r"NVIDIA\DXCache"), (Base::Local, r"NVIDIA\GLCache"), (Base::Local, "D3DSCache")], min_age: None },
-    Group { label: "Temporários", dirs: &[(Base::Local, "Temp")], min_age: Some(STALE) },
+    Group { label: "Shaders da GPU", label_en: "GPU shaders", dirs: &[(Base::Local, r"NVIDIA\DXCache"), (Base::Local, r"NVIDIA\GLCache"), (Base::Local, "D3DSCache")], min_age: None },
+    Group { label: "Temporários", label_en: "Temporary files", dirs: &[(Base::Local, "Temp")], min_age: Some(STALE) },
     Group {
         label: "npm, Yarn, uv, pip",
+        label_en: "npm, Yarn, uv, pip",
         dirs: &[(Base::Local, "npm-cache"), (Base::Roaming, "npm-cache"), (Base::Local, r"Yarn\Cache"), (Base::Local, r"uv\cache"), (Base::Local, "pip")],
         min_age: None,
     },
-    Group { label: "Despejos de erro", dirs: &[(Base::Local, "CrashDumps")], min_age: Some(STALE) },
+    Group { label: "Despejos de erro", label_en: "Crash dumps", dirs: &[(Base::Local, "CrashDumps")], min_age: Some(STALE) },
 ];
+
+impl Group {
+    /// Rótulo no idioma da interface.
+    pub fn name(&self) -> &'static str {
+        t!(self.label, self.label_en)
+    }
+}
 
 fn base(b: Base) -> Option<&'static Path> {
     match b {
@@ -105,7 +116,7 @@ pub fn clear(root: &Path, min_age: Option<Duration>) {
 /// Uma linha do `docker system df`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DfRow {
-    /// Tipo, em português.
+    /// Tipo, no idioma da interface.
     pub kind: &'static str,
     /// Tamanho ("2,4 GB").
     pub size: String,
@@ -115,10 +126,10 @@ pub struct DfRow {
 pub fn parse_df_line(l: &str) -> Option<DfRow> {
     let mut it = l.trim().split('|');
     let kind = match it.next()? {
-        "Images" => "Imagens",
+        "Images" => t!("Imagens", "Images"),
         "Containers" => "Containers",
         "Local Volumes" => "Volumes",
-        "Build Cache" => "Cache de build",
+        "Build Cache" => t!("Cache de build", "Build cache"),
         _ => return None,
     };
     let clean = |s: &str| s.trim().chars().filter(|c| !c.is_control()).take(32).collect::<String>();
@@ -132,7 +143,7 @@ fn pretty_size(s: &str) -> String {
     let (n, unit) = s.split_at(at);
     match (n.parse::<f64>(), unit) {
         (Ok(n), "B") => format!("{n:.0} B"),
-        (Ok(n), "kB" | "KB" | "MB" | "GB" | "TB") => format!("{n:.1} {unit}").replace('.', ","),
+        (Ok(n), "kB" | "KB" | "MB" | "GB" | "TB") => format!("{} {unit}", frog_devland_i18n::decimal(n, 1)),
         _ => s.to_owned(),
     }
 }
@@ -180,18 +191,20 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// "hoje", "ontem", "há N dias". Puro.
+/// "hoje", "ontem", "há N dias" (no idioma da interface). Puro.
 pub fn ago(at: u64, now: u64) -> String {
     match now.saturating_sub(at) / 86_400 {
-        0 => "hoje".to_owned(),
-        1 => "ontem".to_owned(),
-        n => format!("há {n} dias"),
+        0 => t!("hoje", "today").to_owned(),
+        1 => t!("ontem", "yesterday").to_owned(),
+        n => fmt(t!("há {} dias", "{} days ago"), &[&n]),
     }
 }
 
 /// "Última limpeza: há 3 dias · caches · +4,7 GB" (`now` em segundos Unix). Puro.
 pub fn last_line(e: &Entry, now: u64) -> String {
-    format!("Última limpeza: {} · {} · +{}", ago(e.at, now), e.what, crate::gib(e.freed))
+    // `what` é a chave gravada no histórico; só "emulador" muda no inglês.
+    let what = if e.what == "emulador" { t!("emulador", "emulator") } else { e.what.as_str() };
+    fmt(t!("Última limpeza: {} · {} · +{}", "Last cleanup: {} · {} · +{}"), &[&ago(e.at, now), &what, &crate::gib(e.freed)])
 }
 
 fn free_c() -> Option<u64> {
@@ -245,12 +258,12 @@ fn locked(entries: &[PathBuf]) -> bool {
 /// Recusa com um `*.lock` travado (emulador aberto).
 fn wipe(dir: &Path, home: Option<&Path>) -> Result<(), String> {
     if !avd_dir_ok(dir, home) {
-        return Err("pasta do emulador inválida".into());
+        return Err(t!("pasta do emulador inválida", "invalid emulator folder").into());
     }
     let rd = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
     let entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
     if locked(&entries) {
-        return Err("o emulador está aberto".into());
+        return Err(t!("o emulador está aberto", "the emulator is open").into());
     }
     for p in entries {
         let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
@@ -297,7 +310,7 @@ pub fn real_dir(d: &Path) -> Result<(), String> {
     std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     match std::fs::symlink_metadata(d) {
         Ok(m) if m.is_dir() && !is_link(&m) => Ok(()),
-        _ => Err(format!("{}: não é uma pasta comum", d.display())),
+        _ => Err(fmt(t!("{}: não é uma pasta comum", "{}: not a regular folder"), &[&d.display()])),
     }
 }
 
@@ -318,7 +331,7 @@ pub fn write_if_changed(p: &Path, body: &str) -> Result<(), String> {
     let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).custom_flags(OPEN_REPARSE_POINT).open(p).map_err(err)?;
     let m = f.metadata().map_err(err)?;
     if is_link(&m) || !m.is_file() {
-        return Err(format!("{}: não é um arquivo comum", p.display()));
+        return Err(fmt(t!("{}: não é um arquivo comum", "{}: not a regular file"), &[&p.display()]));
     }
     let mut cur = String::new();
     if f.read_to_string(&mut cur).is_ok() && cur == body {
@@ -337,11 +350,11 @@ pub fn prepare_workspace(ws: &Path, notes: &Path) -> Result<(), String> {
         real_dir(d)?;
     }
     if !inside(&skill_dir, ws) {
-        return Err(format!("{}: caminho desviado por link", skill_dir.display()));
+        return Err(fmt(t!("{}: caminho desviado por link", "{}: path redirected by a link"), &[&skill_dir.display()]));
     }
     for extra in [r".claude\settings.json", r".claude\settings.local.json", ".mcp.json"] {
         if std::fs::symlink_metadata(ws.join(extra)).is_ok() {
-            return Err(format!("{}: remova (a pasta é só do app)", ws.join(extra).display()));
+            return Err(fmt(t!("{}: remova (a pasta é só do app)", "{}: remove it (the folder belongs to the app)"), &[&ws.join(extra).display()]));
         }
     }
     write_if_changed(&skill_dir.join("SKILL.md"), SKILL)?;
@@ -368,11 +381,11 @@ pub fn ensure_notes(notes: &Path) -> Result<(), String> {
 
 /// Pastas do Claude preparadas e dentro das pastas do usuário (resolvidas).
 fn open_workspace() -> Result<PathBuf, String> {
-    let (ws, notes) = workspace_dirs().ok_or("pastas do usuário")?;
+    let (ws, notes) = workspace_dirs().ok_or(t!("pastas do usuário", "user folders"))?;
     prepare_workspace(&ws, &notes)?;
-    let local = frog_devland_win::system::local_app_data().ok_or("pastas do usuário")?;
+    let local = frog_devland_win::system::local_app_data().ok_or(t!("pastas do usuário", "user folders"))?;
     if !inside(&ws, local) {
-        return Err(format!("{}: caminho desviado por link", ws.display()));
+        return Err(fmt(t!("{}: caminho desviado por link", "{}: path redirected by a link"), &[&ws.display()]));
     }
     Ok(ws)
 }
@@ -528,7 +541,7 @@ impl Cleanup {
                 Job::Prune => measured("docker", || docker_prune(&distro)),
                 Job::Wipe(_) => match avd {
                     Some((d, home)) => measured("emulador", || wipe(&d, home.as_deref())),
-                    None => Err("emulador não encontrado".into()),
+                    None => Err(t!("emulador não encontrado", "emulator not found").into()),
                 },
             })
         })
@@ -602,9 +615,9 @@ impl Cleanup {
 }
 
 fn wsl_cmd(distro: &str, args: &[&str], limit: Duration) -> Result<String, String> {
-    let wsl = actions::wsl_exe().ok_or("wsl.exe não encontrado")?;
+    let wsl = actions::wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?;
     if !crate::WSL_READY.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err("ligue o WSL".into());
+        return Err(t!("ligue o WSL", "turn on WSL").into());
     }
     let mut a = vec!["-d", distro, "--exec", "docker"];
     a.extend_from_slice(args);
@@ -612,7 +625,7 @@ fn wsl_cmd(distro: &str, args: &[&str], limit: Duration) -> Result<String, Strin
         Ok((true, out, _)) => Ok(crate::docker::decode(&out)),
         Ok((false, o, e)) => {
             let msg = crate::docker::decode(if e.is_empty() { &o } else { &e });
-            Err(msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("falhou").chars().filter(|c| !c.is_control()).take(80).collect())
+            Err(msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(t!("falhou", "failed")).chars().filter(|c| !c.is_control()).take(80).collect())
         }
         Err(e) => Err(e.to_string()),
     }

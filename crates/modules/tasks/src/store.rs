@@ -1,5 +1,6 @@
 //! Dados da Task Land: quadros → colunas → tarefas (ordem = ordem dos vetores), etiquetas e checklist.
 //! Toda mudança passa por [`Op`] (a UI e o MCP usam as mesmas), validada aqui. Puro: sem I/O.
+use frog_devland_i18n::{fmt, t};
 use serde::{Deserialize, Serialize};
 
 /// Limites (arquivo e MCP não passam disto).
@@ -59,18 +60,18 @@ impl Tone {
     /// Todos, na ordem do menu.
     pub const ALL: [Tone; 9] = [Tone::Gray, Tone::Brown, Tone::Orange, Tone::Yellow, Tone::Green, Tone::Blue, Tone::Purple, Tone::Pink, Tone::Red];
 
-    /// Nome em português.
+    /// Nome no idioma da interface.
     pub fn label(self) -> &'static str {
         match self {
-            Tone::Gray => "Cinza",
-            Tone::Brown => "Marrom",
-            Tone::Orange => "Laranja",
-            Tone::Yellow => "Amarelo",
-            Tone::Green => "Verde",
-            Tone::Blue => "Azul",
-            Tone::Purple => "Roxo",
-            Tone::Pink => "Rosa",
-            Tone::Red => "Vermelho",
+            Tone::Gray => t!("Cinza", "Gray"),
+            Tone::Brown => t!("Marrom", "Brown"),
+            Tone::Orange => t!("Laranja", "Orange"),
+            Tone::Yellow => t!("Amarelo", "Yellow"),
+            Tone::Green => t!("Verde", "Green"),
+            Tone::Blue => t!("Azul", "Blue"),
+            Tone::Purple => t!("Roxo", "Purple"),
+            Tone::Pink => t!("Rosa", "Pink"),
+            Tone::Red => t!("Vermelho", "Red"),
         }
     }
 }
@@ -93,13 +94,13 @@ impl Priority {
     /// Todas, da menor para a maior.
     pub const ALL: [Priority; 4] = [Priority::Low, Priority::Medium, Priority::High, Priority::Urgent];
 
-    /// Nome em português.
+    /// Nome no idioma da interface.
     pub fn label(self) -> &'static str {
         match self {
-            Priority::Low => "Baixa",
-            Priority::Medium => "Média",
-            Priority::High => "Alta",
-            Priority::Urgent => "Urgente",
+            Priority::Low => t!("Baixa", "Low"),
+            Priority::Medium => t!("Média", "Medium"),
+            Priority::High => t!("Alta", "High"),
+            Priority::Urgent => t!("Urgente", "Urgent"),
         }
     }
 
@@ -173,10 +174,22 @@ impl Date {
         ((self.days() + 4).rem_euclid(7)) as u8
     }
 
-    /// "12 dez" (no ano corrente) ou "12 dez 2027".
+    /// "12 dez" (no ano corrente) ou "12 dez 2027" ("12 Dec" em inglês).
     pub fn short(self, today: Date) -> String {
-        const M: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-        let m = M[usize::from(self.m - 1)];
+        let m = match self.m {
+            1 => t!("jan", "Jan"),
+            2 => t!("fev", "Feb"),
+            3 => t!("mar", "Mar"),
+            4 => t!("abr", "Apr"),
+            5 => t!("mai", "May"),
+            6 => t!("jun", "Jun"),
+            7 => t!("jul", "Jul"),
+            8 => t!("ago", "Aug"),
+            9 => t!("set", "Sep"),
+            10 => t!("out", "Oct"),
+            11 => t!("nov", "Nov"),
+            _ => t!("dez", "Dec"),
+        };
         if self.y == today.y { format!("{} {m}", self.d) } else { format!("{} {m} {}", self.d, self.y) }
     }
 }
@@ -429,17 +442,17 @@ fn some<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<O
 fn name(s: &str, max: usize, what: &str) -> Result<String, String> {
     let t: String = s.trim().chars().filter(|c| !c.is_control()).collect();
     if t.is_empty() {
-        return Err(format!("{what} vazio"));
+        return Err(fmt(t!("{} vazio", "{} is empty"), &[&what]));
     }
     if t.chars().count() > max {
-        return Err(format!("{what} com mais de {max} caracteres"));
+        return Err(fmt(t!("{} com mais de {} caracteres", "{} is longer than {} characters"), &[&what, &max]));
     }
     Ok(t)
 }
 
 fn body(s: &str) -> Result<String, String> {
     if s.len() > limits::BODY {
-        return Err(format!("descrição maior que {} KiB", limits::BODY / 1024));
+        return Err(fmt(t!("descrição maior que {} KiB", "description larger than {} KiB"), &[&(limits::BODY / 1024)]));
     }
     Ok(s.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect())
 }
@@ -458,10 +471,10 @@ impl Default for Store {
 }
 
 impl Store {
-    /// Store novo com "Meu quadro" (A fazer / Fazendo / Feito).
+    /// Store novo com "Meu quadro" (A fazer / Fazendo / Feito), no idioma de agora.
     pub fn new() -> Self {
         let mut s = Self { version: 1, next_id: 1, active: 0, boards: Vec::new() };
-        let _ = s.apply(Op::CreateBoard { name: "Meu quadro".into(), emoji: Some("📋".into()) }, 0);
+        let _ = s.apply(Op::CreateBoard { name: t!("Meu quadro", "My board").into(), emoji: Some("📋".into()) }, 0);
         s
     }
 
@@ -505,7 +518,7 @@ impl Store {
     }
 
     fn task_mut(&mut self, id: u64) -> Result<&mut Task, String> {
-        let (b, c, t) = self.task_pos(id).ok_or("tarefa não encontrada")?;
+        let (b, c, t) = self.task_pos(id).ok_or(t!("tarefa não encontrada", "task not found"))?;
         Ok(&mut self.boards[b].columns[c].tasks[t])
     }
 
@@ -529,7 +542,7 @@ impl Store {
             }
         }
         if max >= limits::MAX_ID || self.next_id >= limits::MAX_ID {
-            return Err("ids grandes demais".into());
+            return Err(t!("ids grandes demais", "ids too large").into());
         }
         self.next_id = self.next_id.max(max + 1);
         if self.boards.is_empty() {
@@ -549,23 +562,24 @@ impl Store {
         match op {
             Op::CreateBoard { name: n, emoji: e } => {
                 if self.boards.len() >= limits::BOARDS {
-                    return Err(format!("no máximo {} quadros", limits::BOARDS));
+                    return Err(fmt(t!("no máximo {} quadros", "at most {} boards"), &[&limits::BOARDS]));
                 }
-                let n = name(&n, limits::NAME, "nome")?;
+                let n = name(&n, limits::NAME, t!("nome", "name"))?;
                 let id = self.id();
                 let mut b = Board { id, name: n, emoji: e.as_deref().map(emoji).unwrap_or_default(), columns: Vec::new(), labels: Vec::new() };
-                for (n, tone) in [("A fazer", Tone::Gray), ("Fazendo", Tone::Blue), ("Feito", Tone::Green)] {
+                // Nomes no idioma de agora; a de concluídas já nasce marcada (em inglês o nome não é "Feito").
+                for (n, tone, done) in [(t!("A fazer", "To do"), Tone::Gray, None), (t!("Fazendo", "Doing"), Tone::Blue, None), (t!("Feito", "Done"), Tone::Green, Some(true))] {
                     let cid = self.id();
-                    b.columns.push(Column { id: cid, name: n.into(), tone, done: None, tasks: Vec::new() });
+                    b.columns.push(Column { id: cid, name: n.into(), tone, done, tasks: Vec::new() });
                 }
                 self.boards.push(b);
                 self.active = id;
                 Ok(id)
             }
             Op::UpdateBoard { board, name: n, emoji: e } => {
-                let i = self.board_index(board).ok_or("quadro não encontrado")?;
+                let i = self.board_index(board).ok_or(t!("quadro não encontrado", "board not found"))?;
                 if let Some(n) = n {
-                    self.boards[i].name = name(&n, limits::NAME, "nome")?;
+                    self.boards[i].name = name(&n, limits::NAME, t!("nome", "name"))?;
                 }
                 if let Some(e) = e {
                     self.boards[i].emoji = emoji(&e);
@@ -573,9 +587,9 @@ impl Store {
                 Ok(board)
             }
             Op::DeleteBoard { board } => {
-                let i = self.board_index(board).ok_or("quadro não encontrado")?;
+                let i = self.board_index(board).ok_or(t!("quadro não encontrado", "board not found"))?;
                 if self.boards.len() == 1 {
-                    return Err("o último quadro não pode ser excluído".into());
+                    return Err(t!("o último quadro não pode ser excluído", "the last board can't be deleted").into());
                 }
                 self.boards.remove(i);
                 if self.active == board {
@@ -584,16 +598,16 @@ impl Store {
                 Ok(board)
             }
             Op::SetActive { board } => {
-                self.board_index(board).ok_or("quadro não encontrado")?;
+                self.board_index(board).ok_or(t!("quadro não encontrado", "board not found"))?;
                 self.active = board;
                 Ok(board)
             }
             Op::CreateColumn { board, name: n, tone, index } => {
-                let i = self.board_index(board).ok_or("quadro não encontrado")?;
+                let i = self.board_index(board).ok_or(t!("quadro não encontrado", "board not found"))?;
                 if self.boards[i].columns.len() >= limits::COLUMNS {
-                    return Err(format!("no máximo {} colunas", limits::COLUMNS));
+                    return Err(fmt(t!("no máximo {} colunas", "at most {} columns"), &[&limits::COLUMNS]));
                 }
-                let n = name(&n, limits::NAME, "nome")?;
+                let n = name(&n, limits::NAME, t!("nome", "name"))?;
                 let id = self.id();
                 let cols = &mut self.boards[i].columns;
                 let at = index.unwrap_or(cols.len()).min(cols.len());
@@ -601,10 +615,10 @@ impl Store {
                 Ok(id)
             }
             Op::UpdateColumn { column, name: n, tone, done } => {
-                let (b, c) = self.column_pos(column).ok_or("coluna não encontrada")?;
+                let (b, c) = self.column_pos(column).ok_or(t!("coluna não encontrada", "column not found"))?;
                 let col = &mut self.boards[b].columns[c];
                 if let Some(n) = n {
-                    let n = name(&n, limits::NAME, "nome")?;
+                    let n = name(&n, limits::NAME, t!("nome", "name"))?;
                     // "Feito" renomeada continua sendo a de concluídas.
                     if col.is_done() {
                         col.done = Some(true);
@@ -620,7 +634,7 @@ impl Store {
                 Ok(column)
             }
             Op::MoveColumn { column, index } => {
-                let (b, c) = self.column_pos(column).ok_or("coluna não encontrada")?;
+                let (b, c) = self.column_pos(column).ok_or(t!("coluna não encontrada", "column not found"))?;
                 let cols = &mut self.boards[b].columns;
                 let col = cols.remove(c);
                 let at = index.min(cols.len());
@@ -628,20 +642,20 @@ impl Store {
                 Ok(column)
             }
             Op::DeleteColumn { column } => {
-                let (b, c) = self.column_pos(column).ok_or("coluna não encontrada")?;
+                let (b, c) = self.column_pos(column).ok_or(t!("coluna não encontrada", "column not found"))?;
                 self.boards[b].columns.remove(c);
                 Ok(column)
             }
             Op::CreateTask { column, title, body: bd, index, labels, priority, due } => {
-                let (b, c) = self.column_pos(column).ok_or("coluna não encontrada")?;
+                let (b, c) = self.column_pos(column).ok_or(t!("coluna não encontrada", "column not found"))?;
                 if self.boards[b].task_count() >= limits::TASKS {
-                    return Err(format!("no máximo {} tarefas por quadro", limits::TASKS));
+                    return Err(fmt(t!("no máximo {} tarefas por quadro", "at most {} tasks per board"), &[&limits::TASKS]));
                 }
-                let title = name(&title, limits::TITLE, "título")?;
+                let title = name(&title, limits::TITLE, t!("título", "title"))?;
                 let bd = bd.as_deref().map(body).transpose()?.unwrap_or_default();
                 let (n, sum) = self.totals();
                 if n >= limits::TOTAL_TASKS || sum + bd.len() > limits::TOTAL_BODY {
-                    return Err("limite total de tarefas/descrições atingido".into());
+                    return Err(t!("limite total de tarefas/descrições atingido", "total task/description limit reached").into());
                 }
                 let labels: Vec<u64> = labels.unwrap_or_default().into_iter().filter(|l| self.boards[b].label(*l).is_some()).collect();
                 let id = self.id();
@@ -651,14 +665,14 @@ impl Store {
                 Ok(id)
             }
             Op::UpdateTask { task, title, body: bd, labels, priority, due } => {
-                let (b, _, _) = self.task_pos(task).ok_or("tarefa não encontrada")?;
+                let (b, _, _) = self.task_pos(task).ok_or(t!("tarefa não encontrada", "task not found"))?;
                 let labels = labels.map(|v| v.into_iter().filter(|l| self.boards[b].label(*l).is_some()).collect::<Vec<_>>());
-                let title = title.map(|t| name(&t, limits::TITLE, "título")).transpose()?;
+                let title = title.map(|t| name(&t, limits::TITLE, t!("título", "title"))).transpose()?;
                 let bd = bd.as_deref().map(body).transpose()?;
                 if let Some(b) = &bd {
                     let old = self.task(task).map_or(0, |t| t.body.len());
                     if self.totals().1 - old + b.len() > limits::TOTAL_BODY {
-                        return Err("limite total de descrições atingido".into());
+                        return Err(t!("limite total de descrições atingido", "total description limit reached").into());
                     }
                 }
                 let t = self.task_mut(task)?;
@@ -681,10 +695,10 @@ impl Store {
                 Ok(task)
             }
             Op::MoveTask { task, column, index } => {
-                let (b, c, i) = self.task_pos(task).ok_or("tarefa não encontrada")?;
-                let (b2, c2) = self.column_pos(column).ok_or("coluna não encontrada")?;
+                let (b, c, i) = self.task_pos(task).ok_or(t!("tarefa não encontrada", "task not found"))?;
+                let (b2, c2) = self.column_pos(column).ok_or(t!("coluna não encontrada", "column not found"))?;
                 if b != b2 {
-                    return Err("a coluna é de outro quadro".into());
+                    return Err(t!("a coluna é de outro quadro", "the column belongs to another board").into());
                 }
                 let mut t = self.boards[b].columns[c].tasks.remove(i);
                 t.updated = now;
@@ -694,16 +708,16 @@ impl Store {
                 Ok(task)
             }
             Op::DeleteTask { task } => {
-                let (b, c, i) = self.task_pos(task).ok_or("tarefa não encontrada")?;
+                let (b, c, i) = self.task_pos(task).ok_or(t!("tarefa não encontrada", "task not found"))?;
                 self.boards[b].columns[c].tasks.remove(i);
                 Ok(task)
             }
             Op::CreateLabel { board, name: n, tone } => {
-                let i = self.board_index(board).ok_or("quadro não encontrado")?;
+                let i = self.board_index(board).ok_or(t!("quadro não encontrado", "board not found"))?;
                 if self.boards[i].labels.len() >= limits::LABELS {
-                    return Err(format!("no máximo {} etiquetas", limits::LABELS));
+                    return Err(fmt(t!("no máximo {} etiquetas", "at most {} labels"), &[&limits::LABELS]));
                 }
-                let n = name(&n, limits::NAME, "nome")?;
+                let n = name(&n, limits::NAME, t!("nome", "name"))?;
                 if let Some(l) = self.boards[i].labels.iter().find(|l| l.name.eq_ignore_ascii_case(&n)) {
                     return Ok(l.id);
                 }
@@ -712,9 +726,9 @@ impl Store {
                 Ok(id)
             }
             Op::UpdateLabel { label, name: n, tone } => {
-                let (b, i) = self.label_pos(label).ok_or("etiqueta não encontrada")?;
+                let (b, i) = self.label_pos(label).ok_or(t!("etiqueta não encontrada", "label not found"))?;
                 if let Some(n) = n {
-                    self.boards[b].labels[i].name = name(&n, limits::NAME, "nome")?;
+                    self.boards[b].labels[i].name = name(&n, limits::NAME, t!("nome", "name"))?;
                 }
                 if let Some(t) = tone {
                     self.boards[b].labels[i].tone = t;
@@ -722,7 +736,7 @@ impl Store {
                 Ok(label)
             }
             Op::DeleteLabel { label } => {
-                let (b, i) = self.label_pos(label).ok_or("etiqueta não encontrada")?;
+                let (b, i) = self.label_pos(label).ok_or(t!("etiqueta não encontrada", "label not found"))?;
                 self.boards[b].labels.remove(i);
                 for c in &mut self.boards[b].columns {
                     for t in &mut c.tasks {
@@ -732,9 +746,9 @@ impl Store {
                 Ok(label)
             }
             Op::ToggleLabel { task, label } => {
-                let (b, _, _) = self.task_pos(task).ok_or("tarefa não encontrada")?;
+                let (b, _, _) = self.task_pos(task).ok_or(t!("tarefa não encontrada", "task not found"))?;
                 if self.boards[b].label(label).is_none() {
-                    return Err("etiqueta não encontrada neste quadro".into());
+                    return Err(t!("etiqueta não encontrada neste quadro", "label not found on this board").into());
                 }
                 let t = self.task_mut(task)?;
                 match t.labels.iter().position(|l| *l == label) {
@@ -751,7 +765,7 @@ impl Store {
                 let id = self.id();
                 let t = self.task_mut(task)?;
                 if t.checklist.len() >= limits::CHECKS {
-                    return Err(format!("no máximo {} itens", limits::CHECKS));
+                    return Err(fmt(t!("no máximo {} itens", "at most {} items"), &[&limits::CHECKS]));
                 }
                 t.checklist.push(Check { id, text, done: false });
                 t.updated = now;
@@ -760,7 +774,7 @@ impl Store {
             Op::UpdateCheck { task, check, text, done } => {
                 let text = text.map(|x| name(&x, limits::CHECK, "item")).transpose()?;
                 let t = self.task_mut(task)?;
-                let c = t.checklist.iter_mut().find(|c| c.id == check).ok_or("item não encontrado")?;
+                let c = t.checklist.iter_mut().find(|c| c.id == check).ok_or(t!("item não encontrado", "item not found"))?;
                 if let Some(x) = text {
                     c.text = x;
                 }
@@ -772,7 +786,7 @@ impl Store {
             }
             Op::DeleteCheck { task, check } => {
                 let t = self.task_mut(task)?;
-                let i = t.checklist.iter().position(|c| c.id == check).ok_or("item não encontrado")?;
+                let i = t.checklist.iter().position(|c| c.id == check).ok_or(t!("item não encontrado", "item not found"))?;
                 t.checklist.remove(i);
                 t.updated = now;
                 Ok(check)

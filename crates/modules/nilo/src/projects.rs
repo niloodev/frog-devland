@@ -2,6 +2,7 @@
 //! ao abrir a aba, navegar ou atualizar (sem watcher). O lado WSL só é lido com o WSL ligado
 //! (tocar `\\wsl.localhost` ligaria a distro).
 use crate::actions;
+use frog_devland_i18n::t;
 use iced::Task;
 use std::path::PathBuf;
 
@@ -156,7 +157,7 @@ fn read(dir: PathBuf) -> Result<Vec<Entry>, String> {
     use std::os::windows::fs::MetadataExt;
     const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
     let rd = std::fs::read_dir(&dir).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "Pasta não encontrada".to_owned(),
+        std::io::ErrorKind::NotFound => t!("Pasta não encontrada", "Folder not found").to_owned(),
         _ => e.to_string(),
     })?;
     let mut v = Vec::new();

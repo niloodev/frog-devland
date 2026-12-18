@@ -6,6 +6,7 @@
 //!   `persona.md` e `mcp.json`. Fora do cwd e **sempre regravados**: o modelo não pode plantar um hook ou
 //!   uma permissão (as regras `deny` também proíbem editar `.claude/` e a própria config).
 
+use frog_devland_i18n::{fmt, t};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -68,7 +69,7 @@ pub fn app_dir() -> Option<PathBuf> {
 fn quoted(p: &Path) -> Result<String, String> {
     let s = p.display().to_string().replace('\\', "/");
     if s.contains(['"', '\'', '$', '`', '%', '!', '\n', '\r']) {
-        return Err(format!("{}: caminho com caractere que o shell interpretaria", p.display()));
+        return Err(fmt(t!("{}: caminho com caractere que o shell interpretaria", "{}: path with a character the shell would interpret"), &[&p.display()]));
     }
     Ok(format!("\"{s}\""))
 }
@@ -144,7 +145,7 @@ fn load_state(root: &Path) -> Option<BTreeMap<String, String>> {
 /// Pasta criada, sem link e dentro de `base` (resolvidos).
 pub(crate) fn checked_dir(d: &Path, base: &Path) -> Result<(), String> {
     nilo::limpeza::real_dir(d)?;
-    if std::fs::canonicalize(d).is_ok_and(|c| c.starts_with(base)) { Ok(()) } else { Err(format!("{}: caminho desviado por link", d.display())) }
+    if std::fs::canonicalize(d).is_ok_and(|c| c.starts_with(base)) { Ok(()) } else { Err(fmt(t!("{}: caminho desviado por link", "{}: path redirected by a link"), &[&d.display()])) }
 }
 
 /// Pasta dos transcripts do lar no Claude Code: `~\.claude\projects\<lar>`, com cada caractere não alfanumérico do
@@ -206,7 +207,7 @@ fn written_in(jsonl: &Path, lar: &Path) -> bool {
 pub fn sanitize_lar(root: &Path) -> Result<(), String> {
     let dot = root.join(".claude");
     if dot.join("settings.json").exists() {
-        return Err(format!("{} tem um settings.json que não é do Frog Devland. Tire ou renomeie para o Wooglet voltar.", dot.display()));
+        return Err(fmt(t!("{} tem um settings.json que não é do Frog Devland. Tire ou renomeie para o Wooglet voltar.", "{} has a settings.json that isn't from Frog Devland. Remove or rename it to bring Wooglet back."), &[&dot.display()]));
     }
     let local = dot.join("settings.local.json");
     let Ok(src) = std::fs::read_to_string(&local) else { return Ok(()) };
@@ -227,7 +228,7 @@ pub fn install(root: &Path, app: &Path, p: &Params) -> Result<Report, String> {
     let state = load_state(root);
     let owned = state.is_some();
     if !owned && std::fs::read_dir(root).is_ok_and(|mut d| d.next().is_some()) {
-        return Err(format!("{} já existe e não é do Wooglet. Renomeie ou esvazie a pasta.", root.display()));
+        return Err(fmt(t!("{} já existe e não é do Wooglet. Renomeie ou esvazie a pasta.", "{} already exists and isn't Wooglet's. Rename or empty the folder."), &[&root.display()]));
     }
     let mut state = state.unwrap_or_default();
     real_dir(root)?;

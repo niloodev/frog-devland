@@ -5,6 +5,7 @@ use crate::hold::{self, Target};
 use crate::procs::{self, Shown, Sort, Sub};
 use crate::views::row_button;
 use crate::{Msg, Nilo, frac};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::icons;
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::image::Handle;
@@ -48,16 +49,16 @@ fn sort_cell<'a>(l: &Look, label: &'a str, w: f32, active: bool, m: Msg) -> Elem
     button(container(t).align_right(Length::Fill).center_y(COLS_H)).width(w).height(COLS_H).padding([0.0, ui::SPACE_XS]).style(kit::row_style(l)).on_press_maybe((!active).then_some(m)).into()
 }
 
-/// Sub-abas, na ordem do seletor.
-const SUBS: [(Sub, &str); 3] = [(Sub::Apps, "Apps"), (Sub::Procs, "Processos"), (Sub::Services, "Serviços")];
+/// Sub-abas, na ordem do seletor (rótulo em pt-BR e inglês).
+const SUBS: [(Sub, &str, &str); 3] = [(Sub::Apps, "Apps", "Apps"), (Sub::Procs, "Processos", "Processes"), (Sub::Services, "Serviços", "Services")];
 /// Largura da caixa de pesquisa no cabeçalho.
 const SEARCH_W: f32 = 200.0;
 
 impl Nilo {
     /// Painéis da aba Processos.
     pub(crate) fn procs_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
-        let sel = SUBS.iter().position(|(s, _)| *s == self.procs.sub).unwrap_or(0);
-        let switch = kit::selector_bar(l, &SUBS.map(|(_, n)| n), sel, |i| Msg::Procs(procs::Msg::Sub(SUBS[i].0)));
+        let sel = SUBS.iter().position(|(s, ..)| *s == self.procs.sub).unwrap_or(0);
+        let switch = kit::selector_bar(l, &SUBS.map(|(_, pt, en)| t!(pt, en)), sel, |i| Msg::Procs(procs::Msg::Sub(SUBS[i].0)));
         // Centrado na altura do 1º cabeçalho (bate com o 1º ícone do trilho): padrão de sub-abas (docs/DESIGN.md).
         let mut out = vec![switch];
         match self.procs.sub {
@@ -78,20 +79,20 @@ impl Nilo {
     /// Aviso de erro (encerrar/serviço negado) como 1ª linha do painel, enquanto vale.
     fn procs_error(&self, l: &Look) -> Option<Element<'_, Msg>> {
         let e = self.procs.error_text()?;
-        Some(kit::notice(l, icons::WARNING, "Não foi possível", ui::caption(l, e).color(l.critical()).into(), None))
+        Some(kit::notice(l, icons::WARNING, t!("Não foi possível", "Couldn't do it"), ui::caption(l, e).color(l.critical()).into(), None))
     }
 
     /// Nada passou na pesquisa.
     fn no_match<'a>(l: &Look) -> Element<'a, Msg> {
-        kit::notice(l, icons::SEARCH, "Nada encontrado", ui::caption(l, "Tente outro nome.").into(), None)
+        kit::notice(l, icons::SEARCH, t!("Nada encontrado", "Nothing found"), ui::caption(l, t!("Tente outro nome.", "Try another name.")).into(), None)
     }
 
     /// Serviços: estado (bolinha), nome de exibição, nome interno · PID; ▷ inicia, segurar ⏹ para.
     fn services_panel(&self, l: &Look) -> Element<'_, Msg> {
         use frog_devland_win::services::State;
         let p = &self.procs;
-        let meta = p.services.as_ref().map(|v| kit::meta(l, format!("{} em execução · {}", v.iter().filter(|s| s.state == State::Running).count(), v.len())));
-        let head = kit::header(l, icons::WRENCH, "Serviços", meta, Some(self.search(l, "Pesquisar serviços")));
+        let meta = p.services.as_ref().map(|v| kit::meta(l, fmt(t!("{} em execução · {}", "{} running · {}"), &[&v.iter().filter(|s| s.state == State::Running).count(), &v.len()])));
+        let head = kit::header(l, icons::WRENCH, t!("Serviços", "Services"), meta, Some(self.search(l, t!("Pesquisar serviços", "Search services"))));
         let mut body: Vec<Element<'_, Msg>> = self.procs_error(l).into_iter().collect();
         match &p.services {
             None => body.extend(kit::skeleton_rows(l, self.phase(crate::SHINE), 6, ui::ROW_H_2)),
@@ -99,12 +100,12 @@ impl Nilo {
             Some(v) => body.extend(p.svc_shown.iter().filter_map(|&i| v.get(i)).map(|s| {
                 let pending = p.svc_pending(&s.name);
                 let (dot, state) = match s.state {
-                    _ if pending => (l.caution(), "Aguarde…"),
-                    State::Running => (l.accent, "Em execução"),
-                    State::Stopped => (l.text_tertiary(), "Parado"),
-                    State::Starting => (l.caution(), "Iniciando…"),
-                    State::Stopping => (l.caution(), "Parando…"),
-                    State::Other => (l.caution(), "Pausado"),
+                    _ if pending => (l.caution(), t!("Aguarde…", "Please wait…")),
+                    State::Running => (l.accent, t!("Em execução", "Running")),
+                    State::Stopped => (l.text_tertiary(), t!("Parado", "Stopped")),
+                    State::Starting => (l.caution(), t!("Iniciando…", "Starting…")),
+                    State::Stopping => (l.caution(), t!("Parando…", "Stopping…")),
+                    State::Other => (l.caution(), t!("Pausado", "Paused")),
                 };
                 let second = if s.pid != 0 { format!("{} · PID {}", s.name, s.pid) } else { s.name.clone() };
                 let text = Column::new().push(one_line(ui::body(l, s.display.as_str()))).push(one_line(ui::caption(l, second).color(l.text_secondary()))).width(Length::Fill);
@@ -112,9 +113,9 @@ impl Nilo {
                     State::Running if s.stoppable && !pending => {
                         let t = Target::Service(s.name.clone());
                         let prog = hold::progress(self.hold.as_ref(), &t);
-                        hold::icon(l, icons::STOP, "Segure para parar", prog, Msg::HoldStart(t), Msg::HoldEnd)
+                        hold::icon(l, icons::STOP, t!("Segure para parar", "Hold to stop"), prog, Msg::HoldStart(t), Msg::HoldEnd)
                     }
-                    State::Stopped if !pending => kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Procs(procs::Msg::SvcStart(s.name.clone())))), "Iniciar"),
+                    State::Stopped if !pending => kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Procs(procs::Msg::SvcStart(s.name.clone())))), t!("Iniciar", "Start")),
                     _ => Space::new().width(kit::ICON_BUTTON).into(),
                 };
                 let row = Row::new()
@@ -138,18 +139,18 @@ impl Nilo {
     /// Janelas na barra: clique traz para frente, botão direito abre o menu.
     fn windows_panel(&self, l: &Look) -> Element<'_, Msg> {
         let p = &self.procs;
-        let head = kit::header(l, icons::WINDOWS, "Janelas", p.apps.as_ref().and_then(|v| Self::count_meta(l, v.len(), "aberta", "abertas")), None);
+        let head = kit::header(l, icons::WINDOWS, t!("Janelas", "Windows"), p.apps.as_ref().and_then(|v| Self::count_meta(l, v.len(), t!("aberta", "open"), t!("abertas", "open"))), None);
         let mut body: Vec<Element<'_, Msg>> = self.procs_error(l).into_iter().collect();
         match &p.apps {
             None => body.extend(kit::skeleton_rows(l, self.phase(crate::SHINE), 3, ui::ROW_H_3)),
-            Some(v) if v.is_empty() => body.push(kit::notice(l, icons::INFO, "Nenhuma janela aberta", ui::caption(l, "Os apps da barra do Windows aparecem aqui.").into(), None)),
+            Some(v) if v.is_empty() => body.push(kit::notice(l, icons::INFO, t!("Nenhuma janela aberta", "No open windows"), ui::caption(l, t!("Os apps da barra do Windows aparecem aqui.", "Apps on the Windows taskbar show up here.")).into(), None)),
             Some(v) => body.extend(v.iter().map(|w| {
                 let who = w.exe.as_ref().and_then(|e| e.file_name()).map(|n| n.to_string_lossy()).unwrap_or_default();
                 // Minimizada: a 2ª linha esmaece e diz o estado (como "Parado" no Docker).
                 let second: Element<'_, Msg> = if w.minimized {
                     Row::new()
                         .push(ui::caption(l, who).color(l.text_tertiary()).wrapping(Wrapping::None))
-                        .push(ui::caption(l, "· minimizada").color(l.text_tertiary()).wrapping(Wrapping::None))
+                        .push(ui::caption(l, t!("· minimizada", "· minimized")).color(l.text_tertiary()).wrapping(Wrapping::None))
                         .spacing(ui::SPACE_XS)
                         .into()
                 } else {
@@ -164,10 +165,10 @@ impl Nilo {
     /// Apps só na bandeja (sem janela): clique abre, botão direito abre o menu.
     fn tray_panel(&self, l: &Look) -> Element<'_, Msg> {
         let p = &self.procs;
-        let head = kit::header(l, icons::APPS, "Bandeja", Self::count_meta(l, p.tray.len(), "app", "apps"), None);
+        let head = kit::header(l, icons::APPS, t!("Bandeja", "System tray"), Self::count_meta(l, p.tray.len(), "app", "apps"), None);
         let body: Vec<Element<'_, Msg>> = match (&p.apps, p.tray.is_empty()) {
             (None, _) => kit::skeleton_rows(l, self.phase(crate::SHINE), 2, ui::ROW_H_3),
-            (Some(_), true) => vec![kit::notice(l, icons::INFO, "Nada só na bandeja", ui::caption(l, "Apps perto do relógio, sem janela aberta.").into(), None)],
+            (Some(_), true) => vec![kit::notice(l, icons::INFO, t!("Nada só na bandeja", "Nothing only in the tray"), ui::caption(l, t!("Apps perto do relógio, sem janela aberta.", "Apps near the clock, with no open window.")).into(), None)],
             (Some(_), false) => p
                 .tray
                 .iter()
@@ -184,15 +185,15 @@ impl Nilo {
     /// memória e segurar para encerrar.
     fn procs_panel(&self, l: &Look) -> Element<'_, Msg> {
         let p = &self.procs;
-        let meta = p.shown.is_some().then(|| kit::meta(l, format!("{} processos", p.count)));
-        let head = kit::header(l, icons::LIST, "Processos", meta, Some(self.search(l, "Pesquisar processos")));
+        let meta = p.shown.is_some().then(|| kit::meta(l, fmt(t!("{} processos", "{} processes"), &[&p.count])));
+        let head = kit::header(l, icons::LIST, t!("Processos", "Processes"), meta, Some(self.search(l, t!("Pesquisar processos", "Search processes"))));
         let mut body: Vec<Element<'_, Msg>> = self.procs_error(l).into_iter().collect();
         let sort = |s| Msg::Procs(procs::Msg::Sort(s));
         let cols = Row::new()
             .push(Space::new().width(ui::ICON_MD))
-            .push(container(ui::caption(l, "Nome").color(l.text_tertiary())).width(Length::Fill))
+            .push(container(ui::caption(l, t!("Nome", "Name")).color(l.text_tertiary())).width(Length::Fill))
             .push(sort_cell(l, "CPU", CPU_W, p.sort == Sort::Cpu, sort(Sort::Cpu)))
-            .push(sort_cell(l, "Memória", MEM_W, p.sort == Sort::Mem, sort(Sort::Mem)))
+            .push(sort_cell(l, t!("Memória", "Memory"), MEM_W, p.sort == Sort::Mem, sort(Sort::Mem)))
             .push(Space::new().width(kit::ICON_BUTTON))
             .spacing(ui::PAD)
             .align_y(Alignment::Center);
@@ -233,7 +234,7 @@ impl Nilo {
         } else {
             let held = self.hold.as_ref().is_some_and(|h| matches!(&h.target, Target::Group(n) if *n == g.name));
             let prog = if held { self.hold.as_ref().map_or(0.0, |h| h.p) } else { 0.0 };
-            hold::icon(l, icons::STOP, "Segure para encerrar", prog, Msg::HoldStart(Target::Group(g.name.clone())), Msg::HoldEnd)
+            hold::icon(l, icons::STOP, t!("Segure para encerrar", "Hold to end"), prog, Msg::HoldStart(Target::Group(g.name.clone())), Msg::HoldEnd)
         };
         let row = Row::new()
             .push(app_icon(l, g.exe.as_deref().and_then(|e| p.exe_icon(e)), ui::ICON_MD))

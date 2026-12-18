@@ -1,6 +1,7 @@
 //! Disco da Task Land (sempre fora da thread de UI): `tasks.json` e imagens em `img\` (PNG + miniatura).
 //! Pasta: `<config>\tasks` (`%APPDATA%\<app>\tasks`).
 use crate::store::{Store, valid_image_name};
+use frog_devland_i18n::{fmt, t};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -46,24 +47,24 @@ pub fn load(dir: &Path) -> Loaded {
     let s = match read {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fresh(None, true),
-        Err(e) => return fresh(Some(format!("tarefas: não deu para ler tasks.json ({e}); nada será gravado até reiniciar")), false),
+        Err(e) => return fresh(Some(fmt(t!("tarefas: não deu para ler tasks.json ({}); nada será gravado até reiniciar", "tasks: couldn't read tasks.json ({}); nothing will be saved until restart"), &[&e])), false),
     };
     let set_aside = |why: String| {
         let bad = dir.join(format!("tasks.json.bad-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())));
         match std::fs::rename(&p, &bad) {
-            Ok(()) => fresh(Some(format!("tarefas: {why} (guardado como {})", bad.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())), true),
-            Err(_) => fresh(Some(format!("tarefas: {why}; nada será gravado até reiniciar")), false),
+            Ok(()) => fresh(Some(fmt(t!("tarefas: {} (guardado como {})", "tasks: {} (kept as {})"), &[&why, &bad.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()])), true),
+            Err(_) => fresh(Some(fmt(t!("tarefas: {}; nada será gravado até reiniciar", "tasks: {}; nothing will be saved until restart"), &[&why])), false),
         }
     };
     if s.len() as u64 > MAX_JSON {
-        return set_aside("tasks.json grande demais".into());
+        return set_aside(t!("tasks.json grande demais", "tasks.json too large").into());
     }
     match serde_json::from_str::<Store>(&s) {
         Ok(mut st) => match st.fix_ids() {
             Ok(()) => Loaded { store: st, warn: None, writable: true },
             Err(e) => set_aside(e),
         },
-        Err(e) => set_aside(format!("tasks.json inválido: {e}")),
+        Err(e) => set_aside(fmt(t!("tasks.json inválido: {}", "invalid tasks.json: {}"), &[&e])),
     }
 }
 
@@ -171,7 +172,7 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 /// Grava uma imagem RGBA como `img\<nome>.png`; devolve o nome.
 pub fn store_rgba(dir: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<String, String> {
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
-        return Err("imagem grande demais".into());
+        return Err(t!("imagem grande demais", "image too large").into());
     }
     let img = img_dir(dir);
     std::fs::create_dir_all(&img).map_err(|e| e.to_string())?;
@@ -183,9 +184,9 @@ pub fn store_rgba(dir: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<String, Str
 /// PNG recebido (MCP): valida decodificando (com teto) e grava os bytes originais.
 pub fn store_png(dir: &Path, bytes: &[u8]) -> Result<String, String> {
     if bytes.len() as u64 > MAX_PNG {
-        return Err("imagem grande demais".into());
+        return Err(t!("imagem grande demais", "image too large").into());
     }
-    decode(bytes).ok_or("PNG inválido ou acima de 16 Mpx")?;
+    decode(bytes).ok_or(t!("PNG inválido ou acima de 16 Mpx", "invalid PNG or over 16 Mpx"))?;
     let img = img_dir(dir);
     std::fs::create_dir_all(&img).map_err(|e| e.to_string())?;
     let name = new_name(dir);

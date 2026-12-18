@@ -5,6 +5,7 @@ use crate::board::{chip, input, status};
 use crate::store::{Board, Date, Store, Task, days_in_month};
 use crate::{Edit, HOLD, ID_BODY, Msg, Tasks, md};
 use frog_devland_ui::icons::{self, Icon};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::{Column as Col, Row, Space, Stack, button, container, mouse_area, text, text_editor};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, mouse};
@@ -20,15 +21,31 @@ const HEAD_NARROW: f32 = 400.0;
 /// Id da rolagem do painel.
 pub const ID_PANEL: &str = "tasks-panel";
 
-const MONTHS: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+/// Nome do mês `m` (1..=12) no idioma da interface.
+fn month(m: u8) -> &'static str {
+    match m {
+        1 => t!("janeiro", "January"),
+        2 => t!("fevereiro", "February"),
+        3 => t!("março", "March"),
+        4 => t!("abril", "April"),
+        5 => t!("maio", "May"),
+        6 => t!("junho", "June"),
+        7 => t!("julho", "July"),
+        8 => t!("agosto", "August"),
+        9 => t!("setembro", "September"),
+        10 => t!("outubro", "October"),
+        11 => t!("novembro", "November"),
+        _ => t!("dezembro", "December"),
+    }
+}
 
-/// "10 de dezembro de 2026".
+/// "10 de dezembro de 2026" ("10 December 2026").
 fn long(d: Date) -> String {
-    format!("{} de {} de {}", d.d, MONTHS[usize::from(d.m - 1)], d.y)
+    fmt(t!("{} de {} de {}", "{} {} {}"), &[&d.d, &month(d.m), &d.y])
 }
 
 fn empty<'a>(l: &Look) -> Element<'a, Msg> {
-    ui::body(l, "Vazio").color(l.text_tertiary()).into()
+    ui::body(l, t!("Vazio", "Empty")).color(l.text_tertiary()).into()
 }
 
 /// Linha de propriedade: rótulo (ícone + legenda) e valor clicável.
@@ -49,7 +66,7 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
     let n = usize::from(days_in_month(y, m));
     let mut grid = Col::new().spacing(2);
     let mut week = Row::new().spacing(2);
-    for w in ["D", "S", "T", "Q", "Q", "S", "S"] {
+    for w in [t!("D", "S"), t!("S", "M"), t!("T", "T"), t!("Q", "W"), t!("Q", "T"), t!("S", "F"), t!("S", "S")] {
         week = week.push(container(ui::caption(l, w).color(l.text_tertiary())).center_x(DAY_W).height(20));
     }
     grid = grid.push(week);
@@ -88,20 +105,20 @@ fn calendar<'a>(t: &'a Tasks, l: &Look, task: &Task) -> Element<'a, Msg> {
         }
     }
     let head = Row::new()
-        .push(ui::strong(l, format!("{} {y}", MONTHS[usize::from(m - 1)])))
+        .push(ui::strong(l, format!("{} {y}", month(m))))
         .push(Space::new().width(Length::Fill))
-        .push(kit::tip(l, kit::icon_button(l, icons::CHEVRON_UP, l.text_secondary(), Some(Msg::DueMonth(-1))), "Mês anterior"))
-        .push(kit::tip(l, kit::icon_button(l, icons::CHEVRON_DOWN, l.text_secondary(), Some(Msg::DueMonth(1))), "Próximo mês"))
+        .push(kit::tip(l, kit::icon_button(l, icons::CHEVRON_UP, l.text_secondary(), Some(Msg::DueMonth(-1))), t!("Mês anterior", "Previous month")))
+        .push(kit::tip(l, kit::icon_button(l, icons::CHEVRON_DOWN, l.text_secondary(), Some(Msg::DueMonth(1))), t!("Próximo mês", "Next month")))
         .align_y(Alignment::Center);
     // Próxima segunda (0 = domingo).
     let delta = (8 - i64::from(today.weekday())) % 7;
     let monday = today.plus_days(if delta == 0 { 7 } else { delta });
     let quick = Row::new()
-        .push(kit::chip(l, "Hoje", false, Some(Msg::DuePick(Some(today)))))
-        .push(kit::chip(l, "Amanhã", false, Some(Msg::DuePick(Some(today.plus_days(1))))))
-        .push(kit::chip(l, "Próx. semana", false, Some(Msg::DuePick(Some(monday)))))
+        .push(kit::chip(l, t!("Hoje", "Today"), false, Some(Msg::DuePick(Some(today)))))
+        .push(kit::chip(l, t!("Amanhã", "Tomorrow"), false, Some(Msg::DuePick(Some(today.plus_days(1))))))
+        .push(kit::chip(l, t!("Próx. semana", "Next week"), false, Some(Msg::DuePick(Some(monday)))))
         .push(Space::new().width(Length::Fill))
-        .push(kit::chip(l, "Limpar", false, task.due.map(|_| Msg::DuePick(None))))
+        .push(kit::chip(l, t!("Limpar", "Clear"), false, task.due.map(|_| Msg::DuePick(None))))
         .spacing(6);
     let (bg, stroke, shadow) = (l.flyout(), l.stroke(), l.shadow(true));
     let card = container(Col::new().push(head).push(grid).push(quick).spacing(ui::GAP))
@@ -119,26 +136,26 @@ fn props<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, task: &'a Task) ->
         Some(p) => chip(l, p.tone(), p.label()),
         None => empty(l),
     };
-    rows = rows.push(prop(l, icons::FLAG, "Prioridade", pr, Some(Msg::PriorityMenu)));
+    rows = rows.push(prop(l, icons::FLAG, t!("Prioridade", "Priority"), pr, Some(Msg::PriorityMenu)));
     let labels: Vec<Element<'a, Msg>> = task.labels.iter().filter_map(|id| b.label(*id)).map(|lb| chip(l, lb.tone, lb.name.as_str())).collect();
     let lv: Element<'a, Msg> = if labels.is_empty() { empty(l) } else { Row::with_children(labels).spacing(6).wrap().vertical_spacing(4).into() };
-    rows = rows.push(prop(l, icons::TAG, "Etiquetas", lv, Some(Msg::LabelsMenu)));
+    rows = rows.push(prop(l, icons::TAG, t!("Etiquetas", "Labels"), lv, Some(Msg::LabelsMenu)));
     if let Some(Edit::NewLabel(v)) = &t.edit {
-        let field = Row::new().push(icons::icon(icons::ADD, ui::ICON_SM, l.text_tertiary())).push(input(l, v, "Nome da etiqueta (Enter cria)", ui::BODY, false)).spacing(ui::GAP).align_y(Alignment::Center);
+        let field = Row::new().push(icons::icon(icons::ADD, ui::ICON_SM, l.text_tertiary())).push(input(l, v, t!("Nome da etiqueta (Enter cria)", "Label name (Enter creates)"), ui::BODY, false)).spacing(ui::GAP).align_y(Alignment::Center);
         rows = rows.push(container(field).padding(Padding { top: 2.0, right: 8.0, bottom: 6.0, left: LABEL_W + 12.0 }));
     }
     let due: Element<'a, Msg> = match task.due {
         Some(d) => {
-            let (c, extra) = if b.columns[ci].is_done() { (l.text(), "") } else if d < today { (l.critical(), " · atrasada") } else if d == today { (l.caution(), " · hoje") } else { (l.text(), "") };
+            let (c, extra) = if b.columns[ci].is_done() { (l.text(), "") } else if d < today { (l.critical(), t!(" · atrasada", " · overdue")) } else if d == today { (l.caution(), t!(" · hoje", " · today")) } else { (l.text(), "") };
             ui::body(l, format!("{}{extra}", long(d))).color(c).into()
         }
         None => empty(l),
     };
-    rows = rows.push(prop(l, icons::CALENDAR, "Entrega", due, Some(Msg::DueToggle)));
+    rows = rows.push(prop(l, icons::CALENDAR, t!("Entrega", "Due"), due, Some(Msg::DueToggle)));
     rows = rows.push(calendar(t, l, task));
     if task.created > 0 {
         let d = Date::from_days((task.created / 86_400) as i64);
-        rows = rows.push(prop(l, icons::INFO, "Criada", ui::body(l, long(d)).color(l.text_secondary()).into(), None));
+        rows = rows.push(prop(l, icons::INFO, t!("Criada", "Created"), ui::body(l, long(d)).color(l.text_secondary()).into(), None));
     }
     rows.into()
 }
@@ -166,14 +183,14 @@ fn checklist<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
                 .style(kit::row_style(l))
                 .into(),
         };
-        let del = Row::new().push(Space::new().width(Length::Fill)).push(kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_tertiary(), Some(Msg::Apply(crate::store::Op::DeleteCheck { task: task.id, check: c.id }))), "Remover item")).align_y(Alignment::Center).height(ui::ROW_H_1);
+        let del = Row::new().push(Space::new().width(Length::Fill)).push(kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_tertiary(), Some(Msg::Apply(crate::store::Op::DeleteCheck { task: task.id, check: c.id }))), t!("Remover item", "Remove item"))).align_y(Alignment::Center).height(ui::ROW_H_1);
         // Caixa e ✕ na altura da 1ª linha.
         col = col.push(Row::new().push(container(toggle).center_y(ui::ROW_H_1)).push(iced::widget::hover(label, del)).spacing(ui::SPACE_XS));
     }
     let add: Element<'a, Msg> = match &t.edit {
         Some(Edit::NewCheck(v)) => Row::new()
             .push(container(icons::icon(icons::CHECKBOX, ui::ICON, l.text_tertiary())).center(kit::ICON_BUTTON))
-            .push(container(input(l, v, "Novo item (Enter adiciona, Esc fecha)", ui::BODY, false)).padding([0, 8]).center_y(ui::ROW_H_1).width(Length::Fill))
+            .push(container(input(l, v, t!("Novo item (Enter adiciona, Esc fecha)", "New item (Enter adds, Esc closes)"), ui::BODY, false)).padding([0, 8]).center_y(ui::ROW_H_1).width(Length::Fill))
             .spacing(ui::SPACE_XS)
             .align_y(Alignment::Center)
             .into(),
@@ -181,7 +198,7 @@ fn checklist<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
         _ => button(
             Row::<Msg>::new()
                 .push(container(icons::glyph(icons::ADD, ui::ICON)).center(kit::ICON_BUTTON))
-                .push(container(text("Adicionar item").size(ui::BODY.0).line_height(text::LineHeight::Absolute(ui::BODY.1.into())).font(ui::FONT)).padding([0.0, ui::ROW_PAD]))
+                .push(container(text(t!("Adicionar item", "Add item")).size(ui::BODY.0).line_height(text::LineHeight::Absolute(ui::BODY.1.into())).font(ui::FONT)).padding([0.0, ui::ROW_PAD]))
                 .spacing(ui::SPACE_XS)
                 .align_y(Alignment::Center),
         )
@@ -197,12 +214,12 @@ fn checklist<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
 
 fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
     let editing = t.body.is_some();
-    let mut head = Row::new().push(icons::icon(icons::DOC, ui::ICON, l.text_secondary())).push(ui::strong(l, "Descrição")).spacing(ui::GAP).align_y(Alignment::Center).push(Space::new().width(Length::Fill));
+    let mut head = Row::new().push(icons::icon(icons::DOC, ui::ICON, l.text_secondary())).push(ui::strong(l, t!("Descrição", "Description"))).spacing(ui::GAP).align_y(Alignment::Center).push(Space::new().width(Length::Fill));
     if editing {
-        head = head.push(ui::caption(l, "Markdown · Ctrl+V cola imagem · Esc conclui").color(l.text_tertiary()));
-        head = head.push(button(container(ui::body(l, "Concluir").color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press(Msg::BodyDone).style(ui::button_accent(l)));
+        head = head.push(ui::caption(l, t!("Markdown · Ctrl+V cola imagem · Esc conclui", "Markdown · Ctrl+V pastes an image · Esc finishes")).color(l.text_tertiary()));
+        head = head.push(button(container(ui::body(l, t!("Concluir", "Done")).color(l.on_accent)).center_y(Length::Fill)).height(ui::CONTROL_H).padding([0.0, ui::PAD]).on_press(Msg::BodyDone).style(ui::button_accent(l)));
     } else {
-        head = head.push(kit::tip(l, kit::icon_button(l, icons::EDIT, l.text_secondary(), Some(Msg::BodyEdit)), "Editar descrição"));
+        head = head.push(kit::tip(l, kit::icon_button(l, icons::EDIT, l.text_secondary(), Some(Msg::BodyEdit)), t!("Editar descrição", "Edit description")));
     }
     let head = container(head).height(ui::HEADER_H).center_y(ui::HEADER_H).padding([0, 4]);
     let body: Element<'a, Msg> = if let Some(c) = &t.body {
@@ -210,7 +227,7 @@ fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
         text_editor(c)
             .id(iced::widget::Id::new(ID_BODY))
             .on_action(Msg::Body)
-            .placeholder("Escreva em Markdown: # título, **negrito**, - lista, - [ ] tarefa, `código`…")
+            .placeholder(t!("Escreva em Markdown: # título, **negrito**, - lista, - [ ] tarefa, `código`…", "Write in Markdown: # heading, **bold**, - list, - [ ] task, `code`…"))
             .font(ui::FONT)
             .size(ui::BODY.0)
             .line_height(text::LineHeight::Absolute(ui::BODY.1.into()))
@@ -219,7 +236,7 @@ fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
             .style(move |_, _| text_editor::Style { background: Background::Color(bg), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: accent }, placeholder: sec, value: txt, selection: Color { a: 0.35, ..accent } })
             .into()
     } else if task.body.trim().is_empty() {
-        button(container(ui::body(l, "Clique para escrever uma descrição. Markdown e imagens coladas (Ctrl+V) funcionam.").color(l.text_tertiary())).padding([10, 8]))
+        button(container(ui::body(l, t!("Clique para escrever uma descrição. Markdown e imagens coladas (Ctrl+V) funcionam.", "Click to write a description. Markdown and pasted images (Ctrl+V) work.")).color(l.text_tertiary())).padding([10, 8]))
             .width(Length::Fill)
             .padding(0)
             .on_press(Msg::BodyEdit)
@@ -240,12 +257,12 @@ fn hold_delete<'a>(t: &'a Tasks, l: &Look, narrow: bool) -> Element<'a, Msg> {
     let c = l.critical();
     // Neutro em repouso (como os "segure para…" da Dev): vermelho só enquanto segura.
     let fg = if t.hold.is_some() { c } else { l.text() };
-    let label = (!narrow).then(|| ui::caption(l, "Segure para excluir").color(fg).wrapping(text::Wrapping::None));
+    let label = (!narrow).then(|| ui::caption(l, t!("Segure para excluir", "Hold to delete")).color(fg).wrapping(text::Wrapping::None));
     let face = Row::new().push(icons::icon(icons::DELETE, ui::ICON_SM, fg)).push(label).spacing(6).align_y(Alignment::Center);
     let inner = Stack::new().push(ui::fill_progress(frac, c)).push(container(face).center(Length::Fill));
     let el = container(inner).width(if narrow { ui::CONTROL_H } else { 150.0 }).height(ui::CONTROL_H).style(ui::control_surface(l, t.hold.is_some()));
     let el = mouse_area(kit::hover_veil(l, el)).on_press(Msg::HoldStart).on_release(Msg::HoldEnd).on_exit(Msg::HoldEnd).interaction(mouse::Interaction::Pointer);
-    if narrow { kit::tip(l, el, "Segure para excluir") } else { el.into() }
+    if narrow { kit::tip(l, el, t!("Segure para excluir", "Hold to delete")) } else { el.into() }
 }
 
 /// O painel da tarefa `id`, largura `w`.
@@ -256,7 +273,7 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, id: u64, w: f32) -> Elemen
     // Cabeçalho fixo: onde a tarefa está (abre o menu de status), excluir e fechar.
     let chevron = icons::icon(icons::CHEVRON_DOWN, ui::ICON_SM, l.text_secondary());
     let where_ = button(Row::new().push(status(l, col.tone, col.name.as_str())).push(chevron).spacing(ui::GAP).align_y(Alignment::Center)).padding([4, 8]).on_press(Msg::StatusMenu).style(kit::row_style(l));
-    let close = kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::Back)), "Fechar");
+    let close = kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::Back)), t!("Fechar", "Close"));
     let head = Row::new()
         // Nome de coluna longo corta; excluir e fechar nunca saem da tela.
         .push(container(where_).width(Length::Fill).clip(true))
@@ -269,7 +286,7 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, id: u64, w: f32) -> Elemen
         .padding(Padding { top: 0.0, right: PAD_X - ui::ROW_PAD, bottom: 0.0, left: PAD_X - ui::ROW_PAD });
     let title: Element<'a, Msg> = match &t.edit {
         // Mesmo recuo do botão: o título não pula ao editar.
-        Some(Edit::Title(v)) => container(input(l, v, "Sem título", ui::TITLE, true)).padding([2, 4]).into(),
+        Some(Edit::Title(v)) => container(input(l, v, crate::untitled(), ui::TITLE, true)).padding([2, 4]).into(),
         _ => button(ui::title(l, task.title.as_str()).wrapping(text::Wrapping::WordOrGlyph)).padding([2, 4]).on_press(Msg::StartEdit(Edit::Title(task.title.clone()))).style(kit::row_style(l)).width(Length::Fill).into(),
     };
     let stroke = l.card_stroke();

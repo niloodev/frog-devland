@@ -4,6 +4,7 @@ use crate::chat::{self, Card, Item, Run, Tone, ToolRow};
 use crate::island::{Dot, Menu, Msg, SHOWN, SleepWhy, Swamp, sprite};
 use crate::mascot::Tool;
 use crate::scene::{self, Palette, Scene};
+use frog_devland_i18n::{decimal, fmt, t};
 use frog_devland_ui::icons::{self, Icon};
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::text::Wrapping;
@@ -123,7 +124,7 @@ fn tool_rows<'a>(s: &'a Swamp, l: &Look, rows: &'a [ToolRow]) -> Element<'a, Msg
             }
         }
         if r.run == Run::Waiting {
-            line = line.push(ui::caption(l, "esperando você").color(l.text_tertiary()));
+            line = line.push(ui::caption(l, t!("esperando você", "waiting for you")).color(l.text_tertiary()));
         }
         if let Run::Failed(why) = &r.run {
             line = line.push(ui::caption(l, why.as_str()).color(l.critical()));
@@ -175,14 +176,15 @@ fn btn<'a>(l: &Look, label: &'a str, primary: bool, m: Option<Msg>) -> Element<'
     .into()
 }
 
-/// Os botões de um cartão de ferramenta pela ação ("Rodar" / "Não rodar").
-fn verbs(title: &str) -> (&'static str, &'static str) {
-    match title.split_whitespace().next().unwrap_or_default() {
-        "Rodar" => ("Rodar", "Não rodar"),
-        "Editar" => ("Editar", "Não editar"),
-        "Criar" => ("Gravar", "Não gravar"),
-        "Abrir" => ("Abrir", "Não abrir"),
-        _ => ("Permitir", "Não permitir"),
+/// Os botões de um cartão de ferramenta pela ação ("Rodar" / "Não rodar"), pela ferramenta pedida (o
+/// título já vem no idioma da tela).
+fn verbs(tool: &str) -> (&'static str, &'static str) {
+    match tool {
+        "Bash" | "PowerShell" => (t!("Rodar", "Run"), t!("Não rodar", "Don't run")),
+        "Edit" | "MultiEdit" | "NotebookEdit" => (t!("Editar", "Edit"), t!("Não editar", "Don't edit")),
+        "Write" => (t!("Gravar", "Save"), t!("Não gravar", "Don't save")),
+        "WebFetch" => (t!("Abrir", "Open"), t!("Não abrir", "Don't open")),
+        _ => (t!("Permitir", "Allow"), t!("Não permitir", "Don't allow")),
     }
 }
 
@@ -242,15 +244,15 @@ fn card<'a>(s: &'a Swamp, l: &Look, c: &'a Card, has_text: bool) -> Element<'a, 
             if *danger {
                 col = col.push(ui::caption(l, chat::danger_reason(target)).color(l.critical()).wrapping(Wrapping::WordOrGlyph));
                 let p = frog_devland_ui::hold::progress(s.hold.as_ref(), &id);
-                let hold: Element<'a, Msg> = container(frog_devland_ui::hold::wide(l, icons::WARNING, "Segure para rodar", p, Msg::HoldPress(id.clone()), Msg::HoldEnd)).width(176).into();
-                col = col.push(buttons([keyed(l, "Não rodar", "Esc", true, Msg::Deny(id)), hold]));
+                let hold: Element<'a, Msg> = container(frog_devland_ui::hold::wide(l, icons::WARNING, t!("Segure para rodar", "Hold to run"), p, Msg::HoldPress(id.clone()), Msg::HoldEnd)).width(176).into();
+                col = col.push(buttons([keyed(l, t!("Não rodar", "Don't run"), "Esc", true, Msg::Deny(id)), hold]));
             } else {
-                let (yes, no) = verbs(title);
+                let (yes, no) = verbs(&ask.tool);
                 col = col.push(buttons([keyed(l, yes, "1", true, Msg::Allow { id: id.clone(), always: false }), keyed(l, no, "Esc", false, Msg::Deny(id.clone()))]));
                 if !rules.is_empty() {
                     // A regra exata, antes de gravar (DESIGN: o "sempre" diz o que libera).
-                    let link = button(Row::new().spacing(ui::GAP).push(ui::caption(l, "Sempre permitir neste projeto").color(l.accent)).push(ui::caption(l, "2").color(l.text_tertiary()))).padding([2, 4]).on_press(Msg::Allow { id, always: true }).style(kit::row_style(l));
-                    col = col.push(Column::new().spacing(2).push(kit::tip(l, link, "Grava em .claude\\settings.local.json do lar (⋯ › Abrir as permissões)")).push(ui::caption(l, format!("Libera sem perguntar: {}", chat::rules_text(rules))).color(l.text_tertiary()).wrapping(Wrapping::WordOrGlyph)));
+                    let link = button(Row::new().spacing(ui::GAP).push(ui::caption(l, t!("Sempre permitir neste projeto", "Always allow in this project")).color(l.accent)).push(ui::caption(l, "2").color(l.text_tertiary()))).padding([2, 4]).on_press(Msg::Allow { id, always: true }).style(kit::row_style(l));
+                    col = col.push(Column::new().spacing(2).push(kit::tip(l, link, t!("Grava em .claude\\settings.local.json do lar (⋯ › Abrir as permissões)", "Saves to .claude\\settings.local.json in the home folder (⋯ › Open permissions)"))).push(ui::caption(l, fmt(t!("Libera sem perguntar: {}", "Allows without asking: {}"), &[&chat::rules_text(rules)])).color(l.text_tertiary()).wrapping(Wrapping::WordOrGlyph)));
                 }
             }
             card_box(l, *danger, col)
@@ -263,7 +265,7 @@ fn card<'a>(s: &'a Swamp, l: &Look, c: &'a Card, has_text: bool) -> Element<'a, 
             for (qi, q) in qs.iter().enumerate() {
                 let multi = q["multiSelect"].as_bool().unwrap_or(false);
                 let head = Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::strong(l, q["question"].as_str().unwrap_or_default()).wrapping(Wrapping::WordOrGlyph));
-                let head = if qs.len() > 1 { head.push(ui::caption(l, format!("{} de {}", qi + 1, qs.len())).color(l.text_tertiary())) } else { head };
+                let head = if qs.len() > 1 { head.push(ui::caption(l, fmt(t!("{} de {}", "{} of {}"), &[&(qi + 1), &qs.len()])).color(l.text_tertiary())) } else { head };
                 col = col.push(head);
                 let chosen = s.picks.get(&(id.clone(), qi));
                 answered &= chosen.is_some_and(|c| !c.is_empty());
@@ -281,7 +283,7 @@ fn card<'a>(s: &'a Swamp, l: &Look, c: &'a Card, has_text: bool) -> Element<'a, 
                 }
             }
             let ready = answered || has_text;
-            col = col.push(buttons([btn(l, "Responder", true, ready.then(|| Msg::Answer(id.clone()))), btn(l, "Pular", false, Some(Msg::Deny(id)))]));
+            col = col.push(buttons([btn(l, t!("Responder", "Answer"), true, ready.then(|| Msg::Answer(id.clone()))), btn(l, t!("Pular", "Skip"), false, Some(Msg::Deny(id)))]));
             card_box(l, false, col)
         }
         Card::Plan { ask, plan } => {
@@ -294,16 +296,16 @@ fn card<'a>(s: &'a Swamp, l: &Look, c: &'a Card, has_text: bool) -> Element<'a, 
             let bg = l.control_fill()[0];
             let shelf = move |_: &iced::Theme| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() }, ..Default::default() };
             let body: Element<'a, Msg> = if s.plan_open { scrollable(container(body).padding([8, 12]).width(Length::Fill)).height(Length::Shrink).style(kit::scroll_style(l)).into() } else { container(body).padding([8, 12]).width(Length::Fill).into() };
-            let mut col = Column::new().push(ui::strong(l, "Seguir com este plano?")).push(container(body).max_height(PLAN_MAX).width(Length::Fill).clip(true).style(shelf));
+            let mut col = Column::new().push(ui::strong(l, t!("Seguir com este plano?", "Go ahead with this plan?"))).push(container(body).max_height(PLAN_MAX).width(Length::Fill).clip(true).style(shelf));
             if more {
-                col = col.push(kit::link(l, if s.plan_open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, if s.plan_open { "Recolher o plano" } else { "Ver o plano inteiro" }, ui::CONTROL_H, Msg::PlanToggle));
+                col = col.push(kit::link(l, if s.plan_open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, if s.plan_open { t!("Recolher o plano", "Collapse the plan") } else { t!("Ver o plano inteiro", "See the whole plan") }, ui::CONTROL_H, Msg::PlanToggle));
             }
             col = col.push(buttons([
-                btn(l, "Aprovar e seguir", true, Some(Msg::Plan { id: id.clone(), mode: None, approve: true })),
-                btn(l, "Aprovar com edições automáticas", false, Some(Msg::Plan { id: id.clone(), mode: Some("acceptEdits"), approve: true })),
-                btn(l, "Pedir ajuste", false, Some(Msg::Plan { id, mode: None, approve: false })),
+                btn(l, t!("Aprovar e seguir", "Approve and go"), true, Some(Msg::Plan { id: id.clone(), mode: None, approve: true })),
+                btn(l, t!("Aprovar com edições automáticas", "Approve with automatic edits"), false, Some(Msg::Plan { id: id.clone(), mode: Some("acceptEdits"), approve: true })),
+                btn(l, t!("Pedir ajuste", "Ask for changes"), false, Some(Msg::Plan { id, mode: None, approve: false })),
             ]));
-            col = col.push(ui::caption(l, "Com edições automáticas, ele edita arquivos sem perguntar até terminar o plano. Comandos continuam pedindo.").color(l.text_tertiary()).wrapping(Wrapping::WordOrGlyph));
+            col = col.push(ui::caption(l, t!("Com edições automáticas, ele edita arquivos sem perguntar até terminar o plano. Comandos continuam pedindo.", "With automatic edits, it edits files without asking until the plan is done. Commands still ask.")).color(l.text_tertiary()).wrapping(Wrapping::WordOrGlyph));
             card_box(l, false, col)
         }
     }
@@ -331,14 +333,27 @@ fn notice<'a>(l: &Look, tone: Tone, icon: Icon, title: &'a str, desc: Element<'a
         .into()
 }
 
-/// Sugestões do 1º uso: vão para a caixa (o usuário ainda revisa antes de mandar).
-const SUGGESTIONS: [&str; 3] = ["O que tenho pra fazer hoje na Task Land?", "Como está o PC agora?", "Me ajuda a liberar espaço no disco"];
+/// Sugestões do 1º uso (pt-BR, inglês): vão para a caixa (o usuário ainda revisa antes de mandar).
+const SUGGESTIONS: [(&str, &str); 3] = [
+    ("O que tenho pra fazer hoje na Task Land?", "What do I have to do today in Task Land?"),
+    ("Como está o PC agora?", "How is the PC doing right now?"),
+    ("Me ajuda a liberar espaço no disco", "Help me free up disk space"),
+];
 
 fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> {
     let mut col = Column::new().spacing(ui::GAP).padding(Padding { top: 4.0, right: ui::LIST_INSET, bottom: 8.0, left: ui::LIST_INSET });
     if s.chat.items.is_empty() && !s.sleeping {
-        col = col.push(bubble(l, w, false, ui::body(l, "Oi! Eu sou o Wooglet.\nMoro aqui no pântano e sou um Claude Code de uso diário: mexo em arquivos, rodo comandos e lembro do que a gente fez. O que vamos fazer hoje?").into()));
-        let chips = SUGGESTIONS.iter().map(|t| btn(l, t, false, Some(Msg::Fill((*t).to_string()))));
+        col = col.push(bubble(l, w, false, ui::body(
+                l,
+                t!(
+                    "Oi! Eu sou o Wooglet.\nMoro aqui no pântano e sou um Claude Code de uso diário: mexo em arquivos, rodo comandos e lembro do que a gente fez. O que vamos fazer hoje?",
+                    "Hi! I'm Wooglet.\nI live here in the swamp and I'm an everyday Claude Code: I work with files, run commands and remember what we did. What are we doing today?"
+                ),
+            ).into()));
+        let chips = SUGGESTIONS.iter().map(|&(pt, en)| {
+            let t = t!(pt, en);
+            btn(l, t, false, Some(Msg::Fill(t.to_string())))
+        });
         col = col.push(buttons(chips));
     }
     // Só o fim do dia na tela (o resto está no diário): medir o histórico inteiro a cada delta custa.
@@ -348,7 +363,7 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
             Item::User { text, queued, .. } => {
                 let mut c = Column::new().push(ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph));
                 if *queued {
-                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, "Na fila: vai depois desta resposta").color(l.text_tertiary())).push(button(ui::caption(l, "Tirar").color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
+                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, t!("Na fila: vai depois desta resposta", "Queued: goes after this reply")).color(l.text_tertiary())).push(button(ui::caption(l, t!("Tirar", "Remove")).color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
                 }
                 bubble_in(l, w, true, *queued, c.into())
             }
@@ -361,7 +376,7 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
             Item::Notice { tone, title, text, undo } => {
                 let fg = if *tone == Tone::Critical { l.critical() } else { l.text_secondary() };
                 // O "Sempre permitir" tem volta: Desfazer tira a regra.
-                let action = (!undo.is_empty()).then(|| btn(l, "Desfazer", false, Some(Msg::UndoRules(i))));
+                let action = (!undo.is_empty()).then(|| btn(l, t!("Desfazer", "Undo"), false, Some(Msg::UndoRules(i))));
                 notice(l, *tone, notice_icon(*tone), title.as_str(), ui::caption(l, text.as_str()).color(fg).wrapping(Wrapping::WordOrGlyph).into(), action)
             }
         };
@@ -371,28 +386,44 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
     if let Some((title, detail)) = &s.problem {
         // Erro com a saída: tentar de novo, ou mudar o modo.
         let action = match title.as_str() {
-            crate::island::BYPASS_PROBLEM => Some(btn(l, "Mudar o modo", false, Some(Msg::Open(Menu::Mode)))),
-            _ => Some(btn(l, "Tentar de novo", false, Some(Msg::Retry))),
+            crate::island::BYPASS_PROBLEM => Some(btn(l, t!("Mudar o modo", "Change mode"), false, Some(Msg::Open(Menu::Mode)))),
+            _ => Some(btn(l, t!("Tentar de novo", "Try again"), false, Some(Msg::Retry))),
         };
-        col = col.push(notice(l, Tone::Critical, icons::WARNING, title.as_str(), ui::caption(l, detail.as_str()).color(l.critical()).wrapping(Wrapping::WordOrGlyph).into(), action));
+        col = col.push(notice(l, Tone::Critical, icons::WARNING, crate::island::problem_title(title), ui::caption(l, detail.as_str()).color(l.critical()).wrapping(Wrapping::WordOrGlyph).into(), action));
     }
     if s.outdated {
         let v = s.version.clone().unwrap_or_default();
-        col = col.push(notice(l, Tone::Caution, icons::WARNING, "Atualize o Claude Code", ui::caption(l, format!("Esta versão ({v}) é mais antiga que a testada. Rode claude update num terminal.")).color(l.text_secondary()).into(), None));
+        col = col.push(notice(l, Tone::Caution, icons::WARNING, t!("Atualize o Claude Code", "Update Claude Code"), ui::caption(l, fmt(t!("Esta versão ({}) é mais antiga que a testada. Rode claude update num terminal.", "This version ({}) is older than the tested one. Run claude update in a terminal."), &[&v])).color(l.text_secondary()).into(), None));
     }
     if s.sleeping {
         // O motivo e se o diário terminou de verdade (nada de "guardou" quando não deu tempo).
         let why = match s.slept {
-            Some((SleepWhy::Asked, true)) => "Foi dormir quando você pediu e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
-            Some((SleepWhy::Asked, false)) => "Foi dormir quando você pediu. Escreva qualquer coisa para acordar ele.",
-            Some((SleepWhy::Stuck, _)) => "Foi dormir sem terminar o diário. Depois de acordar, use ⋯ › Guardar no diário agora se quiser guardar algo.",
-            Some((SleepWhy::Idle, true)) => "Ficou 20 min sem conversa e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
-            _ => "Ficou um tempo sem conversa e foi descansar. Escreva qualquer coisa para acordar ele.",
+            Some((SleepWhy::Asked, true)) => t!(
+                "Foi dormir quando você pediu e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
+                "Went to sleep when you asked and saved what mattered in the diary. Type anything to wake him up."
+            ),
+            Some((SleepWhy::Asked, false)) => t!("Foi dormir quando você pediu. Escreva qualquer coisa para acordar ele.", "Went to sleep when you asked. Type anything to wake him up."),
+            Some((SleepWhy::Stuck, _)) => t!(
+                "Foi dormir sem terminar o diário. Depois de acordar, use ⋯ › Guardar no diário agora se quiser guardar algo.",
+                "Went to sleep without finishing the diary. Once he's awake, use ⋯ › Save to diary now if you want to keep something."
+            ),
+            Some((SleepWhy::Idle, true)) => t!(
+                "Ficou 20 min sem conversa e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
+                "Had no conversation for 20 min and saved what mattered in the diary. Type anything to wake him up."
+            ),
+            _ => t!("Ficou um tempo sem conversa e foi descansar. Escreva qualquer coisa para acordar ele.", "Had no conversation for a while and went to rest. Type anything to wake him up."),
         };
-        col = col.push(notice(l, Tone::Info, icons::MOON, "O Wooglet foi dormir", ui::caption(l, why).color(l.text_secondary()).into(), Some(btn(l, "Acordar", false, Some(Msg::Wake)))));
+        col = col.push(notice(l, Tone::Info, icons::MOON, t!("O Wooglet foi dormir", "Wooglet went to sleep"), ui::caption(l, why).color(l.text_secondary()).into(), Some(btn(l, t!("Acordar", "Wake up"), false, Some(Msg::Wake)))));
     }
     if s.exited {
-        col = col.push(notice(l, Tone::Critical, icons::WARNING, "O Wooglet parou de responder", ui::caption(l, "O processo do Claude Code fechou sozinho. Reabrir continua esta conversa de onde parou.").color(l.critical()).into(), Some(btn(l, "Reabrir", false, Some(Msg::Reopen)))));
+        col = col.push(notice(
+            l,
+            Tone::Critical,
+            icons::WARNING,
+            t!("O Wooglet parou de responder", "Wooglet stopped responding"),
+            ui::caption(l, t!("O processo do Claude Code fechou sozinho. Reabrir continua esta conversa de onde parou.", "The Claude Code process closed on its own. Reopening continues this conversation where it left off.")).color(l.critical()).into(),
+            Some(btn(l, t!("Reabrir", "Reopen"), false, Some(Msg::Reopen))),
+        ));
     }
     col.into()
 }
@@ -423,7 +454,7 @@ fn todos<'a>(s: &'a Swamp, l: &Look) -> Option<Element<'a, Msg>> {
         .spacing(ui::GAP)
         .align_y(Alignment::Center)
         .push(icons::icon(icons::LIST, ui::ICON, l.text_secondary()))
-        .push(ui::caption(l, format!("Tarefas {done} de {}", s.chat.todos.len())).color(l.text()).wrapping(Wrapping::None))
+        .push(ui::caption(l, fmt(t!("Tarefas {} de {}", "Tasks {} of {}"), &[&done, &s.chat.todos.len()])).color(l.text()).wrapping(Wrapping::None))
         .push(container(ui::caption(l, now).color(l.text_secondary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true))
         .push(icons::icon(if s.todos_open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, ui::ICON_SM, l.text_secondary()));
     let mut col = Column::new().push(button(container(head).padding([4, 8]).width(Length::Fill)).padding(0).width(Length::Fill).on_press(Msg::TodosToggle).style(kit::row_style(l)));
@@ -482,21 +513,22 @@ fn keys(s: &Swamp, empty: bool, m: &[&(String, String)]) -> Keys {
 
 fn hint(s: &Swamp, k: &Keys, narrow: bool) -> String {
     let text = match s.chat.pending() {
-        _ if k.slash.is_some() => return (if narrow { "↑↓ · Tab · Enter" } else { "↑↓ escolhe · Tab completa · Enter usa · Esc apaga" }).to_string(),
+        _ if k.slash.is_some() => return (if narrow { "↑↓ · Tab · Enter" } else { t!("↑↓ escolhe · Tab completa · Enter usa · Esc apaga", "↑↓ choose · Tab complete · Enter use · Esc clear") }).to_string(),
         Some(Card::Question { .. }) => match &k.pick {
-            Some((_, labels, _)) if labels.len() > 1 => return format!("1–{} escolhe · Enter responde · Esc pula", labels.len().min(9)),
-            _ => "Enter responde · Esc pula",
+            Some((_, labels, _)) if labels.len() > 1 => return fmt(t!("1–{} escolhe · Enter responde · Esc pula", "1–{} choose · Enter answer · Esc skip"), &[&labels.len().min(9)]),
+            _ => t!("Enter responde · Esc pula", "Enter answer · Esc skip"),
         },
-        Some(Card::Plan { .. }) => "Enter pede ajuste com o seu texto · Esc recusa",
-        Some(Card::Tool { danger: true, .. }) => "Segure o botão para rodar · Esc recusa",
-        Some(Card::Tool { title, rules, .. }) if k.approve.is_some() => {
-            let (yes, no) = verbs(title);
-            return if rules.is_empty() { format!("1 {} · Esc {}", yes.to_lowercase(), no.to_lowercase()) } else { format!("1 {} · 2 sempre · Esc {}", yes.to_lowercase(), no.to_lowercase()) };
+        Some(Card::Plan { .. }) => t!("Enter pede ajuste com o seu texto · Esc recusa", "Enter ask for changes with your text · Esc decline"),
+        Some(Card::Tool { danger: true, .. }) => t!("Segure o botão para rodar · Esc recusa", "Hold the button to run · Esc decline"),
+        Some(Card::Tool { ask, rules, .. }) if k.approve.is_some() => {
+            let (yes, no) = verbs(&ask.tool);
+            let (yes, no) = (yes.to_lowercase(), no.to_lowercase());
+            return if rules.is_empty() { format!("1 {yes} · Esc {no}") } else { fmt(t!("1 {} · 2 sempre · Esc {}", "1 {} · 2 always · Esc {}"), &[&yes, &no]) };
         }
-        Some(Card::Tool { .. }) => "Enter recusa e manda o seu texto · Esc recusa",
-        None if s.chat.busy => "Esc interrompe · Enter põe na fila",
-        None if narrow => "/ comandos · Shift+Tab muda o modo",
-        None => "/ comandos · Shift+Tab muda o modo · Shift+Enter quebra linha",
+        Some(Card::Tool { .. }) => t!("Enter recusa e manda o seu texto · Esc recusa", "Enter decline and send your text · Esc decline"),
+        None if s.chat.busy => t!("Esc interrompe · Enter põe na fila", "Esc stop · Enter queue"),
+        None if narrow => t!("/ comandos · Shift+Tab muda o modo", "/ commands · Shift+Tab change mode"),
+        None => t!("/ comandos · Shift+Tab muda o modo · Shift+Enter quebra linha", "/ commands · Shift+Tab change mode · Shift+Enter new line"),
     };
     text.to_string()
 }
@@ -506,15 +538,15 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32, matches: &[&(String
     let has = !typed.trim().is_empty();
     let (txt, ph, accent) = (l.text(), l.text_tertiary(), l.accent);
     let placeholder = if s.sleeping {
-        "Escreva para acordar o Wooglet…"
+        t!("Escreva para acordar o Wooglet…", "Type to wake Wooglet…")
     } else if s.exited {
-        "Escreva para reabrir e continuar…"
+        t!("Escreva para reabrir e continuar…", "Type to reopen and continue…")
     } else {
         match s.chat.pending() {
-            Some(Card::Tool { .. }) => "Ou diga o que fazer em vez disso…",
-            Some(Card::Question { .. }) => "Ou responda com as suas palavras…",
-            Some(Card::Plan { .. }) => "O que mudar no plano?",
-            None => "Fala com o Wooglet…",
+            Some(Card::Tool { .. }) => t!("Ou diga o que fazer em vez disso…", "Or say what to do instead…"),
+            Some(Card::Question { .. }) => t!("Ou responda com as suas palavras…", "Or answer in your own words…"),
+            Some(Card::Plan { .. }) => t!("O que mudar no plano?", "What should change in the plan?"),
+            None => t!("Fala com o Wooglet…", "Talk to Wooglet…"),
         }
     };
     let k = keys(s, !has, matches);
@@ -562,9 +594,9 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32, matches: &[&(String
         // Parar = quadrado cheio (o glifo do Windows é vazado e parece caixa de seleção; DESIGN).
         let fg = l.text();
         let square = container(Space::new().width(10).height(10)).style(move |_| container::Style { background: Some(Background::Color(fg)), border: Border { radius: 2.0.into(), ..Border::default() }, ..Default::default() });
-        kit::tip(l, button(container(square).center(ui::CONTROL_H)).padding(0).on_press(Msg::Stop).style(kit::row_style(l)), "Interromper (Esc)")
+        kit::tip(l, button(container(square).center(ui::CONTROL_H)).padding(0).on_press(Msg::Stop).style(kit::row_style(l)), t!("Interromper (Esc)", "Stop (Esc)"))
     } else {
-        let tip = if s.chat.pending().is_some() { "Mandar no lugar (Enter)" } else { "Enviar (Enter)" };
+        let tip = if s.chat.pending().is_some() { t!("Mandar no lugar (Enter)", "Send instead (Enter)") } else { t!("Enviar (Enter)", "Send (Enter)") };
         kit::tip(l, kit::icon_button(l, icons::SEND, if has { l.accent } else { l.text_tertiary() }, has.then_some(Msg::Send)), tip)
     };
     let line = Row::new().spacing(ui::SPACE_XS).align_y(Alignment::End).push(container(editor).width(Length::Fill)).push(send).padding(Padding { top: 0.0, right: 4.0, bottom: 0.0, left: 8.0 });
@@ -577,7 +609,7 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32, matches: &[&(String
         border: Border { radius: ui::RADIUS_CONTROL.into(), width: 1.0, color: stroke },
         ..Default::default()
     });
-    let cost = if s.chat.cost_usd > 0.0 { format!("US$ {:.2}", s.chat.cost_usd).replace('.', ",") } else { String::new() };
+    let cost = if s.chat.cost_usd > 0.0 { format!("US$ {}", decimal(s.chat.cost_usd, 2)) } else { String::new() };
     let foot = Row::new().spacing(ui::GAP).push(container(ui::caption(l, hint_text).color(l.text_tertiary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true)).push(ui::caption(l, cost).color(l.text_tertiary()));
     Column::new().spacing(ui::SPACE_XS).push(field).push(foot).padding(Padding { top: 4.0, right: ui::LIST_INSET, bottom: ui::PAD, left: ui::LIST_INSET }).into()
 }
@@ -607,7 +639,7 @@ fn slash_popup<'a>(s: &'a Swamp, l: &Look, m: &[&'a (String, String)]) -> Option
 fn pretty_model(id: &str) -> String {
     let parts: Vec<&str> = id.trim_start_matches("claude-").split('-').collect();
     match parts.as_slice() {
-        [] | [""] => "Modelo padrão".into(),
+        [] | [""] => t!("Modelo padrão", "Default model").into(),
         [name, rest @ ..] => {
             let mut n = name.to_string();
             if let Some(c) = n.get_mut(0..1) {
@@ -628,12 +660,7 @@ fn header<'a>(s: &'a Swamp, l: &Look, w: f32) -> Element<'a, Msg> {
         Dot::Off => l.text_tertiary(),
     };
     let model = s.models.iter().find(|(v, _)| v != "default" && s.chat.model.contains(v.as_str())).map(|(_, n)| n.clone()).unwrap_or_else(|| pretty_model(&s.chat.model));
-    let mode = match s.chat.mode.as_str() {
-        "acceptEdits" => "Aceitar edições",
-        "plan" => "Plano",
-        "auto" => "Auto",
-        _ => "Padrão",
-    };
+    let mode = crate::island::mode_label(&s.chat.mode);
     let pill = |label: String, ic: Option<Icon>, m: Msg, plan: bool| {
         let mut r = Row::new().spacing(ui::SPACE_XS).align_y(Alignment::Center);
         if let Some(i) = ic {
@@ -646,9 +673,9 @@ fn header<'a>(s: &'a Swamp, l: &Look, w: f32) -> Element<'a, Msg> {
     // Estreita: o estado some (a bolinha continua dizendo a cor); larga: cortado, nunca empurra os controles.
     row = row.push(if w >= NARROW { Element::from(container(ui::caption(l, label).color(l.text_tertiary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true)) } else { Space::new().width(Length::Fill).into() });
     let row = row
-        .push(kit::tip(l, pill(model, None, Msg::Open(Menu::Model), false), "Modelo"))
-        .push(kit::tip(l, pill(mode.to_string(), (mode == "Auto").then_some(icons::BOLT), Msg::Open(Menu::Mode), mode == "Plano"), "Modo de permissão (Shift+Tab)"))
-        .push(kit::tip(l, kit::icon_button(l, icons::MORE, l.text_secondary(), Some(Msg::Open(Menu::More))), "Mais"));
+        .push(kit::tip(l, pill(model, None, Msg::Open(Menu::Model), false), t!("Modelo", "Model")))
+        .push(kit::tip(l, pill(mode.to_string(), (s.chat.mode == "auto").then_some(icons::BOLT), Msg::Open(Menu::Mode), s.chat.mode == "plan"), t!("Modo de permissão (Shift+Tab)", "Permission mode (Shift+Tab)")))
+        .push(kit::tip(l, kit::icon_button(l, icons::MORE, l.text_secondary(), Some(Msg::Open(Menu::More))), t!("Mais", "More")));
     container(row).padding(Padding { top: ui::PANEL_INSET, right: 8.0, bottom: 0.0, left: ui::PAD }).center_y(ui::HEADER_H + ui::PANEL_INSET).into()
 }
 

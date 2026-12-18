@@ -6,6 +6,7 @@ use crate::general::action;
 use crate::hold::{self, Target};
 use crate::projects::{self, Listing, Opener, Side};
 use crate::{Msg, Nilo, SHINE, SPIN};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::icons::{self, Icon};
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::text::Wrapping;
@@ -20,7 +21,7 @@ const FOLDER_ACTIONS_W: f32 = 3.0 * kit::ICON_BUTTON;
 const DETAIL_LABEL_W: f32 = 56.0;
 
 fn refresh<'a>(l: &Look, m: Option<Msg>) -> Element<'a, Msg> {
-    kit::tip(l, kit::icon_button(l, icons::REFRESH, l.text_secondary(), m), "Atualizar")
+    kit::tip(l, kit::icon_button(l, icons::REFRESH, l.text_secondary(), m), t!("Atualizar", "Refresh"))
 }
 
 fn one_line<'a>(t: iced::widget::Text<'a>) -> Element<'a, Msg> {
@@ -46,21 +47,21 @@ impl Nilo {
     pub(crate) fn docker_view(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let ready = self.wsl_ready();
         let meta = self.docker.count().filter(|n| ready && *n > 0).map(|n| match n {
-            1 => "1 ativo".to_owned(),
-            n => format!("{n} ativos"),
+            1 => t!("1 ativo", "1 running").to_owned(),
+            n => fmt(t!("{} ativos", "{} running"), &[&n]),
         })
         .map(|s| kit::meta(l, s));
         let head = kit::header(l, icons::APPS, "Containers", meta, ready.then(|| refresh(l, Some(Msg::Docker(docker::Msg::Retry)))));
-        let retry = || Some(action(l, icons::REFRESH, "Tentar de novo", Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_WIDE_W).into());
+        let retry = || Some(action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_WIDE_W).into());
         let body: Vec<Element<'_, Msg>> = if !ready {
-            vec![self.wsl_notice(l, "Ligue para ver os containers.")]
+            vec![self.wsl_notice(l, t!("Ligue para ver os containers.", "Turn it on to see the containers."))]
         } else {
             match &self.docker.state {
                 State::Loading => kit::skeleton_rows(l, self.phase(SHINE), 3, ui::ROW_H_2),
-                State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, "Docker não encontrado", ui::caption(l, "Instale o Docker na distro.").into(), retry())],
-                State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, "Docker parado", ui::caption(l, "O serviço não está rodando.").into(), retry())],
-                State::Failed(docker::Error::Other(e)) => vec![kit::notice(l, icons::WARNING, "Não deu para listar", ui::caption(l, e.as_str()).into(), retry())],
-                State::Ready(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, "Nenhum container", ui::caption(l, "Eles aparecem aqui quando forem criados.").into(), None)],
+                State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, t!("Docker não encontrado", "Docker not found"), ui::caption(l, t!("Instale o Docker na distro.", "Install Docker in the distro.")).into(), retry())],
+                State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, t!("Docker parado", "Docker stopped"), ui::caption(l, t!("O serviço não está rodando.", "The service isn't running.")).into(), retry())],
+                State::Failed(docker::Error::Other(e)) => vec![kit::notice(l, icons::WARNING, t!("Não deu para listar", "Couldn't list"), ui::caption(l, e.as_str()).into(), retry())],
+                State::Ready(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, t!("Nenhum container", "No containers"), ui::caption(l, t!("Eles aparecem aqui quando forem criados.", "They show up here once created.")).into(), None)],
                 State::Ready(v) => self.containers(l, v.as_slice()),
             }
         };
@@ -93,16 +94,16 @@ impl Nilo {
     /// Subcabeçalho de projeto do compose com ações: ▷ subir os parados, segurar ⏹ para parar todos.
     fn project_header<'a>(&'a self, l: &Look, project: &'a str, v: &'a [Container]) -> Element<'a, Msg> {
         let up = v.iter().filter(|c| c.running()).count();
-        let label = if project.is_empty() { "Sem projeto".to_owned() } else { format!("{project} · {up}/{}", v.len()) };
+        let label = if project.is_empty() { t!("Sem projeto", "No project").to_owned() } else { format!("{project} · {up}/{}", v.len()) };
         // Mesmas 2 colunas da direita das linhas (ação, seta): ▷ e ⏹ caem sob os ▷/⏹ dos containers.
         let mut cols: Vec<Element<'a, Msg>> = Vec::new();
         if !project.is_empty() && up < v.len() {
-            cols.push(kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Docker(docker::Msg::StartProject(project.to_owned())))), "Subir o projeto"));
+            cols.push(kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Docker(docker::Msg::StartProject(project.to_owned())))), t!("Subir o projeto", "Start the project")));
         }
         if !project.is_empty() && up > 0 {
             let t = Target::Project(project.to_owned());
             let p = hold::progress(self.hold.as_ref(), &t);
-            cols.push(hold::icon(l, icons::STOP, "Segure para parar o projeto", p, Msg::HoldStart(t), Msg::HoldEnd));
+            cols.push(hold::icon(l, icons::STOP, t!("Segure para parar o projeto", "Hold to stop the project"), p, Msg::HoldStart(t), Msg::HoldEnd));
         }
         while cols.len() < 2 {
             cols.push(Space::new().width(kit::ICON_BUTTON).into());
@@ -124,24 +125,24 @@ impl Nilo {
         };
         let running = c.running();
         let line2: Element<'a, Msg> = if stopping {
-            kit::busy(l, "Parando…", self.phase(SPIN))
+            kit::busy(l, t!("Parando…", "Stopping…"), self.phase(SPIN))
         } else if running {
             one_line(ui::caption(l, c.image.as_str()))
         } else {
-            one_line(ui::caption(l, format!("Parado · {}", c.image)).color(l.text_tertiary()))
+            one_line(ui::caption(l, fmt(t!("Parado · {}", "Stopped · {}"), &[&c.image])).color(l.text_tertiary()))
         };
         let mut r = Row::new().push(lead(ui::dot(color, ui::DOT))).push(two_lines(l, c.name.as_str(), line2)).spacing(ui::PAD).align_y(Alignment::Center);
         if !stopping && running && let Some(h) = c.ports.iter().find_map(|p| p.host) {
-            r = r.push(kit::tip(l, kit::chip(l, format!(":{h}"), true, Some(Msg::Docker(docker::Msg::Port(h)))), "Abrir no navegador"));
+            r = r.push(kit::tip(l, kit::chip(l, format!(":{h}"), true, Some(Msg::Docker(docker::Msg::Port(h)))), t!("Abrir no navegador", "Open in browser")));
         }
         r = r.push(if stopping {
             Element::from(Space::new().width(kit::ICON_BUTTON))
         } else if !running {
-            kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Docker(docker::Msg::Act(docker::Action::Start, c.id.clone())))), "Iniciar")
+            kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Docker(docker::Msg::Act(docker::Action::Start, c.id.clone())))), t!("Iniciar", "Start"))
         } else {
             let t = Target::Container(c.id.clone());
             let p = hold::progress(self.hold.as_ref(), &t);
-            hold::icon(l, icons::STOP, "Segure para parar", p, Msg::HoldStart(t), Msg::HoldEnd)
+            hold::icon(l, icons::STOP, t!("Segure para parar", "Hold to stop"), p, Msg::HoldStart(t), Msg::HoldEnd)
         });
         // Expandir na última coluna (como a seta das pastas).
         r = r.push(container(icons::icon(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, ui::ICON_SM, l.text_tertiary())).center(kit::ICON_BUTTON));
@@ -153,22 +154,22 @@ impl Nilo {
             Row::new().push(ui::caption(l, k).color(l.text_tertiary()).width(DETAIL_LABEL_W)).push(v).spacing(ui::GAP).align_y(Alignment::Center).into()
         };
         let val = |s: &'a str| one_line(ui::caption(l, s).color(l.text_secondary()));
-        let mut col = Column::new().push(field("Status", val(c.status.as_str()))).push(field("ID", val(&c.id[..12]))).push(field("Imagem", val(c.image.as_str()))).spacing(ui::SPACE_XS);
+        let mut col = Column::new().push(field("Status", val(c.status.as_str()))).push(field("ID", val(&c.id[..12]))).push(field(t!("Imagem", "Image"), val(c.image.as_str()))).spacing(ui::SPACE_XS);
         if !c.ports.is_empty() {
             let mut chips = Row::new().spacing(ui::SPACE_XS);
             for p in &c.ports {
                 chips = chips.push(match p.host {
-                    Some(h) => kit::tip(l, kit::chip(l, format!(":{h} → {}/{}", p.inner, p.proto), true, Some(Msg::Docker(docker::Msg::Port(h)))), "Abrir no navegador"),
+                    Some(h) => kit::tip(l, kit::chip(l, format!(":{h} → {}/{}", p.inner, p.proto), true, Some(Msg::Docker(docker::Msg::Port(h)))), t!("Abrir no navegador", "Open in browser")),
                     None => kit::chip(l, format!("{}/{}", p.inner, p.proto), false, None),
                 });
             }
-            col = col.push(field("Portas", chips.wrap().into()));
+            col = col.push(field(t!("Portas", "Ports"), chips.wrap().into()));
         }
         // Ações: logs (Windows Terminal) e reiniciar.
         let act = |i: Icon, label: &'static str, a: docker::Action| action(l, i, label, Some(Msg::Docker(docker::Msg::Act(a, c.id.clone()))), false).width(kit::BUTTON_W + 16.0);
         let mut btns = Row::new().push(act(icons::DOC, "Logs", docker::Action::Logs)).spacing(ui::GAP);
         if c.running() {
-            btns = btns.push(act(icons::RESTART, "Reiniciar", docker::Action::Restart));
+            btns = btns.push(act(icons::RESTART, t!("Reiniciar", "Restart"), docker::Action::Restart));
         }
         col = col.push(Space::new().height(ui::SPACE_XXS)).push(btns);
         container(col).padding(iced::Padding { left: ui::ROW_PAD + DETAIL_INDENT, right: ui::ROW_PAD, top: ui::SPACE_XS, bottom: ui::GAP }).into()
@@ -181,27 +182,27 @@ impl Nilo {
         let env = a.env.as_ref();
         // Estado no mesmo formato do WSL (bolinha + estado depois do título).
         let studio_state = match (env.map(|e| e.studio_exe.is_some()), a.studio) {
-            (_, true) => kit::status(l, l.accent, "Aberto"),
-            (Some(false), _) => kit::status(l, l.caution(), "Não encontrado"),
-            _ => kit::status(l, l.text_tertiary(), "Fechado"),
+            (_, true) => kit::status(l, l.accent, t!("Aberto", "Open")),
+            (Some(false), _) => kit::status(l, l.caution(), t!("Não encontrado", "Not found")),
+            _ => kit::status(l, l.text_tertiary(), t!("Fechado", "Closed")),
         };
-        let open = env.is_some_and(|e| e.studio_exe.is_some()).then(|| action(l, icons::PLAY, "Abrir", Some(Msg::Android(android::Msg::Studio)), false).width(kit::BUTTON_W).into());
+        let open = env.is_some_and(|e| e.studio_exe.is_some()).then(|| action(l, icons::PLAY, t!("Abrir", "Open"), Some(Msg::Android(android::Msg::Studio)), false).width(kit::BUTTON_W).into());
         let studio = kit::panel(l, kit::header(l, icons::DEV_TOOLS, "Android Studio", Some(studio_state), open), Vec::new());
         let on = a.on();
-        let meta = (on > 0).then(|| kit::meta(l, if on == 1 { "1 ligado".to_owned() } else { format!("{on} ligados") }));
-        let head = kit::header(l, icons::DEVICES, "Emuladores", meta, env.is_none_or(|e| e.sdk).then(|| refresh(l, Some(Msg::Android(android::Msg::Refresh)))));
+        let meta = (on > 0).then(|| kit::meta(l, if on == 1 { t!("1 ligado", "1 on").to_owned() } else { fmt(t!("{} ligados", "{} on"), &[&on]) }));
+        let head = kit::header(l, icons::DEVICES, t!("Emuladores", "Emulators"), meta, env.is_none_or(|e| e.sdk).then(|| refresh(l, Some(Msg::Android(android::Msg::Refresh)))));
         let body: Vec<Element<'_, Msg>> = match env {
             None => kit::skeleton_rows(l, self.phase(SHINE), 2, ui::ROW_H_2),
-            Some(e) if !e.sdk => vec![kit::notice(l, icons::WARNING, "Android SDK não encontrado", ui::caption(l, "Informe a pasta em android_sdk.").into(), Some(crate::general::open_config(l)))],
-            Some(android::Env { avds: Err(err), .. }) => vec![kit::notice(l, icons::WARNING, "Não deu para ler os emuladores", ui::caption(l, err.as_str()).into(), None)],
+            Some(e) if !e.sdk => vec![kit::notice(l, icons::WARNING, t!("Android SDK não encontrado", "Android SDK not found"), ui::caption(l, t!("Informe a pasta em android_sdk.", "Set the folder in android_sdk.")).into(), Some(crate::general::open_config(l)))],
+            Some(android::Env { avds: Err(err), .. }) => vec![kit::notice(l, icons::WARNING, t!("Não deu para ler os emuladores", "Couldn't read the emulators"), ui::caption(l, err.as_str()).into(), None)],
             Some(android::Env { avds: Ok(v), .. }) if v.is_empty() && a.running.is_empty() => {
-                vec![kit::notice(l, icons::INFO, "Nenhum emulador", ui::caption(l, "Crie um no Device Manager do Studio.").into(), None)]
+                vec![kit::notice(l, icons::INFO, t!("Nenhum emulador", "No emulators"), ui::caption(l, t!("Crie um no Device Manager do Studio.", "Create one in Studio's Device Manager.")).into(), None)]
             }
             Some(android::Env { avds: Ok(v), .. }) => {
                 let mut rows: Vec<Element<'_, Msg>> = v.iter().map(|avd| self.emulator_row(l, avd.name.as_str(), avd.display.as_str(), avd.api.map(|n| format!("API {n}")))).collect();
                 // Rodando sem AVD conhecido (pasta de AVDs diferente, nome não lido).
                 for r in a.running.iter().filter(|r| !v.iter().any(|x| x.name == r.name)) {
-                    let name = if r.name.is_empty() { r.serial.as_deref().unwrap_or("Emulador") } else { r.name.as_str() };
+                    let name = if r.name.is_empty() { r.serial.as_deref().unwrap_or(t!("Emulador", "Emulator")) } else { r.name.as_str() };
                     rows.push(self.emulator_row(l, name, name, r.serial.clone()));
                 }
                 rows
@@ -214,27 +215,27 @@ impl Nilo {
         let a = &self.android;
         let running = a.running.iter().find(|r| r.name == name || r.serial.as_deref() == Some(name));
         let busy = match (a.op(name), running) {
-            (Some(Op::Stopping), _) => Some("Desligando…"),
-            (Some(Op::Starting), _) | (None, Some(android::Running { booted: false, .. })) => Some("Iniciando…"),
+            (Some(Op::Stopping), _) => Some(t!("Desligando…", "Turning off…")),
+            (Some(Op::Starting), _) | (None, Some(android::Running { booted: false, .. })) => Some(t!("Iniciando…", "Starting…")),
             _ => None,
         };
         let on = busy.is_none() && running.is_some();
         let line2: Element<'a, Msg> = match (busy, on) {
             (Some(b), _) => kit::busy(l, b, self.phase(SPIN)),
             (None, true) => ui::caption(l, match detail {
-                Some(d) => format!("Ligado · {d}"),
-                None => "Ligado".to_owned(),
+                Some(d) => fmt(t!("Ligado · {}", "On · {}"), &[&d]),
+                None => t!("Ligado", "On").to_owned(),
             })
             .into(),
-            (None, false) => ui::caption(l, detail.map_or_else(|| "Parado".to_owned(), |d| format!("Parado · {d}"))).color(l.text_tertiary()).into(),
+            (None, false) => ui::caption(l, detail.map_or_else(|| t!("Parado", "Stopped").to_owned(), |d| fmt(t!("Parado · {}", "Stopped · {}"), &[&d]))).color(l.text_tertiary()).into(),
         };
         let act: Element<'a, Msg> = match (busy, running.and_then(|r| r.serial.clone())) {
             (None, Some(serial)) if on => {
                 let t = Target::Emulator(serial);
                 let p = hold::progress(self.hold.as_ref(), &t);
-                hold::icon(l, icons::POWER, "Segure para desligar", p, Msg::HoldStart(t), Msg::HoldEnd)
+                hold::icon(l, icons::POWER, t!("Segure para desligar", "Hold to turn off"), p, Msg::HoldStart(t), Msg::HoldEnd)
             }
-            (None, _) if !on => kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Android(android::Msg::Start(name.to_owned())))), "Ligar"),
+            (None, _) if !on => kit::tip(l, kit::icon_button(l, icons::PLAY, l.text_secondary(), Some(Msg::Android(android::Msg::Start(name.to_owned())))), t!("Ligar", "Turn on")),
             _ => Space::new().width(kit::ICON_BUTTON).into(),
         };
         // Bolinha de estado (como nos containers): o ícone de celular fica só no trilho.
@@ -247,8 +248,8 @@ impl Nilo {
         let p = &self.projects;
         let (win, wsl) = (projects::has(&self.cfg, Side::Windows), projects::has(&self.cfg, Side::Wsl));
         if !win && !wsl {
-            let head = kit::header(l, icons::LIBRARY, "Projetos", None, None);
-            return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, "Nenhuma pasta configurada", ui::caption(l, "Escolha em Opções › Pastas.").into(), Some(action(l, icons::SETTINGS, "Opções", Some(Msg::Tab(crate::Tab::Options)), false).width(kit::BUTTON_W).into()))], self.stretch)];
+            let head = kit::header(l, icons::LIBRARY, t!("Projetos", "Projects"), None, None);
+            return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, t!("Nenhuma pasta configurada", "No folders set"), ui::caption(l, t!("Escolha em Opções › Pastas.", "Choose them in Options › Folders.")).into(), Some(action(l, icons::SETTINGS, t!("Opções", "Options"), Some(Msg::Tab(crate::Tab::Options)), false).width(kit::BUTTON_W).into()))], self.stretch)];
         }
         let usable = p.side == Side::Windows || self.wsl_ready();
         let pm = |m: projects::Msg| Msg::Projects(m);
@@ -260,24 +261,24 @@ impl Nilo {
             out.push(switch);
         }
         let title = match (win && wsl, p.side) {
-            (true, _) => "Pastas",
-            (false, Side::Windows) => "Projetos · Windows",
-            (false, Side::Wsl) => "Projetos · WSL",
+            (true, _) => t!("Pastas", "Folders"),
+            (false, Side::Windows) => t!("Projetos · Windows", "Projects · Windows"),
+            (false, Side::Wsl) => t!("Projetos · WSL", "Projects · WSL"),
         };
         let head = kit::header(l, icons::LIBRARY, title, None, Some(refresh(l, usable.then_some(pm(projects::Msg::Refresh)))));
         let mut body: Vec<Element<'_, Msg>> = Vec::new();
         if !usable {
-            body.push(self.wsl_notice(l, "Ligue para ver as pastas da distro."));
+            body.push(self.wsl_notice(l, t!("Ligue para ver as pastas da distro.", "Turn it on to see the distro's folders.")));
         } else {
             body.push(self.breadcrumb(l));
             body.push(kit::divider(l));
             match &p.list {
                 Listing::Idle | Listing::Loading => body.extend(kit::skeleton_rows(l, self.phase(SHINE), 4, ui::ROW_H_1)),
                 Listing::Failed(e) => {
-                    let back = (!p.segs().is_empty()).then(|| action(l, icons::HOME, "Início", Some(pm(projects::Msg::Crumb(0))), false).width(kit::BUTTON_W).into());
-                    body.push(kit::notice(l, icons::WARNING, "Não deu para abrir a pasta", ui::caption(l, e.as_str()).into(), back));
+                    let back = (!p.segs().is_empty()).then(|| action(l, icons::HOME, t!("Início", "Home"), Some(pm(projects::Msg::Crumb(0))), false).width(kit::BUTTON_W).into());
+                    body.push(kit::notice(l, icons::WARNING, t!("Não deu para abrir a pasta", "Couldn't open the folder"), ui::caption(l, e.as_str()).into(), back));
                 }
-                Listing::Ready(v) if v.is_empty() => body.push(kit::notice(l, icons::INFO, "Pasta vazia", ui::caption(l, "Nenhuma subpasta aqui.").into(), None)),
+                Listing::Ready(v) if v.is_empty() => body.push(kit::notice(l, icons::INFO, t!("Pasta vazia", "Empty folder"), ui::caption(l, t!("Nenhuma subpasta aqui.", "No subfolders here.")).into(), None)),
                 Listing::Ready(v) => body.extend(v.iter().enumerate().map(|(i, e)| self.folder_row(l, i, e))),
             }
         }
@@ -291,11 +292,11 @@ impl Nilo {
         let segs = p.segs();
         let pm = |m: projects::Msg| Msg::Projects(m);
         let root = match p.side {
-            Side::Windows => std::path::Path::new(&self.cfg.projects).file_name().and_then(|s| s.to_str()).unwrap_or("projetos"),
+            Side::Windows => std::path::Path::new(&self.cfg.projects).file_name().and_then(|s| s.to_str()).unwrap_or(t!("projetos", "projects")),
             Side::Wsl => self.cfg.projects_wsl.trim_end_matches('/').rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("/"),
         };
         let back = (!segs.is_empty()).then(|| pm(projects::Msg::Crumb(segs.len() - 1)));
-        let mut row = Row::new().push(kit::tip(l, kit::icon_button(l, icons::BACK, l.text_secondary(), back), "Voltar")).spacing(ui::SPACE_XXS).align_y(Alignment::Center);
+        let mut row = Row::new().push(kit::tip(l, kit::icon_button(l, icons::BACK, l.text_secondary(), back), t!("Voltar", "Back"))).spacing(ui::SPACE_XXS).align_y(Alignment::Center);
         // Nível k (0 = raiz); mostra a raiz e os 2 últimos, com "…" no meio.
         let names: Vec<&str> = std::iter::once(root).chain(segs.iter().map(String::as_str)).collect();
         let last = names.len() - 1;

@@ -2,6 +2,7 @@
 //! `docker ps` só depois de um evento (agrupado em [`DEBOUNCE`]). Só roda com o WSL ligado; o processo
 //! vivo mantém o WSL acordado (não desliga por ociosidade; "segure para desligar" funciona).
 use crate::actions;
+use frog_devland_i18n::t;
 use iced::futures::{SinkExt, StreamExt};
 use std::io::{BufRead, Read};
 use std::sync::{Arc, Mutex};
@@ -204,11 +205,11 @@ fn classify(msg: &str) -> Error {
     if m.contains("cannot connect to the docker daemon") || m.contains("is the docker daemon running") {
         Error::Down
     } else if m.contains("permission denied") {
-        Error::Other("Sem permissão no socket do Docker (adicione seu usuário ao grupo docker).".into())
+        Error::Other(t!("Sem permissão no socket do Docker (adicione seu usuário ao grupo docker).", "No permission on the Docker socket (add your user to the docker group).").into())
     } else if m.contains("execvpe") || m.contains("no such file") || m.contains("not found") {
         Error::Missing
     } else {
-        let first = msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("erro desconhecido");
+        let first = msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(t!("erro desconhecido", "unknown error"));
         Error::Other(first.chars().take(120).collect())
     }
 }
@@ -307,7 +308,7 @@ fn watch(key: &(String, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> 
             let send = |m: Msg| iced::futures::executor::block_on(tx.clone().send(m)).is_ok();
             let gone = || stop.load(std::sync::atomic::Ordering::SeqCst);
             let Some(wsl) = actions::wsl_exe() else {
-                send(Msg::Listed(Err(Error::Other("wsl.exe não encontrado".into()))));
+                send(Msg::Listed(Err(Error::Other(t!("wsl.exe não encontrado", "wsl.exe not found").into()))));
                 return;
             };
             let first = list(&wsl, &distro);

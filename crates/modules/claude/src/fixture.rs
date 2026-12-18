@@ -4,6 +4,7 @@ use crate::data::{Alerts, SessionRow, Usage};
 use crate::settings::Line;
 use crate::{Claude, Place, STEPS, STEP_CONFIRM, Shown, WslSide};
 use claude_status::{Status, Window};
+use frog_devland_i18n::t;
 use std::path::PathBuf;
 
 /// `AAAA-MM-DDTHH:MM:SSZ` → Unix (s); só com datas válidas escritas aqui.
@@ -80,7 +81,7 @@ impl Claude {
                 cwd: PathBuf::from(f.cwd),
                 model: f.model.into(),
                 last: now - f.ago * 60,
-                when: self.when(now - f.ago * 60, now),
+                when: self.moment(now - f.ago * 60, now),
                 wsl: f.wsl,
                 live: f.live,
                 pinned: f.pinned,
@@ -100,7 +101,12 @@ impl Claude {
             5 => {
                 self.line = Some(Err("expected `,` or `}` at line 12 column 3".into()));
                 self.errors = 1;
-                self.error = Some(Shown { n: 1, place: Place::Sessions, title: "Não deu para retomar a sessão", detail: "claude.exe não encontrado: informe o caminho em nilo.claude na config.".into() });
+                self.error = Some(Shown {
+                    n: 1,
+                    place: Place::Sessions,
+                    title: t!("Não deu para retomar a sessão", "Couldn't resume the session"),
+                    detail: t!("claude.exe não encontrado: informe o caminho em nilo.claude na config.", "claude.exe not found: set its path in nilo.claude in the config.").into(),
+                });
             }
             _ => {}
         }
@@ -123,7 +129,7 @@ mod tests {
         let u = c.usage.clone().expect("sessões");
         assert_eq!((u.sessions.len(), u.sessions.iter().filter(|s| s.pinned).count(), u.sessions.iter().filter(|s| s.live.is_some()).count()), (6, 2, 1));
         assert!(!c.animating(), "nada animando");
-        assert_eq!(u.sessions[2].when, "14:29");
+        assert_eq!(u.sessions[2].when.map(crate::data::When::text).as_deref(), Some("14:29"));
         assert_eq!(c.when(c.status.as_ref().and_then(|s| s.five_hour).map_or(0, |w| w.resets_at), c.now()), "17:00");
         c.fixture("outro");
         assert_eq!(c.usage.as_ref(), Some(&u), "mesmo resultado (cenário desconhecido = base)");

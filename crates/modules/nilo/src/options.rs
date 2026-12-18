@@ -4,6 +4,7 @@
 //! (`frog_devland_config::edit`, comentários preservados); o hot-reload aplica.
 use crate::actions;
 use frog_devland_config::edit::Change;
+use frog_devland_i18n::{fmt, t};
 use iced::Task;
 use std::path::PathBuf;
 
@@ -200,7 +201,7 @@ fn register_mcp(exe: &std::path::Path, port: u16) -> Result<(), String> {
     if ok {
         return Ok(());
     }
-    let msg = String::from_utf8_lossy(if err.is_empty() { &out } else { &err }).lines().find(|l| !l.trim().is_empty()).unwrap_or("falhou").chars().take(120).collect::<String>();
+    let msg = String::from_utf8_lossy(if err.is_empty() { &out } else { &err }).lines().find(|l| !l.trim().is_empty()).unwrap_or(t!("falhou", "failed")).chars().take(120).collect::<String>();
     Err(msg)
 }
 
@@ -276,7 +277,7 @@ impl Options {
             }
             Msg::AutostartSet(Ok(on)) => self.autostart = Some(on),
             Msg::AutostartSet(Err(e)) => {
-                self.error = Some(format!("Iniciar com o Windows: {e}"));
+                self.error = Some(fmt(t!("Iniciar com o Windows: {}", "Start with Windows: {}"), &[&e]));
                 self.autostart = Some(frog_devland_win::registry::autostart_enabled());
             }
             Msg::Set(c) => return self.save(c),
@@ -295,7 +296,7 @@ impl Options {
                 };
                 return actions::bg(move || {
                     let _com = frog_devland_win::launch::com_sta();
-                    let title = if f == Folder::Windows { "Pasta de projetos (Windows)" } else { "Pasta de projetos (WSL)" };
+                    let title = if f == Folder::Windows { t!("Pasta de projetos (Windows)", "Projects folder (Windows)") } else { t!("Pasta de projetos (WSL)", "Projects folder (WSL)") };
                     Msg::Picked(f, frog_devland_win::tools::pick_folder(title, start.as_deref()))
                 });
             }
@@ -303,7 +304,7 @@ impl Options {
             Msg::Picked(Folder::Windows, Some(p)) => return self.save(Change::NiloText("projects", p.to_string_lossy().into_owned())),
             Msg::Picked(Folder::Wsl, Some(p)) => match linux_path(&p, &cfg.distro) {
                 Some(lin) => return self.save(Change::NiloText("projects_wsl", lin)),
-                None => self.error = Some(format!("Escolha uma pasta dentro de \\\\wsl.localhost\\{}", cfg.distro)),
+                None => self.error = Some(fmt(t!("Escolha uma pasta dentro de \\\\wsl.localhost\\{}", "Choose a folder inside \\\\wsl.localhost\\{}"), &[&cfg.distro])),
             },
             Msg::RegisterMcp(exe, port) => {
                 self.registering = true;

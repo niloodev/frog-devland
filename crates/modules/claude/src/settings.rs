@@ -2,6 +2,7 @@
 //! `frog-statusline.exe`. Só a chave `statusLine` muda; o resto do arquivo fica como está (ordem das chaves
 //! mantida). Antes de ligar, o arquivo inteiro vai para `settings<tag>.backup.json` e a status line anterior
 //! para `previous-statusline<tag>.json`, em `%LOCALAPPDATA%\<app>\claude` (desligar a devolve).
+use frog_devland_i18n::{fmt, t};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -71,7 +72,7 @@ pub fn command(exe: &Path) -> String {
 
 /// Põe a nossa status line; devolve a anterior (para guardar).
 pub fn install(v: &mut Value, cmd: &str) -> Result<Option<Value>, String> {
-    let obj = v.as_object_mut().ok_or("settings.json não é um objeto")?;
+    let obj = v.as_object_mut().ok_or(t!("settings.json não é um objeto", "settings.json isn't an object"))?;
     let mut line = Map::new();
     line.insert("type".into(), Value::String("command".into()));
     line.insert("command".into(), Value::String(cmd.into()));
@@ -81,7 +82,7 @@ pub fn install(v: &mut Value, cmd: &str) -> Result<Option<Value>, String> {
 
 /// Tira a nossa e devolve a anterior (se havia).
 pub fn remove(v: &mut Value, previous: Option<Value>) -> Result<(), String> {
-    let obj = v.as_object_mut().ok_or("settings.json não é um objeto")?;
+    let obj = v.as_object_mut().ok_or(t!("settings.json não é um objeto", "settings.json isn't an object"))?;
     match previous {
         Some(p) if !p.is_null() => {
             obj.insert("statusLine".into(), p);
@@ -114,18 +115,18 @@ pub fn read(p: &Path) -> Result<(Value, String), String> {
     match std::fs::metadata(p) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Value::Object(Map::new()), String::new())),
         Err(e) => return Err(e.to_string()),
-        Ok(m) if m.len() > MAX_SETTINGS => return Err("settings.json grande demais".into()),
+        Ok(m) if m.len() > MAX_SETTINGS => return Err(t!("settings.json grande demais", "settings.json is too large").into()),
         Ok(_) => {}
     }
     let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_str(&text).map_err(|e| format!("settings.json inválido: {e}"))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| fmt(t!("settings.json inválido: {}", "invalid settings.json: {}"), &[&e]))?;
     Ok((v, text))
 }
 
 /// Grava (tmp + rename ao lado). Se o `settings.json` é um link (dotfiles), grava no alvo e o link fica.
 fn write(p: &Path, text: &str) -> Result<(), String> {
     let target = match std::fs::symlink_metadata(p) {
-        Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(p).map_err(|e| format!("link do settings.json: {e}"))?,
+        Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(p).map_err(|e| fmt(t!("link do settings.json: {}", "settings.json link: {}"), &[&e]))?,
         _ => p.to_path_buf(),
     };
     let tmp = target.with_extension("json.devland.tmp");
@@ -150,17 +151,17 @@ pub struct Target {
 pub fn exe() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(claude_status::EXE);
     if !exe.is_file() {
-        return Err(format!("{} não encontrado ao lado do Frog Devland", claude_status::EXE));
+        return Err(fmt(t!("{} não encontrado ao lado do Frog Devland", "{} not found next to Frog Devland"), &[&claude_status::EXE]));
     }
     if !shell_safe(&exe.to_string_lossy()) {
-        return Err("a pasta do Frog Devland tem caracteres que a status line não aceita ($, %, !, aspas)".into());
+        return Err(t!("a pasta do Frog Devland tem caracteres que a status line não aceita ($, %, !, aspas)", "the Frog Devland folder has characters the status line doesn't accept ($, %, !, quotes)").into());
     }
     Ok(exe)
 }
 
 /// O do Windows (`~/.claude/settings.json`).
 pub fn windows() -> Result<Target, String> {
-    Ok(Target { settings: path().ok_or("pasta do usuário indisponível")?, command: command(&exe()?), tag: String::new() })
+    Ok(Target { settings: path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?, command: command(&exe()?), tag: String::new() })
 }
 
 /// Sufixo dos arquivos guardados do WSL (por distro: trocar de distro não devolve a status line errada).
@@ -171,13 +172,13 @@ pub fn wsl_tag(distro: &str) -> String {
 /// O do WSL (`home` = `~/.claude` da distro, pelo `\\wsl.localhost`): o exe do Windows roda pelo interop.
 /// Aspas simples: o `sh` não expande nada dentro delas.
 pub fn wsl(home: &Path, distro: &str) -> Result<Target, String> {
-    let mnt = crate::data::wsl::mnt_path(&exe()?).ok_or("o Frog Devland precisa estar numa unidade local")?;
+    let mnt = crate::data::wsl::mnt_path(&exe()?).ok_or(t!("o Frog Devland precisa estar numa unidade local", "Frog Devland needs to be on a local drive"))?;
     Ok(Target { settings: home.join("settings.json"), command: format!("'{mnt}'{}", frog_devland_win::app::instance_suffix()), tag: wsl_tag(distro) })
 }
 
 /// O `settings.json` do Claude Code é um só para todas as instâncias: a de teste nunca o grava (ADR 0005).
 fn test_instance_guard() -> Result<(), String> {
-    if frog_devland_win::app::is_default() { Ok(()) } else { Err("a instância de teste não mexe na status line do Claude Code".into()) }
+    if frog_devland_win::app::is_default() { Ok(()) } else { Err(t!("a instância de teste não mexe na status line do Claude Code", "the test instance doesn't touch the Claude Code status line").into()) }
 }
 
 /// Liga: backup, guarda a anterior, grava. Já é a nossa noutro caminho (app movido): só troca o comando.

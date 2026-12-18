@@ -297,7 +297,7 @@ impl App {
                 _ if !self.loaded.config.mcp.enabled => None,
                 Some(Ok(p)) => Some(Ok(*p)),
                 Some(Err(e)) => Some(Err(e.clone())),
-                None => Some(Err("subindo…".into())),
+                None => Some(Err(frog_devland_i18n::t!("subindo…", "starting…").into())),
             },
             mode: match t.mode {
                 Mode::System => "system",

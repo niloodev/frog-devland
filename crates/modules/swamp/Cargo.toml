@@ -12,6 +12,7 @@ frog-devland-win.workspace = true
 frog-devland-ui.workspace = true
 claude-status.workspace = true
 nilo.workspace = true
+frog-devland-i18n.workspace = true
 
 [lints]
 workspace = true

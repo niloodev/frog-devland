@@ -2,6 +2,7 @@
 //! Processos (todos, agrupados por `.exe`; segurar encerra o grupo) e Serviços (iniciar/parar, UAC se
 //! preciso). Pesquisa com teclado só enquanto digita. Ícones e descrições: fora da UI, só à vista, em cache.
 use crate::actions;
+use frog_devland_i18n::t;
 use frog_devland_win::RawHwnd;
 use frog_devland_win::appicon::Rgba;
 use frog_devland_win::apps::{AppWindow, WindowOp};
@@ -460,16 +461,16 @@ impl Procs {
             let Some((min, max)) = frog_devland_win::apps::state(h, wpid) else { return Msg::Picked(h, 0) };
             let act = |id, label: &str, enabled| Item::Action { id, label: label.to_owned(), enabled };
             let items = [
-                act(menu_id::ACTIVATE, "Trazer para frente", true),
+                act(menu_id::ACTIVATE, t!("Trazer para frente", "Bring to front"), true),
                 Item::Separator,
-                act(menu_id::MINIMIZE, "Minimizar", !min),
-                if max || min { act(menu_id::RESTORE, "Restaurar", true) } else { act(menu_id::MAXIMIZE, "Maximizar", true) },
+                act(menu_id::MINIMIZE, t!("Minimizar", "Minimize"), !min),
+                if max || min { act(menu_id::RESTORE, t!("Restaurar", "Restore"), true) } else { act(menu_id::MAXIMIZE, t!("Maximizar", "Maximize"), true) },
                 Item::Separator,
-                act(menu_id::NEW, "Nova janela", has_exe && !uwp),
-                act(menu_id::LOCATION, "Abrir local do arquivo", has_exe),
+                act(menu_id::NEW, t!("Nova janela", "New window"), has_exe && !uwp),
+                act(menu_id::LOCATION, t!("Abrir local do arquivo", "Open file location"), has_exe),
                 Item::Separator,
-                act(menu_id::CLOSE, "Fechar janela", true),
-                act(menu_id::KILL, "Encerrar processo", killable),
+                act(menu_id::CLOSE, t!("Fechar janela", "Close window"), true),
+                act(menu_id::KILL, t!("Encerrar processo", "End process"), killable),
             ];
             Msg::Picked(h, frog_devland_win::menu::popup(&items, Some(menu_id::ACTIVATE), menu_dark(mode)).unwrap_or(0))
         })
@@ -489,10 +490,10 @@ impl Procs {
         actions::menu(Msg::TrayPicked(pid, 0), move || {
             let act = |id, label: &str, enabled| Item::Action { id, label: label.to_owned(), enabled };
             let items = [
-                act(menu_id::NEW, "Abrir", local),
-                act(menu_id::LOCATION, "Abrir local do arquivo", local),
+                act(menu_id::NEW, t!("Abrir", "Open"), local),
+                act(menu_id::LOCATION, t!("Abrir local do arquivo", "Open file location"), local),
                 Item::Separator,
-                act(menu_id::KILL, "Encerrar processo", killable),
+                act(menu_id::KILL, t!("Encerrar processo", "End process"), killable),
             ];
             let id = frog_devland_win::menu::popup(&items, local.then_some(menu_id::NEW), menu_dark(mode)).unwrap_or(0);
             Msg::TrayPicked(pid, id)
@@ -659,7 +660,7 @@ impl Procs {
             }
             Msg::Killed(denied) => {
                 if denied > 0 {
-                    self.error = Some(("Sem permissão: roda como administrador".to_owned(), Instant::now()));
+                    self.error = Some((t!("Sem permissão: roda como administrador", "Access denied: it runs as administrator").to_owned(), Instant::now()));
                 }
             }
         }

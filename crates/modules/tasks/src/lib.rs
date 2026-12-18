@@ -10,6 +10,7 @@ mod menus;
 mod panel;
 pub mod store;
 
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::Look;
 use iced::widget::{image, text_editor};
 use iced::{Element, Subscription, Task};
@@ -49,9 +50,9 @@ fn bg(name: &'static str, f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg>
             let _ = tx.send(f());
         });
         if ok.is_err() {
-            return Msg::Error("thread indisponível".into());
+            return Msg::Error(t!("thread indisponível", "thread unavailable").into());
         }
-        rx.await.unwrap_or(Msg::Error("thread caiu".into()))
+        rx.await.unwrap_or(Msg::Error(t!("thread caiu", "thread crashed").into()))
     })
 }
 
@@ -99,8 +100,10 @@ impl Edit {
     }
 }
 
-/// Título de uma tarefa criada antes de alguém escrever.
-const UNTITLED: &str = "Sem título";
+/// Título de uma tarefa criada antes de alguém escrever (no idioma de agora).
+fn untitled() -> &'static str {
+    t!("Sem título", "Untitled")
+}
 
 /// Filtros do quadro.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -368,7 +371,7 @@ impl Tasks {
             _ => false,
         };
         let back = if leaves && self.store.is_some() { self.update(Msg::Back) } else { Task::none() };
-        let Some(s) = self.store.as_mut() else { return (Err("tarefas ainda carregando".into()), Task::none()) };
+        let Some(s) = self.store.as_mut() else { return (Err(t!("tarefas ainda carregando", "tasks still loading").into()), Task::none()) };
         // Imagens só da tarefa excluída (ou das tarefas da coluna/quadro excluídos) saem do disco depois.
         let before = deleted_images(s, &op);
         // Só o que mexe em descrição, quadro aberto ou exclui algo muda capas/imagens.
@@ -491,7 +494,7 @@ impl Tasks {
         let Some(id) = self.draft.take() else { return Task::none() };
         let blank = self.store.as_ref().is_some_and(|s| {
             s.task_pos(id).is_some_and(|(_, c, _)| c == 0)
-                && s.task(id).is_some_and(|t| t.title == UNTITLED && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
+                && s.task(id).is_some_and(|t| t.title == untitled() && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
         });
         if blank { self.apply(Op::DeleteTask { task: id }).1 } else { Task::none() }
     }
@@ -569,7 +572,7 @@ impl Tasks {
         let (text, warn) = merge_body(text, &saved, &now);
         let (r, t) = self.apply(Op::UpdateTask { task: id, title: None, body: Some(text), labels: None, priority: None, due: None });
         if warn && r.is_ok() {
-            return Task::batch([t, self.fail("A descrição mudou enquanto você editava: as duas versões ficaram".into())]);
+            return Task::batch([t, self.fail(t!("A descrição mudou enquanto você editava: as duas versões ficaram", "The description changed while you were editing: both versions were kept").into())]);
         }
         t
     }
@@ -597,7 +600,7 @@ impl Tasks {
                 self.saving = false;
                 if let Err(e) = r {
                     self.dirty = true;
-                    return self.fail(format!("gravar tarefas: {e}"));
+                    return self.fail(fmt(t!("gravar tarefas: {}", "saving tasks: {}"), &[&e]));
                 }
                 if self.dirty && !self.save_wait {
                     self.save_wait = true;
@@ -681,7 +684,7 @@ impl Tasks {
             Msg::NewTop => {
                 let Some(col) = self.store.as_ref().and_then(Store::active_board).and_then(|b| b.columns.first()).map(|c| c.id) else { return Task::none() };
                 let back = self.update(Msg::Back);
-                let (r, t) = self.apply(Op::CreateTask { column: col, title: UNTITLED.into(), body: None, index: Some(0), labels: None, priority: None, due: None });
+                let (r, t) = self.apply(Op::CreateTask { column: col, title: untitled().into(), body: None, index: Some(0), labels: None, priority: None, due: None });
                 if let Ok(id) = r {
                     let o = self.update(Msg::Open(id));
                     self.draft = Some(id);
@@ -771,7 +774,7 @@ impl Tasks {
                 }
             }
             Msg::Pasted(Ok(None)) => {}
-            Msg::Pasted(Err(e)) => return self.fail(format!("colar imagem: {e}")),
+            Msg::Pasted(Err(e)) => return self.fail(fmt(t!("colar imagem: {}", "pasting image: {}"), &[&e])),
             Msg::ImageLoaded(k, h) => {
                 if self.pending.remove(&k) {
                     match h {

@@ -31,8 +31,9 @@ use frog_devland_ui::kit::{self, Badge};
 use frog_devland_ui::{self as ui, Look};
 use frog_devland_win::sysinfo::{Apps, Sample, Sampler, Wsl};
 use hold::{Hold, Target};
-use iced::futures::{SinkExt, StreamExt};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::icons;
+use iced::futures::{SinkExt, StreamExt};
 use iced::widget::{Column, Row, sensor};
 use iced::{Element, Length, Subscription, Task};
 use std::time::{Duration, Instant};
@@ -559,8 +560,8 @@ impl Nilo {
                     let fell: Vec<String> = before.into_iter().filter(|(id, _)| !ours.contains(id) && !now.iter().any(|c| &c.id == id && c.running())).map(|(_, n)| n).collect();
                     match fell.len() {
                         0 => {}
-                        1 => self.notify("Container parou", format!("{} não está mais rodando.", fell[0])),
-                        n => self.notify("Containers pararam", format!("{n} pararam: {}.", fell.join(", "))),
+                        1 => self.notify(t!("Container parou", "Container stopped"), fmt(t!("{} não está mais rodando.", "{} is no longer running."), &[&fell[0]])),
+                        n => self.notify(t!("Containers pararam", "Containers stopped"), fmt(t!("{} pararam: {}.", "{} stopped: {}."), &[&n, &fell.join(", ")])),
                     }
                 }
             }
@@ -578,7 +579,7 @@ impl Nilo {
                 let t = self.android.update(m, &self.cfg).map(Msg::Android);
                 let ready: Vec<String> = self.android.running.iter().filter(|r| r.booted && waiting.contains(&r.name)).map(|r| r.name.clone()).collect();
                 for n in ready {
-                    self.notify("Emulador pronto", format!("{} terminou de iniciar.", if n.is_empty() { "O emulador" } else { n.as_str() }));
+                    self.notify(t!("Emulador pronto", "Emulator ready"), fmt(t!("{} terminou de iniciar.", "{} finished starting."), &[&if n.is_empty() { t!("O emulador", "The emulator") } else { n.as_str() }]));
                 }
                 if self.tab == Tab::Cleanup {
                     return Task::batch([t, self.cleanup_avds()]);
@@ -655,7 +656,7 @@ impl Nilo {
         let age = |t: Instant| now.saturating_duration_since(t);
         // Notificação: o WSL desligou sem ser pela ilha (ociosidade, `wsl --shutdown` em outro lugar).
         if self.last.is_some_and(|l| l.wsl.running) && !s.wsl.running && !matches!(self.wsl_op, WslOp::Stopping(_)) {
-            self.notify("WSL desligado", format!("A VM do WSL ({}) parou.", self.cfg.distro));
+            self.notify(t!("WSL desligado", "WSL turned off"), fmt(t!("A VM do WSL ({}) parou.", "The WSL VM ({}) stopped."), &[&self.cfg.distro]));
         }
         self.wsl_op = match self.wsl_op {
             WslOp::Stopping(t) if !s.wsl.running || age(t) > SHUTDOWN_TIMEOUT => WslOp::Idle,
@@ -827,13 +828,13 @@ impl Nilo {
         // Desenvolvimento: ponto de destaque com o WSL ou um emulador ligado.
         let dev = if self.wsl().running || self.android.on() > 0 { Badge::Dot(l.accent) } else { Badge::None };
         let items = [
-            (icons::HOME, "Geral", Badge::None),
-            (icons::CODE, "Desenvolvimento", dev),
-            (icons::LIBRARY, "Projetos", Badge::None),
+            (icons::HOME, t!("Geral", "General"), Badge::None),
+            (icons::CODE, t!("Desenvolvimento", "Development"), dev),
+            (icons::LIBRARY, t!("Projetos", "Projects"), Badge::None),
             (icons::PACKAGE, "Docker", docker),
-            (icons::CHIP, "Processos", Badge::None),
-            (icons::DELETE, "Limpeza", Badge::None),
-            (icons::SETTINGS, "Opções", Badge::None),
+            (icons::CHIP, t!("Processos", "Processes"), Badge::None),
+            (icons::DELETE, t!("Limpeza", "Cleanup"), Badge::None),
+            (icons::SETTINGS, t!("Opções", "Options"), Badge::None),
         ];
         let rail = kit::rail(l, &items, RAIL_FOOTER, tab_index(self.tab), self.tab_pos(), |i| Msg::Tab(TABS[i]));
         let panels = match self.tab {
@@ -1060,10 +1061,11 @@ fn pct(x: f32) -> String {
     format!("{}%", (x.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
 
-/// GiB com uma casa e vírgula ("14,5"); só o número.
+/// GiB com uma casa no separador do idioma ("14,5" em pt-BR, "14.5" em inglês); só o número.
 fn gib_n(b: u64) -> String {
     let tenths = (b as f64 / (1u64 << 30) as f64 * 10.0).round() as u64;
-    format!("{},{}", tenths / 10, tenths % 10)
+    let sep = if frog_devland_i18n::lang() == frog_devland_i18n::Lang::En { '.' } else { ',' };
+    format!("{}{sep}{}", tenths / 10, tenths % 10)
 }
 
 /// GiB com unidade ("31,7 GB").

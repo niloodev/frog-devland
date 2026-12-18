@@ -2,6 +2,7 @@
 //! relógio parado (fases em 0), nada carregando nem "segurando". Por ora só o cenário `base`.
 use crate::{HISTORY, Nilo, Port, Ring, WslOp, tab_index};
 use crate::{android, cleanup, dev, docker, options, procs, projects};
+use frog_devland_i18n::{decimal, t};
 use frog_devland_win::procs::Proc;
 use frog_devland_win::services::{Service, State as SvcState};
 use frog_devland_win::sysinfo::{Apps, Sample, Wsl};
@@ -211,8 +212,9 @@ fn cleanup_state() -> cleanup::Cleanup {
     c.last_text = Some(cleanup::last_line(&last, NOW));
     c.claude = Some(path(r"C:\Users\dev\.local\bin\claude.exe"));
     c.avds = Some(vec![("Medium_Tablet_API_34".into(), 6_549_825_126), ("Pixel_8_API_35".into(), 10_522_669_875)]);
-    let row = |kind, size: &str| cleanup::DfRow { kind, size: size.into() };
-    c.docker = Some(Ok(vec![row("Imagens", "12,4 GB"), row("Containers", "184,2 MB"), row("Volumes", "3,8 GB"), row("Cache de build", "2,6 GB")]));
+    // Rótulos e tamanhos como o `parse_df_line` monta (no idioma da interface).
+    let row = |kind, n: f64, unit: &str| cleanup::DfRow { kind, size: format!("{} {unit}", decimal(n, 1)) };
+    c.docker = Some(Ok(vec![row(t!("Imagens", "Images"), 12.4, "GB"), row("Containers", 184.2, "MB"), row("Volumes", 3.8, "GB"), row(t!("Cache de build", "Build cache"), 2.6, "GB")]));
     c
 }
 

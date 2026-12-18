@@ -11,6 +11,7 @@ mod watch;
 
 use claude_status::{Status, Window};
 use data::{Alerts, Kind, Usage};
+use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::Look;
 use iced::{Element, Subscription, Task};
 use settings::Line;
@@ -186,9 +187,9 @@ fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
             let _ = tx.send(f());
         });
         if ok.is_err() {
-            return Msg::Error(Place::Limits, "Não deu para ler os dados", "thread indisponível".into());
+            return Msg::Error(Place::Limits, t!("Não deu para ler os dados", "Couldn't read the data"), t!("thread indisponível", "thread unavailable").into());
         }
-        rx.await.unwrap_or(Msg::Error(Place::Limits, "Não deu para ler os dados", "thread caiu".into()))
+        rx.await.unwrap_or(Msg::Error(Place::Limits, t!("Não deu para ler os dados", "Couldn't read the data"), t!("thread caiu", "thread crashed").into()))
     })
 }
 
@@ -222,7 +223,7 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
 }
 
 fn read_line() -> Result<Line, String> {
-    let p = settings::path().ok_or("pasta do usuário indisponível")?;
+    let p = settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?;
     settings::read(&p).map(|(v, _)| settings::state(&v))
 }
 
@@ -296,13 +297,18 @@ impl Claude {
         self.frozen_at().unwrap_or_else(data::now)
     }
 
-    /// [`data::when`] para a tela; com dados fixos, em UTC (o mesmo texto em qualquer fuso).
-    fn when(&self, ts: i64, now: i64) -> String {
+    /// [`data::moment`] para a tela; com dados fixos, em UTC (o mesmo texto em qualquer fuso).
+    fn moment(&self, ts: i64, now: i64) -> Option<data::When> {
         #[cfg(feature = "fixture")]
         if self.fixed() {
-            return data::when_in(ts, now, data::utc_time);
+            return data::moment_in(ts, now, data::utc_time);
         }
-        data::when(ts, now)
+        data::moment(ts, now)
+    }
+
+    /// Texto de [`Claude::moment`] no idioma atual ("15:30", "ontem 14:30"; vazio sem relógio).
+    fn when(&self, ts: i64, now: i64) -> String {
+        self.moment(ts, now).map(data::When::text).unwrap_or_default()
     }
 
     /// Roda o próximo trabalho pendente do índice, se nenhum está em curso e a ilha está à vista.
@@ -367,7 +373,7 @@ impl Claude {
             let Some(w) = claude_status::live(w, now) else { continue };
             if fresh && let Some(band) = self.alerts.crossed(k, w) {
                 if self.cfg.notify {
-                    let (t, b) = data::alert_text(k, band, w, &data::when(w.resets_at, now));
+                    let (t, b) = data::alert_text(k, band, w, data::moment(w.resets_at, now));
                     toast(t, b);
                 }
                 changed = true;
@@ -427,10 +433,10 @@ impl Claude {
         let (wsl_seen, distro) = (self.wsl.is_some(), self.cfg.distro.clone());
         bg(move || {
             let r = (|| {
-                let d = paths::local().ok_or("pasta local indisponível")?;
+                let d = paths::local().ok_or(t!("pasta local indisponível", "local folder unavailable"))?;
                 let win = match t {
                     Toggle::On => settings::turn_on(&d, &settings::windows()?)?,
-                    Toggle::Off => settings::turn_off(&d, &settings::path().ok_or("pasta do usuário indisponível")?, "")?,
+                    Toggle::Off => settings::turn_off(&d, &settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?, "")?,
                 };
                 // Confere a distro de novo agora: parada, o WSL fica como está (nada toca o `\\wsl.localhost`).
                 let home = if wsl_seen { data::wsl::home(&distro) } else { None };
@@ -536,14 +542,14 @@ impl Claude {
                         Task::none()
                     }
                     Err(e) => {
-                        let title = if was == Some(Toggle::Off) { "Não deu para desligar a status line" } else { "Não deu para ligar a status line" };
+                        let title = if was == Some(Toggle::Off) { t!("Não deu para desligar a status line", "Couldn't turn off the status line") } else { t!("Não deu para ligar a status line", "Couldn't turn on the status line") };
                         self.fail(Place::Limits, title, e)
                     }
                 }
             }
             Msg::Menu => {
                 let ours = matches!(self.line, Some(Ok(Line::Ours)));
-                let items = vec![frog_devland_win::menu::Item::Action { id: 1, label: "Desligar da status line do Claude Code".into(), enabled: ours && self.toggling.is_none() }];
+                let items = vec![frog_devland_win::menu::Item::Action { id: 1, label: t!("Desligar da status line do Claude Code", "Disconnect from the Claude Code status line").into(), enabled: ours && self.toggling.is_none() }];
                 let dark = self.dark;
                 Task::future(async move {
                     let (tx, rx) = iced::futures::channel::oneshot::channel();
@@ -570,7 +576,7 @@ impl Claude {
                         p.push(id);
                     } else {
                         drop(g);
-                        return self.fail(Place::Sessions, "Não deu para fixar", format!("No máximo {} sessões fixadas: solte uma antes.", data::MAX_PINS));
+                        return self.fail(Place::Sessions, t!("Não deu para fixar", "Couldn't pin"), fmt(t!("No máximo {} sessões fixadas: solte uma antes.", "At most {} pinned sessions: unpin one first."), &[&data::MAX_PINS]));
                     }
                     p.clone()
                 };
@@ -581,9 +587,9 @@ impl Claude {
                     }
                 }
                 self.resummarize = true;
-                let save = bg(move || match paths::data().ok_or_else(|| "pasta de dados indisponível".to_owned()).and_then(|d| data::write_pins(&d, &list)) {
+                let save = bg(move || match paths::data().ok_or_else(|| t!("pasta de dados indisponível", "data folder unavailable").to_owned()).and_then(|d| data::write_pins(&d, &list)) {
                     Ok(()) => Msg::Picked(0),
-                    Err(e) => Msg::Error(Place::Sessions, "Não deu para guardar as fixadas", e),
+                    Err(e) => Msg::Error(Place::Sessions, t!("Não deu para guardar as fixadas", "Couldn't save the pinned sessions"), e),
                 });
                 Task::batch([save, self.drain()])
             }
@@ -599,12 +605,12 @@ impl Claude {
                                 let title = row.label();
                                 nilo::claude_resume(exe, row.cwd, &row.id, &title)
                             }
-                            None => Err("claude.exe não encontrado: informe o caminho em nilo.claude na config.".into()),
+                            None => Err(t!("claude.exe não encontrado: informe o caminho em nilo.claude na config.", "claude.exe not found: set its path in nilo.claude in the config.").into()),
                         }
                     };
                     match r {
                         Ok(()) => Msg::Picked(0),
-                        Err(e) => Msg::Error(Place::Sessions, "Não deu para retomar a sessão", e),
+                        Err(e) => Msg::Error(Place::Sessions, t!("Não deu para retomar a sessão", "Couldn't resume the session"), e),
                     }
                 })
             }
@@ -630,10 +636,10 @@ impl Claude {
                 if self.alerts.renewed(k, at) {
                     if self.cfg.notify {
                         let what = match k {
-                            Kind::Session => "Sessão do Claude renovada",
-                            Kind::Week => "Limite semanal do Claude renovado",
+                            Kind::Session => t!("Sessão do Claude renovada", "Claude session reset"),
+                            Kind::Week => t!("Limite semanal do Claude renovado", "Claude weekly limit reset"),
                         };
-                        toast(what.into(), "O uso voltou a 0%.".into());
+                        toast(what.into(), t!("O uso voltou a 0%.", "Usage is back to 0%.").into());
                     }
                     let a = self.alerts;
                     if let Some(d) = paths::data() {

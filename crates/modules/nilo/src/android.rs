@@ -2,6 +2,7 @@
 //! e `%TEMP%\avd\running\pid_*.ini`), boot pelo servidor adb (TCP `127.0.0.1:5037`, sem spawnar adb)
 //! e Android Studio. Nada roda sem emulador aberto.
 use crate::actions;
+use frog_devland_i18n::t;
 use frog_devland_win::sysinfo::Apps;
 use iced::Task;
 use std::io::{Read, Write};
@@ -292,7 +293,7 @@ fn read_avds(home: &Path) -> Result<Vec<Avd>, String> {
 }
 
 fn read_env(sdk: Option<PathBuf>, studio: Option<PathBuf>) -> Env {
-    let avds = avd_home().ok_or_else(|| "pasta dos AVDs desconhecida".to_owned()).and_then(|h| if h.is_dir() { read_avds(&h) } else { Ok(Vec::new()) });
+    let avds = avd_home().ok_or_else(|| t!("pasta dos AVDs desconhecida", "unknown AVD folder").to_owned()).and_then(|h| if h.is_dir() { read_avds(&h) } else { Ok(Vec::new()) });
     let sdk = sdk.is_some_and(|s| s.join(r"emulator\emulator.exe").is_file());
     let studio_exe = studio.map(|s| s.join(r"bin\studio64.exe")).filter(|p| p.is_file());
     Env { avds, sdk, studio_exe }
