@@ -2,22 +2,24 @@
 //! rodam fora da UI). Puro onde dá: `layout`, `folder_value`, `Draft::plan`.
 use crate::{Line, Maint, Mode, SETUP_VERSION, Side, TAREFAS};
 use agents::Kind;
-use frog_devland_config::Config;
 use frog_devland_config::edit::{Change, IslandSpec, SetupPlan};
+use frog_devland_config::{Config, DOCKER_VALUES, LANGUAGES, MONITOR_VALUES, TERMINAL_VALUES};
 use frog_devland_env::Env;
 use frog_devland_i18n::{fmt, t};
 use std::path::Path;
 
+// Tabelas da tela: o valor vem das constantes da config (as mesmas do `normalize`); o rótulo fica aqui.
 /// Idiomas: (valor na config, rótulo).
-pub(crate) const LANGS: [(&str, &str); 3] = [("auto", "auto"), ("pt-BR", "Português"), ("en", "English")];
+pub(crate) const LANGS: [(&str, &str); 3] = [(LANGUAGES[0], "auto"), (LANGUAGES[1], "Português"), (LANGUAGES[2], "English")];
 /// Docker: (valor, rótulo pt, rótulo en).
-pub(crate) const DOCKER: [(&str, &str, &str); 4] = [("auto", "Automático", "Automatic"), ("windows", "Windows", "Windows"), ("wsl", "WSL", "WSL"), ("off", "Sem Docker", "No Docker")];
+pub(crate) const DOCKER: [(&str, &str, &str); 4] =
+    [(DOCKER_VALUES[0], "Automático", "Automatic"), (DOCKER_VALUES[1], "Windows", "Windows"), (DOCKER_VALUES[2], "WSL", "WSL"), (DOCKER_VALUES[3], "Sem Docker", "No Docker")];
 /// Terminal: (valor, rótulo pt, rótulo en).
-pub(crate) const TERMINAL: [(&str, &str, &str); 3] = [("auto", "Automático", "Automatic"), ("wt", "Windows Terminal", "Windows Terminal"), ("console", "Console", "Console")];
+pub(crate) const TERMINAL: [(&str, &str, &str); 3] = [(TERMINAL_VALUES[0], "Automático", "Automatic"), (TERMINAL_VALUES[1], "Windows Terminal", "Windows Terminal"), (TERMINAL_VALUES[2], "Console", "Console")];
 /// Ilhas: (id e módulo no arquivo).
 pub(crate) const ISLANDS: [&str; 4] = ["dev", "tasks", "agents", "swamp"];
 /// Monitores: (valor, rótulo pt, rótulo en).
-pub(crate) const MONITORS: [(&str, &str, &str); 3] = [("primary", "Principal", "Main"), ("secondary", "Secundário", "Secondary"), ("all", "Todos", "All")];
+pub(crate) const MONITORS: [(&str, &str, &str); 3] = [(MONITOR_VALUES[0], "Principal", "Main"), (MONITOR_VALUES[1], "Secundário", "Secondary"), (MONITOR_VALUES[2], "Todos", "All")];
 
 /// O que a pessoa escolheu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,20 +69,20 @@ impl Draft {
         let has = |m: &str| cfg.islands.iter().any(|i| i.visible && i.module == frog_devland_config::module_id(m));
         let monitor = cfg.islands.iter().find(|i| i.visible).map_or("primary", |i| i.monitor.key());
         Self {
-            language: known(&cfg.language, &["auto", "pt-BR", "en"]),
+            language: known(&cfg.language, LANGUAGES),
             wsl: n.wsl != "off",
             distro: n.distro.clone(),
             distro_set: false,
             has_wsl: true,
-            docker: known(&n.docker, &["auto", "windows", "wsl", "off"]),
-            terminal: known(&n.terminal, &["auto", "wt", "console"]),
+            docker: known(&n.docker, DOCKER_VALUES),
+            terminal: known(&n.terminal, TERMINAL_VALUES),
             projects: n.projects.clone(),
             projects_wsl: n.projects_wsl.clone(),
             mcp: [true; 2],
             skill: [true; 2],
             token: mode == Mode::First || !cfg.mcp.token.is_empty(),
             islands: ISLANDS.map(has),
-            monitor: known(monitor, &["primary", "secondary", "all"]),
+            monitor: known(monitor, MONITOR_VALUES),
             updates: cfg.updates,
             statusline: false,
         }
@@ -106,6 +108,35 @@ impl Draft {
             self.islands[2] = true;
         }
     }
+
+    /// "Revisar": MCP e skill partem do que já está nos agentes (só fica marcado o que já é nosso). Junta-se
+    /// com `fill_from_env` em qualquer ordem (os dois só desmarcam).
+    pub fn fill_from_agents(&mut self, mcp: [bool; 2], skill: [bool; 2]) {
+        for i in 0..2 {
+            self.mcp[i] &= mcp[i];
+            self.skill[i] &= skill[i];
+        }
+    }
+}
+
+/// A status line começa ligada? 1ª execução: se não há nenhuma ou já é a nossa (a de outro programa só se
+/// a pessoa pedir). "Revisar": só se já é a nossa. Puro.
+pub(crate) fn statusline_default(l: Option<&claude::StatusLine>, mode: Mode) -> bool {
+    match mode {
+        Mode::First => matches!(l, Some(claude::StatusLine::None | claude::StatusLine::Ours)),
+        Mode::Review => matches!(l, Some(claude::StatusLine::Ours)),
+    }
+}
+
+/// O que já está nos agentes (lido fora da UI, só para o "Revisar"): MCP registrado e skill nossa, por
+/// agente (`Kind as usize`). Bloqueia (disco).
+pub(crate) fn integrations() -> ([bool; 2], [bool; 2]) {
+    let Some(home) = frog_devland_win::system::user_profile() else { return ([false; 2], [false; 2]) };
+    let name = frog_devland_win::app::app_name();
+    (Kind::ALL.map(|k| agents::is_registered(k, home, name)), Kind::ALL.map(|k| agents::skill_is_ours(k, home, "tarefas")))
+}
+
+impl Draft {
 
     /// O plano para a config. `orig` = ilhas ao abrir (o layout só é refeito se o conjunto mudou ou na 1ª
     /// execução); `token` = o token novo (se for ligar agora).
@@ -160,25 +191,16 @@ pub fn layout(on: [bool; 4], monitor: &str) -> Vec<IslandSpec> {
 }
 
 /// Pasta escolhida no seletor → valor da config: no Windows, o caminho; no WSL, o caminho Linux dentro de
-/// `\\wsl.localhost\<distro>\…` (ou `\\wsl$`). `None` se não for da distro. Puro.
+/// `\\wsl.localhost\<distro>\…` (ou `\\wsl$`; `nilo::linux_path`). `None` se não for da distro. Puro.
 pub(crate) fn folder_value(side: Side, p: &Path, distro: &str) -> Option<String> {
-    let s = p.to_string_lossy().into_owned();
     match side {
-        Side::Windows => frog_devland_env::local_path(p).then_some(s),
-        Side::Wsl => {
-            let rest = ["\\\\wsl.localhost\\", "\\\\wsl$\\"].iter().find_map(|pre| s.strip_prefix(pre))?;
-            let (d, path) = rest.split_once('\\').unwrap_or((rest, ""));
-            (d.eq_ignore_ascii_case(distro) && !distro.is_empty()).then(|| format!("/{}", path.replace('\\', "/")).trim_end_matches('/').to_owned()).map(|p| if p.is_empty() { "/".into() } else { p })
-        }
+        Side::Windows => frog_devland_env::local_path(p).then(|| p.to_string_lossy().into_owned()),
+        Side::Wsl => nilo::linux_path(p, distro),
     }
 }
 
 fn line(ok: bool, text: String) -> Line {
     Line { ok, text }
-}
-
-fn mcp_url(port: u16) -> String {
-    format!("http://127.0.0.1:{port}/mcp")
 }
 
 /// Registra o MCP e a skill nos agentes marcados (os que existem). Bloqueia.
@@ -192,7 +214,7 @@ fn agents(env: &Env, mcp: [bool; 2], skill: [bool; 2], port: u16, token: Option<
         };
         let Some(exe) = exe else { continue };
         if mcp[k as usize] {
-            match agents::register_mcp(k, exe, home, name, &mcp_url(port), token) {
+            match agents::register_mcp(k, exe, home, name, &nilo::mcp_url(port), token) {
                 Ok(()) => out.push(line(true, fmt(t!("MCP registrado no {}", "MCP registered in {}"), &[&k.name()]))),
                 Err(e) => out.push(line(false, fmt(t!("{}: MCP não registrado ({})", "{}: MCP not registered ({})"), &[&k.name(), &e]))),
             }
@@ -245,10 +267,7 @@ pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16) -> Vec<Line> 
         Maint::Repair => {
             // Só onde já há algo nosso: Reparar não liga nada que a pessoa não escolheu.
             let token = frog_devland_config::load(dir).ok().map(|l| l.config.mcp.token).filter(|t| !t.is_empty());
-            let home = frog_devland_win::system::user_profile();
-            let name = frog_devland_win::app::app_name();
-            let mcp = Kind::ALL.map(|k| home.is_some_and(|h| registered(k, h, name)));
-            let skill = Kind::ALL.map(|k| home.is_some_and(|h| ours_marked(&k.skills_dir(h).join("tarefas").join("SKILL.md"))));
+            let (mcp, skill) = integrations();
             if mcp == [false; 2] && skill == [false; 2] {
                 out.push(line(true, t!("Nada nosso registrado nos agentes: use o passo Agentes", "Nothing of ours registered in the agents: use the Agents step").into()));
             }
@@ -262,27 +281,17 @@ pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16) -> Vec<Line> 
                     Kind::Claude => env.claude.as_deref(),
                     Kind::Codex => env.codex.as_deref(),
                 };
-                if let Some(exe) = exe {
-                    let args = agents::mcp_remove_args(k, name);
-                    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-                    let ok = frog_devland_win::launch::output_timeout(exe, &argv, 64 * 1024, Some(std::time::Duration::from_secs(60))).is_ok_and(|r| r.0);
+                if let (Some(exe), Some(home)) = (exe, home) {
+                    let ok = agents::unregister_mcp(k, exe, home, name).is_ok();
                     let text = if ok { t!("MCP retirado do {}", "MCP removed from {}") } else { t!("MCP não retirado do {} (talvez não estivesse lá)", "MCP not removed from {} (maybe it wasn't there)") };
                     out.push(line(ok, fmt(text, &[&k.name()])));
                 }
+                // A nossa (com a marca) e a cópia `.novo` que ficou ao lado da do usuário.
                 if let Some(home) = home.filter(|_| frog_devland_win::app::is_default()) {
-                    let dir = k.skills_dir(home).join("tarefas");
-                    // A nossa (com a marca) e a cópia `.novo` que ficou ao lado da do usuário.
-                    let mut removed = false;
-                    let mut failed = false;
-                    for f in [dir.join("SKILL.md"), dir.join("SKILL.md.novo")] {
-                        if ours_marked(&f) {
-                            if std::fs::remove_file(&f).is_ok() { removed = true } else { failed = true }
-                        }
-                    }
-                    let _ = std::fs::remove_dir(&dir);
-                    if removed || failed {
-                        let text = if failed { t!("Skill /tarefas não retirada do {}", "/tarefas skill not removed from {}") } else { t!("Skill /tarefas retirada do {}", "/tarefas skill removed from {}") };
-                        out.push(line(!failed, fmt(text, &[&k.name()])));
+                    match agents::remove_skill(k, home, "tarefas") {
+                        Ok(true) => out.push(line(true, fmt(t!("Skill /tarefas retirada do {}", "/tarefas skill removed from {}"), &[&k.name()]))),
+                        Ok(false) => {}
+                        Err(e) => out.push(line(false, fmt(t!("Skill /tarefas não retirada do {} ({})", "/tarefas skill not removed from {} ({})"), &[&k.name(), &e]))),
                     }
                 }
             }
@@ -329,20 +338,6 @@ fn diagnostics(env: &Env) -> Line {
             line(true, fmt(t!("Diagnóstico salvo em {}", "Diagnostics saved to {}"), &[&p.display()]))
         }
         Err(e) => line(false, e.to_string()),
-    }
-}
-
-/// Arquivo existe e tem a marca das nossas skills.
-fn ours_marked(f: &Path) -> bool {
-    std::fs::read_to_string(f).is_ok_and(|t| t.contains(agents::SKILL_MARK))
-}
-
-/// O MCP `name` já está no arquivo que o `mcp add` do agente grava (sem rodar o CLI). Bloqueia.
-fn registered(k: Kind, home: &Path, name: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(k.mcp_config_file(home)) else { return false };
-    match k {
-        Kind::Claude => text.contains(&format!("\"{name}\"")),
-        Kind::Codex => text.contains(&format!("mcp_servers.{name}]")) || text.contains(&format!("mcp_servers.\"{name}\"]")),
     }
 }
 
@@ -425,6 +420,34 @@ mod tests {
         }
         let all = layout([true; 4], "primary");
         assert_eq!(all.iter().map(|s| (s.id.as_str(), s.area)).collect::<Vec<_>>(), [("tasks", [0, 0, 5, 8]), ("agents", [5, 0, 4, 4]), ("swamp", [5, 4, 4, 4]), ("dev", [9, 0, 3, 8])]);
+    }
+
+    #[test]
+    fn screen_tables_cover_the_config_values() {
+        assert_eq!(LANGS.map(|x| x.0), LANGUAGES);
+        assert_eq!(DOCKER.map(|x| x.0), DOCKER_VALUES);
+        assert_eq!(TERMINAL.map(|x| x.0), TERMINAL_VALUES);
+        assert_eq!(MONITORS.map(|x| x.0), MONITOR_VALUES);
+    }
+
+    #[test]
+    fn review_starts_from_what_is_in_the_agents() {
+        let cfg = frog_devland_config::parse(frog_devland_config::DEFAULT_CONFIG, frog_devland_config::DEFAULT_THEME).unwrap().config;
+        let env = Env { claude: Some("C:\\c.exe".into()), codex: Some("C:\\x.exe".into()), ..Env::default() };
+        // Em qualquer ordem: os dois só desmarcam.
+        let mut a = Draft::from_config(&cfg, Mode::Review);
+        a.fill_from_env(&env, Mode::Review);
+        a.fill_from_agents([true, false], [false, true]);
+        let mut b = Draft::from_config(&cfg, Mode::Review);
+        b.fill_from_agents([true, false], [false, true]);
+        b.fill_from_env(&env, Mode::Review);
+        assert_eq!((a.mcp, a.skill), ([true, false], [false, true]));
+        assert_eq!(a, b);
+        use claude::StatusLine as S;
+        assert!(statusline_default(Some(&S::None), Mode::First) && statusline_default(Some(&S::Ours), Mode::First));
+        assert!(!statusline_default(Some(&S::None), Mode::Review), "Revisar: só se já é a nossa");
+        assert!(statusline_default(Some(&S::Ours), Mode::Review));
+        assert!(!statusline_default(Some(&S::Other("x".into())), Mode::First) && !statusline_default(None, Mode::First));
     }
 
     #[test]

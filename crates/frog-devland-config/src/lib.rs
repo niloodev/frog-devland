@@ -12,7 +12,7 @@ pub mod watch;
 pub use color::Rgba;
 pub use grid::Cells;
 pub use island::{Anchor, Island, MODULES, MonitorSel, module_id, module_key};
-pub use nilo::Nilo;
+pub use nilo::{Nilo, split_wsl_unc};
 pub use theme::{Accent, Backdrop, Mode, Renderer, Space, Theme};
 
 use serde::Deserialize;
@@ -75,6 +75,12 @@ fn auto() -> String {
 
 /// Idiomas aceitos em `language`.
 pub const LANGUAGES: &[&str] = &["auto", "pt-BR", "en"];
+/// Valores aceitos em `[dev] docker` (o 1º é o padrão).
+pub const DOCKER_VALUES: &[&str] = &["auto", "windows", "wsl", "off"];
+/// Valores aceitos em `[dev] terminal` (o 1º é o padrão).
+pub const TERMINAL_VALUES: &[&str] = &["auto", "wt", "console"];
+/// Valores aceitos em `[[island]] monitor` (o 1º é o padrão; = [`MonitorSel::key`]).
+pub const MONITOR_VALUES: &[&str] = &["primary", "secondary", "all"];
 
 /// `[agents]`: agentes de IA além do Claude Code (cujo `claude.exe` segue em `[dev] claude`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -114,8 +120,19 @@ pub struct Mcp {
 
 impl Default for Mcp {
     fn default() -> Self {
-        Self { enabled: true, port: 7457, token: String::new() }
+        Self { enabled: true, port: DEFAULT_MCP_PORT, token: String::new() }
     }
+}
+
+/// Porta padrão do MCP (a da instância do usuário).
+pub const DEFAULT_MCP_PORT: u16 = 7457;
+/// Porta do MCP nas instâncias de teste (`--instance`): nunca a mesma da padrão.
+pub const TEST_MCP_PORT: u16 = 7458;
+
+/// Porta em que o MCP atende de fato: numa instância de teste (`is_default = false`) com a porta padrão
+/// (config copiada da do usuário), a de teste; senão, a da config. App e ponte do WSL usam esta. Puro.
+pub fn effective_mcp_port(mcp: &Mcp, is_default: bool) -> u16 {
+    if !is_default && mcp.port == DEFAULT_MCP_PORT { TEST_MCP_PORT } else { mcp.port }
 }
 
 impl Config {
@@ -149,6 +166,7 @@ const LEGACY_DIR: &str = "ferros";
 /// porta do MCP na config nova (a instância de teste não disputa a da padrão).
 pub fn ensure_defaults(dir: &Path, mcp_port: u16, token: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    // = `frog_devland_win::app::BASE_NAME` (este crate não depende do `win`).
     let main_dir = dir.file_name().is_some_and(|n| n == "frog-devland");
     if let Some(old) = dir.parent().map(|p| p.join(LEGACY_DIR)).filter(|o| main_dir && o.is_dir()) {
         for name in ["config.toml", "theme.toml"] {
@@ -158,7 +176,7 @@ pub fn ensure_defaults(dir: &Path, mcp_port: u16, token: &str) -> std::io::Resul
             }
         }
     }
-    let config = DEFAULT_CONFIG.replace("port = 7457", &format!("port = {mcp_port}")).replace("token = \"\"", &format!("token = \"{token}\""));
+    let config = DEFAULT_CONFIG.replace(&format!("port = {DEFAULT_MCP_PORT}"), &format!("port = {mcp_port}")).replace("token = \"\"", &format!("token = \"{token}\""));
     for (name, body) in [("config.toml", config.as_str()), ("theme.toml", DEFAULT_THEME)] {
         let p = dir.join(name);
         if !p.exists() {
@@ -239,8 +257,8 @@ fn normalize(c: &mut Config, warnings: &mut Vec<String>) {
         }
     };
     fix("dev.wsl", &mut c.nilo.wsl, &["auto", "off"], "auto");
-    fix("dev.docker", &mut c.nilo.docker, &["auto", "windows", "wsl", "off"], "auto");
-    fix("dev.terminal", &mut c.nilo.terminal, &["auto", "wt", "console"], "auto");
+    fix("dev.docker", &mut c.nilo.docker, DOCKER_VALUES, DOCKER_VALUES[0]);
+    fix("dev.terminal", &mut c.nilo.terminal, TERMINAL_VALUES, TERMINAL_VALUES[0]);
     fix("agents.wooglet", &mut c.agents.wooglet, &["claude"], "claude");
     c.islands.retain(|i| {
         let known = MODULES.contains(&i.module.as_str());
@@ -446,11 +464,35 @@ mod tests {
     #[test]
     fn every_known_key_is_known() {
         // Uma config com todas as chaves de todas as seções não gera aviso (lista `KNOWN` em dia).
-        let full = "version = 2\nlanguage = \"auto\"\nsetup = 1\n[[island]]\nid = \"d\"\narea = [0,0,3,8]\nmonitor = \"primary\"\nvisible = true\nmodule = \"dev\"\n\
+        let full = "version = 2\nlanguage = \"auto\"\nsetup = 1\nupdates = false\n[[island]]\nid = \"d\"\narea = [0,0,3,8]\nanchor = \"top-right\"\noffset = [0, 0]\nsize = [300, 300]\nmonitor = \"primary\"\nvisible = true\nmodule = \"dev\"\n\
             [dev]\ndistro = \"U\"\nterminal_profile = \"U\"\nmsys_profile = \"\"\nprojects = ''\nprojects_wsl = \"\"\nandroid_sdk = ''\nandroid_studio = ''\nvscode = ''\nclaude = ''\nnotify = true\nwsl = \"auto\"\ndocker = \"auto\"\nterminal = \"auto\"\n\
-            [agents]\ncodex = ''\nwooglet = \"claude\"\n[swamp]\nhome = ''\n[mcp]\nenabled = true\nport = 7457\n";
+            [agents]\ncodex = ''\nwooglet = \"claude\"\n[swamp]\nhome = ''\n[mcp]\nenabled = true\nport = 7457\ntoken = \"\"\n";
         let theme = "mode = \"system\"\nbackdrop = \"system\"\nrenderer = \"cpu\"\naccent = \"system\"\ntint = 0.6\n[space]\nedge = 16\n";
         let l = parse(full, theme).expect("válida");
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        // E a config acima tem mesmo todas as chaves de `KNOWN` (`[nilo]` é o nome antigo de `[dev]`).
+        for (sec, keys) in KNOWN {
+            for k in keys.iter().filter(|k| !(sec.is_empty() && **k == "nilo")) {
+                let there = if sec.is_empty() { [format!("\n{k} = "), format!("[{k}]"), format!("[[{k}]]")].iter().any(|p| full.contains(p.as_str())) || full.starts_with(&format!("{k} = ")) } else { full.contains(&format!("\n{k} = ")) };
+                assert!(there, "falta [{sec}] {k} no teste");
+            }
+        }
+    }
+
+    #[test]
+    fn accepted_values_match_the_types() {
+        use MonitorSel as M;
+        assert_eq!([M::Primary, M::Secondary, M::All].map(M::key), MONITOR_VALUES);
+        assert_eq!(DOCKER_VALUES[0], Nilo::default().docker);
+        assert_eq!(TERMINAL_VALUES[0], Nilo::default().terminal);
+    }
+
+    #[test]
+    fn test_instances_never_share_the_default_port() {
+        let m = |port| Mcp { port, ..Mcp::default() };
+        assert_eq!(effective_mcp_port(&Mcp::default(), true), DEFAULT_MCP_PORT);
+        assert_eq!(effective_mcp_port(&Mcp::default(), false), TEST_MCP_PORT);
+        assert_eq!(effective_mcp_port(&m(9000), false), 9000, "porta escolhida fica");
+        assert_eq!(effective_mcp_port(&m(9000), true), 9000);
     }
 }

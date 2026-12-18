@@ -248,7 +248,7 @@ fn avd_dir_ok(d: &Path, home: Option<&Path>) -> bool {
         (Ok(a), Ok(b)) => a != b && a.starts_with(&b),
         _ => false,
     };
-    crate::android::local_path(d)
+    frog_devland_env::local_path(d)
         && !d.components().any(|c| c == std::path::Component::ParentDir)
         && d.extension().is_some_and(|x| x.eq_ignore_ascii_case("avd"))
         && std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir() && !is_link(&m))
@@ -306,7 +306,7 @@ fn workspace_dirs() -> Option<(PathBuf, PathBuf)> {
     let local = frog_devland_win::system::local_app_data()?;
     let app = frog_devland_win::app::app_name();
     let ws = local.join(app).join("claude");
-    let notes = frog_devland_win::system::roaming_app_data().filter(|p| crate::android::local_path(p)).unwrap_or(local).join(app).join("limpeza");
+    let notes = frog_devland_win::system::roaming_app_data().filter(|p| frog_devland_env::local_path(p)).unwrap_or(local).join(app).join("limpeza");
     Some((ws, notes))
 }
 

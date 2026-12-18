@@ -7,7 +7,7 @@ use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-/// Maior mensagem aceita em cada sentido (igual ao teto do servidor).
+/// Maior mensagem aceita em cada sentido (= `frog_devland_mcp::MAX_BODY`, conferido nos testes).
 const MAX: usize = 16 * 1024 * 1024;
 
 fn main() {
@@ -21,8 +21,9 @@ fn main() {
         eprintln!("frog-mcp-bridge: pasta do app indisponível");
         std::process::exit(2);
     };
-    let mcp = match frog_devland_config::load(&dir) {
-        Ok(l) => l.config.mcp,
+    // A porta é a que o app usa de fato (instância de teste com a porta padrão = a de teste).
+    let (port, token) = match frog_devland_config::load(&dir) {
+        Ok(l) => (frog_devland_config::effective_mcp_port(&l.config.mcp, frog_devland_win::app::is_default()), l.config.mcp.token),
         Err(e) => {
             eprintln!("frog-mcp-bridge: config: {}", e.join(" | "));
             std::process::exit(2);
@@ -39,7 +40,7 @@ fn main() {
         if line.is_empty() {
             continue;
         }
-        match post(mcp.port, &mcp.token, line) {
+        match post(port, &token, line) {
             Ok(Some(body)) => {
                 let _ = out.write_all(&body);
                 let _ = out.write_all(b"\n");
@@ -125,6 +126,11 @@ mod tests {
         assert_eq!(parse(b"HTTP/1.1 200 OK\r\nContent-Type: x\r\n\r\n{\"ok\":1}").unwrap(), Some(b"{\"ok\":1}".to_vec()));
         assert_eq!(parse(b"HTTP/1.1 202 Accepted\r\n\r\n").unwrap(), None);
         assert!(parse(b"HTTP/1.1 401 Unauthorized\r\n\r\n").is_err());
+    }
+
+    #[test]
+    fn same_ceiling_as_the_server() {
+        assert_eq!(MAX, frog_devland_mcp::MAX_BODY);
     }
 
     #[test]

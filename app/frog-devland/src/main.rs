@@ -69,8 +69,6 @@ enum Msg {
     Setup(setup::Msg),
     /// Enter (`true`) ou Esc numa janela (só vale na de configuração).
     SetupKey(window::Id, bool),
-    /// A janela de configuração abriu.
-    SetupOpened,
     /// Escala (DPI) de uma janela mudou.
     Rescaled(window::Id, f32),
     /// Pedido do servidor MCP à UI.
@@ -172,7 +170,7 @@ impl App {
             ..Default::default()
         });
         self.setup = Some((id, s));
-        Task::batch([open.map(|_| Msg::SetupOpened), detect.map(Msg::Setup)])
+        Task::batch([open.discard(), detect.map(Msg::Setup)])
     }
 
     /// Telas do roteiro de capturas de um módulo.
@@ -537,7 +535,6 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let Some((_, mut s)) = app.setup.take() else { return Task::none() };
             if s.wants_close() { Task::none() } else { s.update(setup::Msg::Skip).map(Msg::Setup) }
         }
-        Msg::SetupOpened => Task::none(),
         Msg::SetupKey(wid, enter) => {
             let Some((id, s)) = app.setup.as_mut().filter(|(id, _)| *id == wid) else { return Task::none() };
             let id = *id;
@@ -881,8 +878,8 @@ static CONFIG_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Carrega a config inicial; inválida → defaults embutidos (e log).
 fn initial(dir: &Path) -> Loaded {
-    // MCP da config nova: 7457 na padrão, 7458 nas de teste (nunca a mesma porta da do usuário).
-    let port = if frog_devland_win::app::is_default() { 7457 } else { 7458 };
+    // MCP da config nova: a porta padrão na do usuário, a de teste nas outras (nunca a mesma).
+    let port = frog_devland_config::effective_mcp_port(&frog_devland_config::Mcp::default(), frog_devland_win::app::is_default());
     // Instalação nova nasce com token no MCP (ADR 0007); quem já tem config não muda (o token só é gerado
     // quando não há config).
     let token = if dir.join("config.toml").exists() {
@@ -910,12 +907,10 @@ fn set_language(loaded: &Loaded) {
     frog_devland_i18n::set(frog_devland_i18n::resolve(&loaded.config.language, frog_devland_win::system::locale_name()));
 }
 
-/// Instância de teste com a porta padrão do MCP (config copiada da do usuário): usa a 7458, para nunca
-/// atender os agentes registrados na padrão.
+/// Instância de teste com a porta padrão do MCP (config copiada da do usuário): usa a de teste, para nunca
+/// atender os agentes registrados na padrão (regra em `effective_mcp_port`, a mesma da ponte do WSL).
 fn test_port(loaded: &mut Loaded) {
-    if !frog_devland_win::app::is_default() && loaded.config.mcp.port == 7457 {
-        loaded.config.mcp.port = 7458;
-    }
+    loaded.config.mcp.port = frog_devland_config::effective_mcp_port(&loaded.config.mcp, frog_devland_win::app::is_default());
 }
 
 /// `--config <dir>` (único argumento aceito).
@@ -960,7 +955,7 @@ fn main() -> iced::Result {
     };
     // Instância de teste: sem atalhos globais (são da padrão) e anotada no log; nunca a config da padrão.
     if let Some(n) = frog_devland_win::app::instance() {
-        let main_dir = frog_devland_win::system::roaming_app_data().map(|d| d.join("frog-devland"));
+        let main_dir = frog_devland_win::system::roaming_app_data().map(|d| d.join(frog_devland_win::app::BASE_NAME));
         let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         if main_dir.is_some_and(|m| canon(&dir).starts_with(canon(&m))) {
             applog::write_now("erro", &format!("instância de teste \"{n}\" com a config da padrão ({}); esta cópia sai", dir.display()));
@@ -1097,7 +1092,7 @@ fn main() -> iced::Result {
     .subscription(subscription)
     .title(|app: &App, wid| match &app.setup {
         Some((id, _)) if *id == wid => format!("Frog Devland · {}", frog_devland_i18n::t!("Configuração", "Setup")),
-        _ => String::from("frog-devland"),
+        _ => String::from(frog_devland_win::app::BASE_NAME),
     })
     .default_font(ui::FONT)
     .theme(|app: &App, _| app.iced_theme.clone())
@@ -1120,7 +1115,6 @@ fn area_events() -> impl iced::futures::Stream<Item = Msg> {
     })
 }
 
-/// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.
 /// Enter e Esc que nenhum controle usou (a janela de configuração decide se é dela).
 fn setup_keys(e: iced::Event, status: iced::event::Status, id: window::Id) -> Option<Msg> {
     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
@@ -1131,6 +1125,7 @@ fn setup_keys(e: iced::Event, status: iced::event::Status, id: window::Id) -> Op
     }
 }
 
+/// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.
 fn window_events(e: iced::Event, _: iced::event::Status, id: window::Id) -> Option<Msg> {
     match e {
         iced::Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),

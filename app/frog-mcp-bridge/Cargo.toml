@@ -8,5 +8,9 @@ license.workspace = true
 frog-devland-win.workspace = true
 frog-devland-config.workspace = true
 
+# Só nos testes: o teto da ponte é o do servidor (`MAX_BODY`), sem levar o servidor para o exe.
+[dev-dependencies]
+frog-devland-mcp.workspace = true
+
 [lints]
 workspace = true

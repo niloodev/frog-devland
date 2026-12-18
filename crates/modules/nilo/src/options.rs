@@ -216,13 +216,9 @@ fn load(claude: &str, codex: &str) -> Msg {
 
 /// Caminho Linux de uma pasta escolhida em `\\wsl.localhost\<distro>\…` (ou `\\wsl$\…`). Puro.
 pub fn linux_path(p: &std::path::Path, distro: &str) -> Option<String> {
-    let s = p.to_string_lossy().replace('/', "\\");
-    let rest = [format!(r"\\wsl.localhost\{distro}"), format!(r"\\wsl$\{distro}")]
-        .iter()
-        // O nome da distro tem que acabar ali (`Ubuntu` não casa com `Ubuntu-22.04`).
-        .find_map(|pre| s.get(..pre.len()).filter(|h| h.eq_ignore_ascii_case(pre)).map(|_| s[pre.len()..].to_owned()).filter(|r| r.is_empty() || r.starts_with('\\')))?;
-    let lin = rest.replace('\\', "/");
-    Some(if lin.is_empty() { "/".into() } else { lin })
+    // A distro inteira (`Ubuntu` não casa com `Ubuntu-22.04`).
+    let (d, lin) = frog_devland_config::split_wsl_unc(&p.to_string_lossy())?;
+    (!distro.is_empty() && d.eq_ignore_ascii_case(distro)).then_some(lin)
 }
 
 impl Options {
@@ -294,7 +290,7 @@ impl Options {
                 }
                 let start = match f {
                     // Só pasta local (uma em `\\wsl.localhost` ligaria o WSL ao abrir o seletor).
-                    Folder::Windows => Some(PathBuf::from(&cfg.projects)).filter(|p| crate::android::local_path(p)),
+                    Folder::Windows => Some(PathBuf::from(&cfg.projects)).filter(|p| frog_devland_env::local_path(p)),
                     // Sem pasta inicial no WSL: tocar `\\wsl.localhost` depois de o WSL cair o religaria.
                     Folder::Wsl => None,
                 };
@@ -351,5 +347,7 @@ mod tests {
         assert_eq!(linux_path(p, "Ubuntu").as_deref(), Some("/home/eu/proj"));
         assert_eq!(linux_path(std::path::Path::new(r"\\wsl$\Ubuntu"), "Ubuntu").as_deref(), Some("/"));
         assert_eq!(linux_path(std::path::Path::new(r"C:\x"), "Ubuntu"), None);
+        assert_eq!(linux_path(std::path::Path::new(r"\\wsl.localhost\Ubuntu-22.04\x"), "Ubuntu"), None, "a distro inteira");
+        assert_eq!(linux_path(p, ""), None);
     }
 }

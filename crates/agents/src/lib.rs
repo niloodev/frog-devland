@@ -1,8 +1,8 @@
 //! Agentes de IA de terminal (Claude Code e Codex CLI): o que muda de um para outro (nomes, pastas, como
 //! registrar o MCP, onde ficam as skills, como retomar uma sessão). Funções puras + as que rodam o CLI do
-//! agente (`register_mcp`, `version`) ou gravam a skill (`install_skill`): bloqueiam, fora da UI. Gravação
-//! fora da pasta do app só aqui e sempre mínima: um `SKILL.md` (com backup do que não era nosso) e o que o
-//! próprio CLI do agente grava no `mcp add`. ADR 0007. Sem `unsafe`.
+//! agente (`register_mcp`, `unregister_mcp`) ou mexem na skill (`install_skill`, `remove_skill`): bloqueiam,
+//! fora da UI. Gravação fora da pasta do app só aqui e sempre mínima: um `SKILL.md` (com backup do que não
+//! era nosso) e o que o próprio CLI do agente grava no `mcp add`/`mcp remove`. ADR 0007. Sem `unsafe`.
 use frog_devland_i18n::{fmt, t};
 use std::path::{Path, PathBuf};
 
@@ -35,14 +35,6 @@ impl Kind {
         }
     }
 
-    /// Arquivo de instruções que o agente lê na pasta de trabalho.
-    pub fn instructions_file(self) -> &'static str {
-        match self {
-            Kind::Claude => "CLAUDE.md",
-            Kind::Codex => "AGENTS.md",
-        }
-    }
-
     /// Pasta das skills do usuário (`home` = perfil): `~/.claude/skills` ou `~/.agents/skills`.
     pub fn skills_dir(self, home: &Path) -> PathBuf {
         match self {
@@ -51,11 +43,11 @@ impl Kind {
         }
     }
 
-    /// Pasta de config do agente: `~/.claude`, ou `~/.codex` (o `CODEX_HOME`, se for caminho local absoluto).
+    /// Pasta de config do agente: `~/.claude`, ou a do Codex ([`codex_home`]).
     pub fn config_home(self, home: &Path) -> PathBuf {
         match self {
             Kind::Claude => home.join(".claude"),
-            Kind::Codex => std::env::var_os("CODEX_HOME").map(PathBuf::from).filter(|p| local_abs(p)).unwrap_or_else(|| home.join(".codex")),
+            Kind::Codex => codex_home(home),
         }
     }
 
@@ -68,13 +60,23 @@ impl Kind {
     }
 }
 
-/// Caminho absoluto de disco local (`C:\…`), sem `..` nem UNC. Puro.
-pub fn local_abs(p: &Path) -> bool {
-    use std::path::{Component, Prefix};
-    let mut c = p.components();
-    matches!(c.next(), Some(Component::Prefix(x)) if matches!(x.kind(), Prefix::Disk(_)))
-        && matches!(c.next(), Some(Component::RootDir))
-        && c.all(|x| matches!(x, Component::Normal(_)))
+/// Pasta do Codex: o `CODEX_HOME`, se for caminho local absoluto (`frog_devland_env::local_path`), ou
+/// `<home>\.codex`. A única leitura do `CODEX_HOME` no app.
+pub fn codex_home(home: &Path) -> PathBuf {
+    codex_home_from(std::env::var_os("CODEX_HOME"), home)
+}
+
+fn codex_home_from(env: Option<std::ffi::OsString>, home: &Path) -> PathBuf {
+    env.map(PathBuf::from).filter(|p| frog_devland_env::local_path(p)).unwrap_or_else(|| home.join(".codex"))
+}
+
+/// `p` é um link simbólico (não seguido).
+fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+fn link_err(p: &Path) -> String {
+    fmt(t!("{}: é um link", "{}: is a link"), &[&p.display()])
 }
 
 /// Cópia do arquivo de config do agente antes da 1ª mudança nossa, na pasta do app
@@ -139,14 +141,48 @@ pub fn register_mcp(kind: Kind, exe: &Path, home: &Path, name: &str, url: &str, 
         return Err(if msg.is_empty() { fmt(t!("{} mcp add falhou", "{} mcp add failed"), &[&kind.name()]) } else { msg });
     }
     if let (Kind::Codex, Some(t)) = (kind, token.filter(|t| !t.is_empty())) {
-        codex_token(&Kind::Codex.config_home(home).join("config.toml"), name, t)?;
+        codex_token(&Kind::Codex.mcp_config_file(home), name, t)?;
     }
     Ok(())
 }
 
+/// Tira o MCP `name` do agente pelo CLI (`mcp remove`), com a cópia única do arquivo antes. Erro = o CLI
+/// recusou (talvez não estivesse lá). Bloqueia.
+pub fn unregister_mcp(kind: Kind, exe: &Path, home: &Path, name: &str) -> Result<(), String> {
+    if !mcp_name_ok(name) {
+        return Err(t!("nome do MCP inválido", "invalid MCP name").into());
+    }
+    backup_once(kind, home)?;
+    let args = mcp_remove_args(kind, name);
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, out, err) = frog_devland_win::launch::output_timeout(exe, &argv, 64 * 1024, Some(std::time::Duration::from_secs(60))).map_err(|e| e.to_string())?;
+    if !ok {
+        let msg = String::from_utf8_lossy(if err.is_empty() { &out } else { &err }).trim().chars().take(200).collect::<String>();
+        return Err(if msg.is_empty() { fmt(t!("{} mcp remove falhou", "{} mcp remove failed"), &[&kind.name()]) } else { msg });
+    }
+    Ok(())
+}
+
+/// O MCP `name` já está no arquivo que o `mcp add` do agente grava (sem rodar o CLI). Bloqueia (disco).
+pub fn is_registered(kind: Kind, home: &Path, name: &str) -> bool {
+    std::fs::read_to_string(kind.mcp_config_file(home)).is_ok_and(|t| registered_in(kind, &t, name))
+}
+
+/// O texto do arquivo do agente ([`Kind::mcp_config_file`]) tem o servidor `name`. Heurística sem parse:
+/// `"<name>"` no JSON do Claude Code; a tabela `[mcp_servers.<name>]` no TOML do Codex. Puro.
+pub fn registered_in(kind: Kind, text: &str, name: &str) -> bool {
+    match kind {
+        Kind::Claude => text.contains(&format!("\"{name}\"")),
+        Kind::Codex => text.contains(&format!("mcp_servers.{name}]")) || text.contains(&format!("mcp_servers.\"{name}\"]")),
+    }
+}
+
 /// Põe `Authorization: Bearer <token>` em `[mcp_servers.<name>].http_headers` (só essa chave; o original
-/// já foi guardado por `backup_once`). Bloqueia.
+/// já foi guardado por `backup_once`). Recusa link (o rename trocaria o link por um arquivo). Bloqueia.
 fn codex_token(path: &Path, name: &str, token: &str) -> Result<(), String> {
+    if is_link(path) {
+        return Err(link_err(path));
+    }
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let new = with_codex_header(&text, name, token)?;
     if new != text {
@@ -184,8 +220,8 @@ pub fn install_skill(kind: Kind, home: &Path, name: &str, body: &str) -> Result<
     }
     let dir = kind.skills_dir(home).join(name);
     // Sem seguir link: a pasta tem que ser uma pasta de verdade (ou não existir).
-    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(fmt(t!("{}: é um link", "{}: is a link"), &[&dir.display()]));
+    if is_link(&dir) {
+        return Err(link_err(&dir));
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("SKILL.md");
@@ -201,6 +237,41 @@ pub fn install_skill(kind: Kind, home: &Path, name: &str, body: &str) -> Result<
     Ok(target)
 }
 
+/// Arquivo existe e tem a [`SKILL_MARK`] (o link conta como não nosso).
+fn marked(f: &Path) -> bool {
+    !is_link(f) && std::fs::read_to_string(f).is_ok_and(|t| t.contains(SKILL_MARK))
+}
+
+/// A skill `name` do agente é a nossa (`SKILL.md` com a [`SKILL_MARK`]). Bloqueia (disco).
+pub fn skill_is_ours(kind: Kind, home: &Path, name: &str) -> bool {
+    mcp_name_ok(name) && !is_link(&kind.skills_dir(home).join(name)) && marked(&kind.skills_dir(home).join(name).join("SKILL.md"))
+}
+
+/// Tira a skill `name`: apaga `SKILL.md` e `SKILL.md.novo` só se tiverem a [`SKILL_MARK`] (a do usuário
+/// fica) e a pasta, se ficar vazia. Recusa link. `Ok(true)` = apagou algo. Bloqueia.
+pub fn remove_skill(kind: Kind, home: &Path, name: &str) -> Result<bool, String> {
+    if !mcp_name_ok(name) {
+        return Err(t!("skill inválida", "invalid skill").into());
+    }
+    let dir = kind.skills_dir(home).join(name);
+    if is_link(&dir) {
+        return Err(link_err(&dir));
+    }
+    let mut removed = false;
+    for f in [dir.join("SKILL.md"), dir.join("SKILL.md.novo")] {
+        if is_link(&f) {
+            return Err(link_err(&f));
+        }
+        if marked(&f) {
+            std::fs::remove_file(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+            removed = true;
+        }
+    }
+    // Só sai vazia (`remove_dir` não apaga pasta com algo dentro).
+    let _ = std::fs::remove_dir(&dir);
+    Ok(removed)
+}
+
 /// Id de sessão aceito para retomar (vira argumento): 8–64 de hex e `-`, sem `-` no início.
 pub fn session_id_ok(id: &str) -> bool {
     (8..=64).contains(&id.len()) && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
@@ -212,14 +283,6 @@ pub fn resume_args(kind: Kind, id: &str) -> Vec<String> {
         Kind::Claude => vec!["--resume".into(), id.into()],
         Kind::Codex => vec!["resume".into(), id.into()],
     }
-}
-
-/// `<exe> --version` (primeira linha, até 80 caracteres). Bloqueia (até 10 s).
-pub fn version(exe: &Path) -> Option<String> {
-    let (ok, out, _) = frog_devland_win::launch::output_timeout(exe, &["--version"], 4096, Some(std::time::Duration::from_secs(10))).ok()?;
-    let s = String::from_utf8_lossy(&out);
-    let line = s.lines().next()?.trim();
-    (ok && !line.is_empty()).then(|| line.chars().take(80).collect())
 }
 
 #[cfg(test)]
@@ -259,22 +322,73 @@ mod tests {
         assert_eq!(q.file_name().unwrap(), "SKILL.md.novo");
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "minha skill");
         assert!(install_skill(Kind::Claude, &home, "x", "sem marca").is_err());
+        // Remover: a do usuário fica (só a nossa `.novo` sai) e a pasta continua.
+        assert!(!skill_is_ours(Kind::Claude, &home, "x") && !skill_is_ours(Kind::Codex, &home, "tarefas"), "a do usuário não é nossa");
+        assert_eq!(remove_skill(Kind::Codex, &home, "tarefas"), Ok(true));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "minha skill");
+        assert!(!q.exists() && p.parent().unwrap().is_dir());
+        // Só a nossa: apagada e a pasta vazia sai junto.
+        std::fs::remove_file(&p).unwrap();
+        install_skill(Kind::Codex, &home, "tarefas", &body).unwrap();
+        assert!(skill_is_ours(Kind::Codex, &home, "tarefas"));
+        assert_eq!(remove_skill(Kind::Codex, &home, "tarefas"), Ok(true));
+        assert!(!p.parent().unwrap().exists());
+        assert_eq!(remove_skill(Kind::Codex, &home, "tarefas"), Ok(false), "nada lá");
+        assert!(remove_skill(Kind::Codex, &home, "../x").is_err());
         let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn codex_home_only_from_a_local_absolute_path() {
-        assert!(local_abs(Path::new(r"C:\Users\eu\.codex")));
-        assert!(!local_abs(Path::new(r"\\servidor\x\.codex")), "UNC");
-        assert!(!local_abs(Path::new(r"C:\Users\..\x")), "..");
-        assert!(!local_abs(Path::new("relativo")));
+        let home = Path::new(r"C:\Users\eu");
+        let from = |v: &str| codex_home_from(Some(v.into()), home);
+        assert_eq!(from(r"D:\codex"), PathBuf::from(r"D:\codex"));
+        assert_eq!(from(r"\\servidor\x\.codex"), home.join(".codex"), "UNC");
+        assert_eq!(from(r"C:\Users\..\x"), home.join(".codex"), "..");
+        assert_eq!(from("relativo"), home.join(".codex"));
+        assert_eq!(codex_home_from(None, home), home.join(".codex"));
+        assert_eq!(Kind::Codex.mcp_config_file(home).file_name().unwrap(), "config.toml");
+    }
+
+    #[test]
+    fn registered_by_agent_file() {
+        let claude = r#"{"mcpServers":{"frog-devland":{"type":"http","url":"http://127.0.0.1:7457/mcp"}}}"#;
+        assert!(registered_in(Kind::Claude, claude, "frog-devland"));
+        assert!(!registered_in(Kind::Claude, claude, "frog-devland-dev"), "a de teste é outra");
+        let codex = "[mcp_servers.frog-devland]\nurl = \"x\"\n[mcp_servers.\"frog-devland-dev\"]\nurl = \"y\"\n";
+        assert!(registered_in(Kind::Codex, codex, "frog-devland") && registered_in(Kind::Codex, codex, "frog-devland-dev"));
+        assert!(!registered_in(Kind::Codex, "[mcp_servers.frog-devland-x]\n", "frog-devland"));
+        assert!(!is_registered(Kind::Claude, Path::new(r"C:\nao\existe"), "frog-devland"));
+    }
+
+    #[test]
+    fn codex_token_refuses_a_link() {
+        let dir = std::env::temp_dir().join(format!("agents-codex-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = "[mcp_servers.frog-devland]\nurl = \"http://127.0.0.1:7457/mcp\"\n";
+        std::fs::write(dir.join("real.toml"), cfg).unwrap();
+        // Arquivo de verdade: grava só o cabeçalho.
+        std::fs::copy(dir.join("real.toml"), dir.join("plain.toml")).unwrap();
+        codex_token(&dir.join("plain.toml"), "frog-devland", "abc").unwrap();
+        assert!(std::fs::read_to_string(dir.join("plain.toml")).unwrap().contains("Bearer abc"));
+        // Criar link pede o modo de desenvolvedor (ou admin) no Windows: sem ele, não há o que testar.
+        if std::os::windows::fs::symlink_file(dir.join("real.toml"), dir.join("config.toml")).is_ok() {
+            let e = codex_token(&dir.join("config.toml"), "frog-devland", "abc").unwrap_err();
+            assert!(e.contains("link"), "{e}");
+            assert!(is_link(&dir.join("config.toml")), "o link fica");
+            assert_eq!(std::fs::read_to_string(dir.join("real.toml")).unwrap(), cfg, "nada gravado");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn resume_per_agent() {
         assert!(session_id_ok("0b1c2d3e-aaaa") && !session_id_ok("-rf") && !session_id_ok("abc"));
+        assert!(session_id_ok("c00ea624-a8e4-4eb5-afe4-772481c7b033"));
+        assert!(!session_id_ok("--dangerously-skip-permissions"), "não vira opção");
+        assert!(!session_id_ok("c00ea624 & calc"), "só hex e -");
         assert_eq!(resume_args(Kind::Codex, "0b1c2d3e"), ["resume", "0b1c2d3e"]);
         assert_eq!(resume_args(Kind::Claude, "0b1c2d3e"), ["--resume", "0b1c2d3e"]);
-        assert_eq!(Kind::Codex.instructions_file(), "AGENTS.md");
     }
 }

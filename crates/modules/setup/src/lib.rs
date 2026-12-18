@@ -119,6 +119,8 @@ pub enum Msg {
     Updates(bool),
     /// Status line do Claude Code hoje (lida fora da UI).
     StatusLineRead(Option<claude::StatusLine>),
+    /// "Revisar": o que já está nos agentes (MCP registrado, skill nossa; por `Kind as usize`), lido fora da UI.
+    Integrations([bool; 2], [bool; 2]),
     /// Ligar a nossa status line (limites na ilha dos agentes).
     StatusLine(bool),
     /// Resultado do "Aplicar".
@@ -145,8 +147,13 @@ pub struct Setup {
     pub(crate) step: usize,
     pub(crate) env: Option<Env>,
     pub(crate) d: Draft,
-    /// O rascunho como chegou (config + detecção): em "Revisar", sem mudanças não há o que aplicar.
+    /// O rascunho como chegou (config + detecção + status line + o que está nos agentes): em "Revisar", sem
+    /// mudanças não há o que aplicar. Tirado só quando todas as leituras chegaram ([`Setup::snapshot`]).
     orig_d: Option<Draft>,
+    /// A status line já foi lida (mesmo que sem sucesso).
+    got_statusline: bool,
+    /// O estado dos agentes já foi lido (só "Revisar"; na 1ª execução nasce `true`).
+    got_integrations: bool,
     /// Ilhas da config ao abrir (trocar o conjunto refaz o layout).
     pub(crate) orig_islands: [bool; 4],
     pub(crate) dir: PathBuf,
@@ -170,23 +177,18 @@ pub struct Setup {
     debug: bool,
 }
 
-/// Roda `f` numa thread curta e devolve o resultado como `Task` (nada bloqueia a UI).
-fn bg<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Task<T> {
-    Task::future(async move {
-        let (tx, rx) = iced::futures::channel::oneshot::channel();
-        let ok = std::thread::Builder::new().name("devland-io".into()).stack_size(256 * 1024).spawn(move || {
-            let _ = tx.send(f());
-        });
-        if ok.is_err() {
-            return None;
-        }
-        rx.await.ok()
-    })
-    .then(|r| r.map_or_else(Task::none, Task::done))
+// Leituras e gravações numa thread curta, como `Task` (nada bloqueia a UI): o mesmo `bg` da Dev.
+use nilo::bg;
+
+/// O que o "Pular" da 1ª execução grava: só `setup` (a janela não volta a cada partida). Bloqueia.
+fn write_skip(dir: &std::path::Path) -> Result<(), String> {
+    let plan = frog_devland_config::edit::SetupPlan { setup: Some(SETUP_VERSION), ..Default::default() };
+    frog_devland_config::edit::apply(dir, &frog_devland_config::edit::Change::Setup(Box::new(plan)))
 }
 
 impl Setup {
-    /// Abre com a config atual (`dir` = pasta da config). A detecção do ambiente roda já, fora da UI.
+    /// Abre com a config atual (`dir` = pasta da config). A detecção do ambiente (e, em "Revisar", o que já
+    /// está nos agentes) roda já, fora da UI.
     pub fn new(mode: Mode, cfg: &Config, dir: PathBuf) -> (Self, Task<Msg>) {
         let d = Draft::from_config(cfg, mode);
         let s = Self {
@@ -195,6 +197,8 @@ impl Setup {
             env: None,
             orig_islands: d.islands,
             orig_d: None,
+            got_statusline: false,
+            got_integrations: mode == Mode::First,
             d,
             dir,
             mcp_port: cfg.mcp.port,
@@ -211,7 +215,22 @@ impl Setup {
             debug: false,
         };
         let line = bg(|| Msg::StatusLineRead(claude::statusline_state().ok()));
-        (s, Task::batch([bg(|| Msg::Detected(Box::new(frog_devland_env::detect()))), line]))
+        let mut tasks = vec![bg(|| Msg::Detected(Box::new(frog_devland_env::detect()))), line];
+        if mode == Mode::Review {
+            tasks.push(bg(|| {
+                let (mcp, skill) = plan::integrations();
+                Msg::Integrations(mcp, skill)
+            }));
+        }
+        (s, Task::batch(tasks))
+    }
+
+    /// O rascunho "como chegou" ([`Setup::needs_apply`]), uma vez, quando a detecção, a status line e (em
+    /// "Revisar") o estado dos agentes já chegaram, em qualquer ordem.
+    fn snapshot(&mut self) {
+        if self.orig_d.is_none() && self.env.is_some() && self.got_statusline && self.got_integrations {
+            self.orig_d = Some(self.d.clone());
+        }
     }
 
     /// Telas do roteiro de capturas (`debug-shot`): um passo por tela.
@@ -297,10 +316,8 @@ impl Setup {
             Msg::Detected(_) if self.debug => Task::none(),
             Msg::Detected(e) => {
                 self.d.fill_from_env(&e, self.mode);
-                if self.orig_d.is_none() {
-                    self.orig_d = Some(self.d.clone());
-                }
                 self.env = Some(*e);
+                self.snapshot();
                 Task::none()
             }
             Msg::Next if self.current() == Step::Summary && !self.applied && self.needs_apply() => self.apply(),
@@ -328,8 +345,7 @@ impl Setup {
                     // (com erro, fica aberta e mostra o motivo).
                     self.busy = true;
                     let dir = self.dir.clone();
-                    let plan = frog_devland_config::edit::SetupPlan { setup: Some(SETUP_VERSION), ..Default::default() };
-                    return bg(move || Msg::Skipped(frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::Setup(Box::new(plan))).map_err(|e| e.to_string())));
+                    return bg(move || Msg::Skipped(write_skip(&dir)));
                 }
                 self.close = true;
                 Task::none()
@@ -426,11 +442,20 @@ impl Setup {
                 }
                 Task::none()
             }
-            Msg::StatusLineRead(_) if self.debug => Task::none(),
+            Msg::StatusLineRead(_) | Msg::Integrations(..) if self.debug => Task::none(),
             Msg::StatusLineRead(l) => {
-                // Sem status line (ou já a nossa): ligada por padrão. A de outro programa só se a pessoa pedir.
-                self.d.statusline = matches!(l, Some(claude::StatusLine::None | claude::StatusLine::Ours));
+                // Sem o Claude Code detectado, desligada (se a detecção chegar depois, ela desliga).
+                let found = self.env.as_ref().is_none_or(|e| e.claude.is_some());
+                self.d.statusline = found && plan::statusline_default(l.as_ref(), self.mode);
                 self.statusline = l;
+                self.got_statusline = true;
+                self.snapshot();
+                Task::none()
+            }
+            Msg::Integrations(mcp, skill) => {
+                self.d.fill_from_agents(mcp, skill);
+                self.got_integrations = true;
+                self.snapshot();
                 Task::none()
             }
             Msg::StatusLine(on) => {
@@ -502,5 +527,131 @@ impl Setup {
     /// A janela.
     pub fn view(&self, l: &frog_devland_ui::Look) -> iced::Element<'_, Msg> {
         view::view(self, l)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Máquina de estados sem I/O: as `Task` de `bg` não rodam (ninguém as executa); as leituras chegam
+    //! como mensagens fictícias.
+    use super::*;
+    use claude::StatusLine;
+    use frog_devland_i18n::Lang;
+
+    /// O idioma é global: os testes que podem mudá-lo (Lang, Skip) não rodam juntos.
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        L.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn cfg() -> Config {
+        frog_devland_config::parse(frog_devland_config::DEFAULT_CONFIG, frog_devland_config::DEFAULT_THEME).unwrap().config
+    }
+
+    fn env() -> Box<Env> {
+        Box::new(Env { claude: Some(PathBuf::from(r"C:\c.exe")), ..Env::default() })
+    }
+
+    fn open(mode: Mode) -> Setup {
+        Setup::new(mode, &cfg(), PathBuf::new()).0
+    }
+
+    /// "Revisar" com todas as leituras: Claude Code com a nossa status line, MCP e skill já nossos.
+    fn review_ready() -> Setup {
+        let mut s = open(Mode::Review);
+        let _ = s.update(Msg::Detected(env()));
+        let _ = s.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
+        let _ = s.update(Msg::Integrations([true, false], [true, false]));
+        s
+    }
+
+    #[test]
+    fn snapshot_waits_for_every_read_in_any_order() {
+        let _g = lock();
+        let mut a = open(Mode::Review);
+        let _ = a.update(Msg::Detected(env()));
+        let _ = a.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
+        assert!(a.orig_d.is_none(), "falta o estado dos agentes");
+        let _ = a.update(Msg::Integrations([true, false], [false, false]));
+        assert_eq!(a.orig_d.as_ref(), Some(&a.d));
+        // Ordem inversa: a status line antes da detecção.
+        let mut b = open(Mode::Review);
+        let _ = b.update(Msg::Integrations([true, false], [false, false]));
+        let _ = b.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
+        assert!(b.orig_d.is_none(), "falta a detecção");
+        let _ = b.update(Msg::Detected(env()));
+        assert_eq!(b.orig_d.as_ref(), Some(&b.d));
+        assert_eq!(a.d, b.d);
+        assert!(!a.needs_apply() && !b.needs_apply(), "nada mudou");
+        assert!(a.d.statusline && a.d.mcp == [true, false] && a.d.skill == [false, false], "parte do estado real");
+        // 1ª execução: sem o estado dos agentes; status line de outro programa não liga sozinha.
+        let mut f = open(Mode::First);
+        let _ = f.update(Msg::StatusLineRead(Some(StatusLine::Other("x".into()))));
+        assert!(f.orig_d.is_none());
+        let _ = f.update(Msg::Detected(env()));
+        assert!(f.orig_d.is_some() && !f.d.statusline && f.d.mcp == [true, false] && f.d.skill == [true, false]);
+        // Sem o Claude Code, a status line fica desligada em qualquer ordem.
+        let mut g = open(Mode::First);
+        let _ = g.update(Msg::Detected(Box::default()));
+        let _ = g.update(Msg::StatusLineRead(Some(StatusLine::None)));
+        assert!(!g.d.statusline);
+    }
+
+    #[test]
+    fn review_without_changes_goes_to_maintenance() {
+        let _g = lock();
+        let mut s = review_ready();
+        s.step = s.steps().iter().position(|x| *x == Step::Summary).unwrap();
+        let _ = s.update(Msg::Next);
+        assert_eq!(s.current(), Step::Maintenance);
+        assert!(!s.busy && !s.applied, "nada aplicado");
+    }
+
+    #[test]
+    fn editing_after_apply_asks_to_apply_again() {
+        let _g = lock();
+        let mut s = review_ready();
+        let _ = s.update(Msg::Applied(vec![Line { ok: true, text: "ok".into() }]));
+        assert!(s.applied && !s.busy);
+        let _ = s.update(Msg::Token(false));
+        assert!(!s.applied && s.report.is_empty());
+    }
+
+    #[test]
+    fn skip_on_first_run_closes_only_after_saving() {
+        let _g = lock();
+        let mut s = open(Mode::First);
+        let _ = s.update(Msg::Detected(env()));
+        // Esc = Pular.
+        let _ = s.key(false);
+        assert!(s.busy && !s.wants_close(), "fecha só depois de gravar");
+        let _ = s.update(Msg::Skipped(Err("disco cheio".into())));
+        assert!(!s.busy && !s.wants_close() && !s.report[0].ok, "com erro, fica aberta e mostra o motivo");
+        let _ = s.update(Msg::Skipped(Ok(())));
+        assert!(s.wants_close());
+        // E o que ele grava: só `setup`.
+        let dir = std::env::temp_dir().join(format!("setup-skip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        frog_devland_config::ensure_defaults(&dir, frog_devland_config::TEST_MCP_PORT, "").unwrap();
+        let before = frog_devland_config::load(&dir).unwrap();
+        write_skip(&dir).unwrap();
+        let mut after = frog_devland_config::load(&dir).unwrap();
+        assert_eq!(after.config.setup, SETUP_VERSION);
+        after.config.setup = before.config.setup;
+        assert_eq!(after, before, "nada além de `setup`");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skip_without_applying_restores_the_language() {
+        let _g = lock();
+        frog_devland_i18n::set(Lang::En);
+        let mut s = review_ready();
+        let _ = s.update(Msg::Lang(1));
+        assert_eq!(frog_devland_i18n::lang(), Lang::PtBr, "a janela já mostra o escolhido");
+        let _ = s.key(false);
+        assert!(s.wants_close(), "Revisar: Esc fecha sem gravar");
+        assert_eq!(frog_devland_i18n::lang(), Lang::En);
+        frog_devland_i18n::set(Lang::PtBr);
     }
 }

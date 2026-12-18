@@ -49,10 +49,9 @@ pub struct Limits {
     pub at: i64,
 }
 
-/// `$CODEX_HOME` (se for um caminho local absoluto) ou `~/.codex`.
+/// Pasta do Codex (`agents::codex_home`: `$CODEX_HOME` local ou `~/.codex`).
 pub fn home() -> Option<PathBuf> {
-    let env = std::env::var_os("CODEX_HOME").map(PathBuf::from).filter(|p| frog_devland_env::local_path(p));
-    env.or_else(|| frog_devland_win::system::user_profile().map(|p| p.join(".codex")))
+    frog_devland_win::system::user_profile().map(agents::codex_home)
 }
 
 /// Os rollouts mais recentes (por data de modificação), sem seguir link. As pastas são `AAAA/MM/DD`: desce
@@ -116,23 +115,8 @@ fn wanted(line: &str) -> bool {
 /// `"timestamp":"…"` da linha sem montar o JSON (para a última atividade das linhas puladas).
 fn quick_ts(line: &str) -> Option<i64> {
     const KEY: &str = r#""timestamp":""#;
-    let i = line.find(KEY)? + KEY.len();
-    iso_to_unix(line.get(i..)?)
-}
-
-/// `2025-09-10T12:34:56.789Z` → unix (UTC). Puro.
-pub fn iso_to_unix(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    let num = |a: usize, n: usize| std::str::from_utf8(b.get(a..a + n)?).ok()?.parse::<i64>().ok();
-    let (y, mo, d, h, mi, se) = (num(0, 4)?, num(5, 2)?, num(8, 2)?, num(11, 2)?, num(14, 2)?, num(17, 2)?);
-    // Dias desde 1970 (algoritmo de Howard Hinnant).
-    let (y2, m2) = if mo <= 2 { (y - 1, mo + 9) } else { (y, mo - 3) };
-    let era = y2.div_euclid(400);
-    let yoe = y2 - era * 400;
-    let doy = (153 * m2 + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + h * 3600 + mi * 60 + se)
+    let rest = line.get(line.find(KEY)? + KEY.len()..)?;
+    crate::index::parse_ts(&rest[..rest.find('"')?])
 }
 
 fn text_of(content: &Value) -> Option<String> {
@@ -167,7 +151,7 @@ pub fn parse(head: &str, tail: &str) -> (Option<Session>, Option<Limits>) {
                 continue;
             }
             let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
-            let at = v.get("timestamp").and_then(Value::as_str).and_then(iso_to_unix).unwrap_or(0);
+            let at = v.get("timestamp").and_then(Value::as_str).and_then(crate::index::parse_ts).unwrap_or(0);
             last = last.max(at);
             let p = v.get("payload").unwrap_or(&Value::Null);
             match v.get("type").and_then(Value::as_str) {
@@ -225,9 +209,11 @@ mod tests {
 
     #[test]
     fn iso() {
-        assert_eq!(iso_to_unix("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(iso_to_unix("2026-12-01T12:00:00.123Z"), Some(1_796_126_400));
-        assert_eq!(iso_to_unix("lixo"), None);
+        assert_eq!(quick_ts(r#"{"timestamp":"1970-01-01T00:00:00Z","type":"x"}"#), Some(0));
+        assert_eq!(quick_ts(r#"{"timestamp":"2026-12-01T12:00:00.123Z","type":"x"}"#), Some(1_796_126_400));
+        assert_eq!(quick_ts(r#"{"timestamp":"2026-13-01T12:00:00Z"}"#), None, "mês fora da faixa");
+        assert_eq!(quick_ts(r#"{"timestamp":"lixo"}"#), None);
+        assert_eq!(quick_ts(r#"{"timestamp":"2026-12-01T12:00:00Z"#), None, "sem a aspa do fim");
     }
 
     #[test]

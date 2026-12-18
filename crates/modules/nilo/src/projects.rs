@@ -125,19 +125,8 @@ pub fn has(cfg: &frog_devland_config::Nilo, s: Side) -> bool {
     }
 }
 
-/// `\\wsl.localhost\<distro>\…` ou `\\wsl$\<distro>\…` (barras de qualquer lado) → (distro, caminho Linux).
-/// Puro.
-pub fn split_unc(s: &str) -> Option<(String, String)> {
-    let s = s.replace('/', "\\");
-    let low = s.to_ascii_lowercase();
-    let rest = [r"\\wsl.localhost\", r"\\wsl$\"].iter().find_map(|p| low.starts_with(p).then(|| &s[p.len()..]))?;
-    let (distro, path) = rest.split_once('\\').unwrap_or((rest, ""));
-    if distro.is_empty() {
-        return None;
-    }
-    let linux = format!("/{}", path.trim_matches('\\').replace('\\', "/"));
-    Some((distro.to_owned(), linux))
-}
+/// `\\wsl.localhost\<distro>\…` → (distro, caminho Linux): o parser único da config.
+pub use frog_devland_config::split_wsl_unc as split_unc;
 
 /// Os dois lados (`projects` e `projects_wsl`) são a mesma pasta? Devolve o lado que fica: Windows se
 /// `projects` é local (`C:\x` = `/mnt/c/x`), WSL se é `\\wsl.localhost\<distro>\…` (= `/…`). Puro.

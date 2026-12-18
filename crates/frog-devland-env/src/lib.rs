@@ -104,11 +104,15 @@ fn in_path(exe: &str) -> Option<PathBuf> {
     std::env::split_paths(&path).filter(|d| local_path(d)).map(|d| d.join(exe)).find(|p| p.is_file())
 }
 
-/// Caminho absoluto de unidade local (`C:\…`).
+/// Caminho absoluto de unidade local (`C:\…`): sem UNC (`\\host`, que autenticaria via SMB), dispositivo
+/// (`\\.\`, `\\?\`), relativo nem `..`. A regra única do app para caminhos vindos de fora (variável de
+/// ambiente, config, registro). Puro.
 pub fn local_path(p: &Path) -> bool {
-    let s = p.as_os_str().to_string_lossy();
-    let b = s.as_bytes();
-    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+    use std::path::{Component, Prefix};
+    let mut c = p.components();
+    matches!(c.next(), Some(Component::Prefix(x)) if matches!(x.kind(), Prefix::Disk(_)))
+        && matches!(c.next(), Some(Component::RootDir))
+        && c.all(|x| matches!(x, Component::Normal(_)))
 }
 
 /// Raiz do MSYS2: a do desinstalador (se houver) ou `<unidade do sistema>\msys64`.
@@ -282,7 +286,11 @@ mod tests {
     #[test]
     fn local_paths_only() {
         assert!(local_path(Path::new(r"C:\x")));
-        assert!(!local_path(Path::new(r"\\server\share")));
+        assert!(local_path(Path::new("D:/x/y")));
+        assert!(!local_path(Path::new(r"\\server\share")), "UNC");
+        assert!(!local_path(Path::new(r"\\.\pipe\x")), "dispositivo");
+        assert!(!local_path(Path::new(r"C:\Users\..\x")), "..");
+        assert!(!local_path(Path::new(r"C:x")), "relativo à unidade");
         assert!(!local_path(Path::new("relativo")));
     }
 }

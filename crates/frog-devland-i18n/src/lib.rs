@@ -39,7 +39,6 @@ pub fn resolve(config: &str, system: Option<&str>) -> Lang {
     match config {
         "pt-BR" => Lang::PtBr,
         "en" => Lang::En,
-        "pseudo" => Lang::Pseudo,
         _ => match system {
             Some(s) if s.to_ascii_lowercase().starts_with("pt") => Lang::PtBr,
             Some(_) => Lang::En,

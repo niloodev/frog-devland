@@ -85,18 +85,28 @@ pub(crate) fn valid_win_path(s: &str) -> bool {
         && !s.split(['\\', '/']).any(|p| p == "..")
 }
 
-/// Pasta do WSL vista pelo Windows: `\\wsl.localhost\<distro>\…` ou `\\wsl$\<distro>\…` (barras de qualquer
-/// lado), distro como em [`valid_name`], resto sem `..` nem `"<>|?*;:` ou controle, até 260.
-pub(crate) fn valid_wsl_unc(s: &str) -> bool {
+/// `\\wsl.localhost\<distro>\…` ou `\\wsl$\<distro>\…` (prefixo sem diferenciar maiúsculas, barras de
+/// qualquer lado) → (distro, caminho Linux sem a barra do fim; `/` na raiz). Distro vazia = `None`. Só
+/// separa: quem usa valida. Puro.
+pub fn split_wsl_unc(s: &str) -> Option<(String, String)> {
     let n = s.replace('/', "\\");
-    let low = n.to_ascii_lowercase();
-    let Some(rest) = [r"\\wsl.localhost\", r"\\wsl$\"].iter().find_map(|p| low.starts_with(p).then(|| &n[p.len()..])) else { return false };
+    let rest = [r"\\wsl.localhost\", r"\\wsl$\"].iter().find_map(|p| n.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &n[p.len()..]))?;
     let (distro, path) = rest.split_once('\\').unwrap_or((rest, ""));
+    if distro.is_empty() {
+        return None;
+    }
+    Some((distro.to_owned(), format!("/{}", path.trim_matches('\\').replace('\\', "/"))))
+}
+
+/// Pasta do WSL vista pelo Windows ([`split_wsl_unc`]): distro como em [`valid_name`], resto sem `..` nem
+/// `"<>|?*;:` ou controle, até 260.
+pub(crate) fn valid_wsl_unc(s: &str) -> bool {
+    let Some((distro, path)) = split_wsl_unc(s) else { return false };
     s.len() <= 260
-        && valid_name(distro)
+        && valid_name(&distro)
         && !path.contains(['"', '<', '>', '|', '?', '*', ';', ':'])
         && !s.chars().any(char::is_control)
-        && !path.split('\\').any(|p| p == "..")
+        && !path.split('/').any(|p| p == "..")
 }
 
 /// Caminho Linux absoluto, até 260, sem `..`, `\` ou `:*?"<>|;` e controle (vira `\\wsl.localhost\…`).
@@ -200,6 +210,7 @@ mod tests {
         assert!(!valid_wsl_unc(r"\\wsl.localhost\-x\a"), "distro não vira opção");
         assert!(!valid_wsl_unc(r"\\wsl.localhost\\a"), "distro vazia");
         assert!(!valid_wsl_unc(r"\\server\share\a"), "outro servidor");
+        assert!(valid_wsl_unc(r"\\WSL.LOCALHOST\Ubuntu\x"), "prefixo sem diferenciar maiúsculas");
         let errs = |p: &str| {
             let mut e = Vec::new();
             Nilo { projects: p.into(), ..Nilo::default() }.validate(&mut e);
@@ -211,5 +222,17 @@ mod tests {
         let mut e = Vec::new();
         Nilo { android_sdk: r"\\wsl.localhost\Ubuntu\sdk".into(), ..Nilo::default() }.validate(&mut e);
         assert!(!e.is_empty(), "só projects aceita UNC do WSL");
+    }
+
+    #[test]
+    fn wsl_unc_split() {
+        let s = |x: &str| split_wsl_unc(x);
+        assert_eq!(s(r"\\wsl.localhost\Ubuntu\home\eu\p\"), Some(("Ubuntu".into(), "/home/eu/p".into())));
+        assert_eq!(s("//wsl$/Ubuntu"), Some(("Ubuntu".into(), "/".into())));
+        assert_eq!(s(r"\\Wsl$\ubuntu\home"), Some(("ubuntu".into(), "/home".into())));
+        assert_eq!(s(r"C:\x"), None);
+        assert_eq!(s(r"\\wsl.localhost\"), None);
+        assert_eq!(s(r"\\wsl.localhost\\a"), None, "distro vazia");
+        assert_eq!(s(r"\\wsl.localhostX\Ubuntu"), None);
     }
 }

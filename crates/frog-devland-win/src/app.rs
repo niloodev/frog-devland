@@ -28,10 +28,13 @@ pub fn is_default() -> bool {
     instance().is_none()
 }
 
+/// Nome base do app (pasta da instância padrão; o `frog-devland-config` repete o literal, sem depender daqui).
+pub const BASE_NAME: &str = "frog-devland";
+
 /// `frog-devland` ou `frog-devland-<instância>`: pastas, nome do MCP registrado nos agentes.
 pub fn app_name() -> &'static str {
     static S: OnceLock<String> = OnceLock::new();
-    S.get_or_init(|| suffixed("frog-devland", "-"))
+    S.get_or_init(|| suffixed(BASE_NAME, "-"))
 }
 
 fn suffixed(base: &str, sep: &str) -> String {

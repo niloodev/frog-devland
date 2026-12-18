@@ -1,6 +1,7 @@
 //! Ações e leituras fora da UI: threads curtas, sempre argv com `.exe` absoluto (nunca shell). Terminais
 //! por um lançador só ([`open_terminal`]): aba do Windows Terminal ou console próprio.
 use crate::docker::Cmd;
+use agents::session_id_ok;
 use frog_devland_env::Terminal;
 use frog_devland_i18n::{fmt, t};
 use frog_devland_win::launch::{self, Target};
@@ -159,7 +160,7 @@ pub(crate) fn console_command(exe: &Path, args: &[String], dir: Option<&Path>) -
 
 /// `.exe` absoluto e local, sem `;`. Puro.
 fn exe_ok(p: &Path) -> bool {
-    crate::android::local_path(p) && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) && !p.to_string_lossy().contains(';')
+    frog_devland_env::local_path(p) && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) && !p.to_string_lossy().contains(';')
 }
 
 /// Nome curto do programa (mensagem de erro).
@@ -247,7 +248,7 @@ pub fn codex_exe(cfg: &str) -> Option<PathBuf> {
 /// Claude Code no terminal `t` na pasta `dir`, já rodando a skill `/limpeza-pc`. Bloqueia: fora da UI.
 pub fn claude_cleanup(t: &Terminal, claude: PathBuf, dir: PathBuf) -> Result<(), String> {
     // Sem UNC (o Claude leria `.claude/` remoto); pasta existente.
-    if !crate::android::local_path(&dir) || !dir.is_dir() {
+    if !frog_devland_env::local_path(&dir) || !dir.is_dir() {
         return Err(t!("caminho inválido", "invalid path").into());
     }
     open_terminal(t, &Run { exe: Some(claude), args: vec!["/limpeza-pc".into()], dir: Some(dir), title: Some(t!("Limpeza", "Cleanup").into()), profile: String::new() })
@@ -256,22 +257,22 @@ pub fn claude_cleanup(t: &Terminal, claude: PathBuf, dir: PathBuf) -> Result<(),
 /// Retoma a sessão `id` do Claude Code numa aba do Windows Terminal (ou console, pelo `[dev] terminal`) na
 /// pasta `dir` (`--resume`). `id` = UUID da sessão (hex e `-`); título só exibição. Bloqueia: fora da UI.
 pub fn claude_resume(claude: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
-    let local = crate::android::local_path;
+    let local = frog_devland_env::local_path;
     if !session_id_ok(id) || !local(&dir) || !local(&claude) || !dir.is_dir() {
         return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
     }
     let title = if title.trim().is_empty() { "Claude" } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(claude), args: vec!["--resume".into(), id.into()], dir: Some(dir), title: Some(title.into()), profile: String::new() })
+    open_terminal(&terminal_now(), &Run { exe: Some(claude), args: agents::resume_args(agents::Kind::Claude, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
 }
 
 /// Retoma a sessão `id` do Codex (`codex resume <id>`) no terminal, na pasta `dir`. Bloqueia: fora da UI.
 pub fn codex_resume(codex: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
-    let local = crate::android::local_path;
+    let local = frog_devland_env::local_path;
     if !session_id_ok(id) || !local(&dir) || !local(&codex) || !dir.is_dir() {
         return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
     }
     let title = if title.trim().is_empty() { "Codex" } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(codex), args: vec!["resume".into(), id.into()], dir: Some(dir), title: Some(title.into()), profile: String::new() })
+    open_terminal(&terminal_now(), &Run { exe: Some(codex), args: agents::resume_args(agents::Kind::Codex, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
 }
 
 /// Retoma a sessão `id` do Claude Code do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>`
@@ -281,13 +282,8 @@ pub fn claude_resume_wsl(profile: &str, distro: &str, dir: &str, id: &str) -> Re
     let wsl = wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?;
     let mut r = wsl_run(&wsl, distro, Some(dir), profile).filter(|_| session_id_ok(id)).ok_or(t!("sessão, distro ou pasta inválida", "invalid session, distro or folder"))?;
     // O id já foi validado (só hex e `-`): não há como virar outro comando no shell.
-    r.args.extend(["--".into(), "bash".into(), "-lc".into(), format!("exec claude --resume {id}")]);
+    r.args.extend(["--".into(), "bash".into(), "-lc".into(), format!("exec claude {}", agents::resume_args(agents::Kind::Claude, id).join(" "))]);
     open_terminal(&terminal_now(), &r)
-}
-
-/// Id de sessão do Claude Code: 8–64 de hex e `-`, sem começar com `-` (não vira opção).
-pub fn session_id_ok(id: &str) -> bool {
-    (8..=64).contains(&id.len()) && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// `wsl.exe --shutdown` (sem janela).
@@ -480,14 +476,6 @@ pub fn localhost(port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn resume_ids() {
-        assert!(session_id_ok("c00ea624-a8e4-4eb5-afe4-772481c7b033"));
-        assert!(!session_id_ok("--dangerously-skip-permissions"), "não vira opção");
-        assert!(!session_id_ok("abc"), "curto");
-        assert!(!session_id_ok("c00ea624 & calc"), "só hex e -");
-    }
 
     #[test]
     fn running_list() {

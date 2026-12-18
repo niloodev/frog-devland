@@ -2,6 +2,7 @@
 //! e `%TEMP%\avd\running\pid_*.ini`), boot pelo servidor adb (TCP `127.0.0.1:5037`, sem spawnar adb)
 //! e Android Studio. Nada roda sem emulador aberto.
 use crate::actions;
+use frog_devland_env::local_path;
 use frog_devland_i18n::t;
 use frog_devland_win::sysinfo::Apps;
 use iced::Task;
@@ -246,14 +247,6 @@ fn api_of(s: &str) -> Option<u32> {
     let i = s.find("android-")? + "android-".len();
     let n: String = s[i..].chars().take_while(char::is_ascii_digit).collect();
     n.parse().ok()
-}
-
-/// Caminho local com letra de unidade (`C:\…`): sem UNC (`\\host`, que autenticaria via SMB) nem
-/// dispositivo/pipe (`\\.\`, que travaria a leitura).
-pub(crate) fn local_path(p: &Path) -> bool {
-    let s = p.as_os_str().to_string_lossy();
-    let b = s.as_bytes();
-    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
 }
 
 /// Pasta dos AVDs: `ANDROID_AVD_HOME`, `ANDROID_USER_HOME\avd` ou `~\.android\avd` (variáveis do SDK,

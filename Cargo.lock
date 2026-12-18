@@ -12,6 +12,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "agents"
 version = "1.0.0"
 dependencies = [
+ "frog-devland-env",
  "frog-devland-i18n",
  "frog-devland-win",
  "toml_edit",
@@ -226,7 +227,6 @@ version = "1.0.0"
 dependencies = [
  "agents",
  "claude-status",
- "frog-devland-env",
  "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
@@ -706,6 +706,7 @@ name = "frog-mcp-bridge"
 version = "1.0.0"
 dependencies = [
  "frog-devland-config",
+ "frog-devland-mcp",
  "frog-devland-win",
 ]
 
