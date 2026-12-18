@@ -227,13 +227,23 @@ fn session_row<'a>(l: &Look, s: &'a SessionRow) -> Element<'a, Msg> {
     if !s.model.is_empty() {
         parts.push(&s.model);
     }
-    let when = s.when.map(crate::data::When::text).unwrap_or_default();
     parts.push(match s.live {
         Some(true) => t!("trabalhando", "working"),
         Some(false) => t!("aguardando", "waiting"),
-        None => when.as_str(),
+        None => "",
     });
-    let second = parts.join(" · ");
+    // Uma alocação por linha (a lista é refeita a cada redesenho): o horário é escrito direto.
+    let mut second = String::with_capacity(64);
+    for p in parts.iter().filter(|p| !p.is_empty()) {
+        if !second.is_empty() {
+            second.push_str(" · ");
+        }
+        second.push_str(p);
+    }
+    if let (None, Some(w)) = (s.live, s.when) {
+        use std::fmt::Write as _;
+        let _ = write!(second, "{}{w}", if second.is_empty() { "" } else { " · " });
+    }
     // Estado só nas abertas (bolinha); fechadas, caixa vazia.
     let dot: Element<'a, Msg> = match s.live {
         Some(true) => ui::dot(l.accent, ui::DOT),

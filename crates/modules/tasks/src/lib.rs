@@ -105,6 +105,11 @@ fn untitled() -> &'static str {
     t!("Sem título", "Untitled")
 }
 
+/// Título de rascunho em qualquer idioma (o idioma pode ter mudado com a tarefa aberta).
+fn is_untitled(s: &str) -> bool {
+    s == "Sem título" || s == "Untitled"
+}
+
 /// Filtros do quadro.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Filter {
@@ -494,7 +499,7 @@ impl Tasks {
         let Some(id) = self.draft.take() else { return Task::none() };
         let blank = self.store.as_ref().is_some_and(|s| {
             s.task_pos(id).is_some_and(|(_, c, _)| c == 0)
-                && s.task(id).is_some_and(|t| t.title == untitled() && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
+                && s.task(id).is_some_and(|t| is_untitled(&t.title) && t.body.trim().is_empty() && t.labels.is_empty() && t.priority.is_none() && t.due.is_none() && t.checklist.is_empty())
         });
         if blank { self.apply(Op::DeleteTask { task: id }).1 } else { Task::none() }
     }

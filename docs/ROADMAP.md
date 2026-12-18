@@ -33,3 +33,4 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | E0 | Instâncias isoladas (`--instance`, `run-dev.ps1`, `guard.ps1`; ADR 0005); 5º revisor (`portability-reviewer`) | a `dev` roda ao lado da instalada e o `guard.ps1` não acusa nada | ✅ |
 | E1 | Dados fixos (`DEVLAND_FIXTURE`, feature `fixture` dos módulos), roteiro de capturas por módulo, `scripts/visual-check.ps1` + `tools/visual-diff`; linha de base da v0.7.2 (88 capturas, claro/escuro) | duas capturas seguidas dão 0 px de diferença | ✅ |
 | E2 | Config v2 (`[dev]`, `language`, `setup`, `[agents]`, `[swamp]`, chave desconhecida = aviso), migração com backup, crate `frog-devland-i18n` (ADR 0006) | a config de quem usa a 0.7.2 migra sem perder nada; visual idêntico | ✅ |
+| E3 | Textos de todas as ilhas e do modo layout em pt-BR + inglês (`t!` lado a lado; datas e números pelo idioma; ADR 0006) | capturas em pt-BR idênticas à base; `en` e `pseudo` capturados | ✅ |

@@ -15,7 +15,11 @@ fn pick(pt: &'static str, en: &'static str) -> &'static str {
 
 /// Linha: ícone, título e legenda à esquerda; controle à direita (padrão das listas da Dev).
 fn row<'a>(l: &Look, i: icons::Icon, title: impl ToString, sub: impl ToString, control: Option<Element<'a, Msg>>) -> Element<'a, Msg> {
-    let text = Column::new().push(ui::body(l, title.to_string())).push(ui::caption(l, sub.to_string()).color(l.text_secondary())).spacing(ui::SPACE_XXS);
+    let sub = sub.to_string();
+    let mut text = Column::new().push(ui::body(l, title.to_string())).spacing(ui::SPACE_XXS);
+    if !sub.is_empty() {
+        text = text.push(ui::caption(l, sub).color(l.text_secondary()));
+    }
     let mut r = Row::new()
         .push(container(icons::icon(i, ui::ICON, l.text_secondary())).width(ui::LIST_LEAD))
         .push(container(text).width(Length::Fill))
@@ -86,7 +90,7 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let labels = [t!("Do Windows", "From Windows"), LANGS[1].1, LANGS[2].1];
     vec![
         container(ui::body(l, intro).color(l.text_secondary())).padding([0.0, ui::SPACE_XS]).into(),
-        panel(l, icons::GLOBE, t!("Idioma", "Language"), vec![kit::line(kit::segmented(l, &labels, sel, Msg::Lang), ui::ROW_H_1 + ui::GAP)]),
+        panel(l, icons::GLOBE, t!("Idioma", "Language"), vec![seg(kit::segmented(l, &labels, sel, Msg::Lang))]),
     ]
 }
 
@@ -116,8 +120,8 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let wt = if env.wt.is_some() { t!("Windows Terminal encontrado", "Windows Terminal found") } else { t!("Sem Windows Terminal: abre no console do Windows", "No Windows Terminal: opens in the Windows console") };
     vec![
         panel(l, icons::TERMINAL, "WSL", wsl),
-        panel(l, icons::PACKAGE, "Docker", vec![row(l, icons::PACKAGE, docker_found, t!("Automático usa o do Windows se houver", "Automatic prefers the Windows one"), None), kit::line(kit::segmented(l, &dlabels, dsel, Msg::Docker), ui::ROW_H_1 + ui::GAP)]),
-        panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, icons::TERMINAL, wt, "", None), kit::line(kit::segmented(l, &tlabels, tsel, Msg::Terminal), ui::ROW_H_1 + ui::GAP)]),
+        panel(l, icons::PACKAGE, "Docker", vec![row(l, icons::PACKAGE, docker_found, t!("Automático usa o do Windows se houver", "Automatic prefers the Windows one"), None), seg(kit::segmented(l, &dlabels, dsel, Msg::Docker))]),
+        panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, icons::TERMINAL, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, Msg::Terminal))]),
     ]
 }
 
@@ -127,7 +131,7 @@ fn folder<'a>(l: &Look, side: Side, title: &'static str, value: &'a str, enabled
     if !value.is_empty() {
         c = c.push(kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::Clear(side))), t!("Tirar", "Remove")));
     }
-    c = c.push(kit::action(l, icons::FOLDER_OPEN, t!("Escolher", "Choose"), enabled.then_some(Msg::Pick(side)), false));
+    c = c.push(kit::action(l, icons::FOLDER_OPEN, t!("Escolher", "Choose"), enabled.then_some(Msg::Pick(side)), false).width(kit::BUTTON_W + ui::PAD * 2.0));
     row(l, icons::FOLDER, title, sub, Some(c.into()))
 }
 
@@ -177,7 +181,7 @@ fn islands<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let mlabels: Vec<&str> = MONITORS.iter().map(|x| pick(x.1, x.2)).collect();
     let note = if s.mode == Mode::Review && s.orig_islands != s.d.islands { Some(t!("Mudar as ilhas refaz o layout", "Changing islands resets the layout")) } else { None };
     let _ = ISLANDS;
-    let mut v = vec![panel(l, icons::GRID, t!("Quais ilhas", "Which islands"), rows), panel(l, icons::DEVICES, t!("Monitor", "Monitor"), vec![kit::line(kit::segmented(l, &mlabels, msel, Msg::Monitor), ui::ROW_H_1 + ui::GAP)])];
+    let mut v = vec![panel(l, icons::GRID, t!("Quais ilhas", "Which islands"), rows), panel(l, icons::DEVICES, t!("Monitor", "Monitor"), vec![seg(kit::segmented(l, &mlabels, msel, Msg::Monitor))])];
     if let Some(n) = note {
         v.push(container(ui::caption(l, n).color(l.caution())).padding([0.0, ui::SPACE_XS]).into());
     }
@@ -223,7 +227,7 @@ fn report<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
 }
 
 fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
-    let act = |i, label, m| -> Element<'a, Msg> { kit::action(l, i, label, (!s.busy).then_some(Msg::Maint(m)), false).into() };
+    let act = |i, label, m| -> Element<'a, Msg> { kit::action(l, i, label, (!s.busy).then_some(Msg::Maint(m)), false).width(kit::BUTTON_W + ui::PAD * 2.0).into() };
     let rows = vec![
         row(l, icons::REFRESH, t!("Reparar integrações", "Repair integrations"), t!("Registra de novo o MCP e a skill (porta ou pasta do app mudou)", "Registers the MCP and skill again (port or app folder changed)"), Some(act(icons::REFRESH, t!("Reparar", "Repair"), Maint::Repair))),
         row(l, icons::DELETE, t!("Remover integrações", "Remove integrations"), t!("Tira o MCP dos agentes, as skills nossas e o iniciar com o Windows", "Removes the MCP from agents, our skills and start with Windows"), Some(act(icons::DELETE, t!("Remover", "Remove"), Maint::Remove))),
@@ -234,4 +238,9 @@ fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         v.push(report(s, l));
     }
     v
+}
+
+/// Segmentado alinhado com a coluna de texto das linhas (depois da caixa do ícone).
+fn seg<'a>(e: Element<'a, Msg>) -> Element<'a, Msg> {
+    kit::line(container(e).padding(Padding { left: ui::LIST_LEAD + ui::PAD, ..Padding::ZERO }), ui::ROW_H_1 + ui::GAP)
 }

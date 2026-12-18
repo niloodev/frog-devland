@@ -39,9 +39,9 @@ fn month(m: u8) -> &'static str {
     }
 }
 
-/// "10 de dezembro de 2026" ("10 December 2026").
+/// "10 de dezembro de 2026" ("December 10, 2026": em inglês a ordem muda).
 fn long(d: Date) -> String {
-    fmt(t!("{} de {} de {}", "{} {} {}"), &[&d.d, &month(d.m), &d.y])
+    if frog_devland_i18n::lang() == frog_devland_i18n::Lang::En { format!("{} {}, {}", month(d.m), d.d, d.y) } else { fmt("{} de {} de {}", &[&d.d, &month(d.m), &d.y]) }
 }
 
 fn empty<'a>(l: &Look) -> Element<'a, Msg> {
@@ -151,7 +151,7 @@ fn props<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, task: &'a Task) ->
         }
         None => empty(l),
     };
-    rows = rows.push(prop(l, icons::CALENDAR, t!("Entrega", "Due"), due, Some(Msg::DueToggle)));
+    rows = rows.push(prop(l, icons::CALENDAR, t!("Entrega", "Due date"), due, Some(Msg::DueToggle)));
     rows = rows.push(calendar(t, l, task));
     if task.created > 0 {
         let d = Date::from_days((task.created / 86_400) as i64);
@@ -258,7 +258,7 @@ fn hold_delete<'a>(t: &'a Tasks, l: &Look, narrow: bool) -> Element<'a, Msg> {
     // Neutro em repouso (como os "segure para…" da Dev): vermelho só enquanto segura.
     let fg = if t.hold.is_some() { c } else { l.text() };
     let label = (!narrow).then(|| ui::caption(l, t!("Segure para excluir", "Hold to delete")).color(fg).wrapping(text::Wrapping::None));
-    let face = Row::new().push(icons::icon(icons::DELETE, ui::ICON_SM, fg)).push(label).spacing(6).align_y(Alignment::Center);
+    let face = Row::new().push(icons::icon(icons::DELETE, ui::ICON_SM, fg)).push(label).spacing(ui::SPACE_XS + ui::SPACE_XXS).align_y(Alignment::Center);
     let inner = Stack::new().push(ui::fill_progress(frac, c)).push(container(face).center(Length::Fill));
     let el = container(inner).width(if narrow { ui::CONTROL_H } else { 150.0 }).height(ui::CONTROL_H).style(ui::control_surface(l, t.hold.is_some()));
     let el = mouse_area(kit::hover_veil(l, el)).on_press(Msg::HoldStart).on_release(Msg::HoldEnd).on_exit(Msg::HoldEnd).interaction(mouse::Interaction::Pointer);

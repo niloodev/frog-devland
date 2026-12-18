@@ -64,6 +64,10 @@ enum Msg {
     Claude(claude::Msg),
     /// Swamp Land.
     Swamp(swamp::Msg),
+    /// Janela de configuração (assistente).
+    Setup(setup::Msg),
+    /// A janela de configuração abriu.
+    SetupOpened,
     /// Escala (DPI) de uma janela mudou.
     Rescaled(window::Id, f32),
     /// Pedido do servidor MCP à UI.
@@ -129,6 +133,8 @@ struct App {
     mcp: Option<Result<u16, String>>,
     /// O roteiro de capturas (`debug-shot`) já começou (a 1ª janela aberta dispara; as outras, não).
     shots_started: bool,
+    /// Janela de configuração aberta (assistente da 1ª execução ou "Revisar configuração").
+    setup: Option<(window::Id, setup::Setup)>,
 }
 
 impl App {
@@ -147,6 +153,23 @@ impl App {
             }
         }
         out
+    }
+
+    /// Abre a janela de configuração (ou traz a já aberta para a frente).
+    fn open_setup(&mut self, mode: setup::Mode) -> Task<Msg> {
+        if let Some((id, _)) = &self.setup {
+            return window::gain_focus(*id);
+        }
+        let (s, detect) = setup::Setup::new(mode, &self.loaded.config, self.dir.clone());
+        let (id, open) = window::open(window::Settings {
+            size: iced::Size::new(720.0, 640.0),
+            min_size: Some(iced::Size::new(560.0, 480.0)),
+            position: window::Position::Centered,
+            exit_on_close_request: true,
+            ..Default::default()
+        });
+        self.setup = Some((id, s));
+        Task::batch([open.map(|_| Msg::SetupOpened), detect.map(Msg::Setup)])
     }
 
     /// Telas do roteiro de capturas de um módulo.
@@ -488,6 +511,22 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         // Config inválida: mantém a anterior (erros já foram para o log na thread do watcher).
         Msg::Reloaded(_) => Task::none(),
+        Msg::Closed(wid) if app.setup.as_ref().is_some_and(|(id, _)| *id == wid) => {
+            // Fechar pelo X na 1ª execução conta como "Pular" (não volta a cada partida).
+            let Some((_, mut s)) = app.setup.take() else { return Task::none() };
+            if s.wants_close() { Task::none() } else { s.update(setup::Msg::Skip).map(Msg::Setup) }
+        }
+        Msg::SetupOpened => Task::none(),
+        Msg::Setup(m) => {
+            let Some((id, s)) = app.setup.as_mut() else { return Task::none() };
+            let id = *id;
+            let t = s.update(m).map(Msg::Setup);
+            if s.wants_close() {
+                app.setup = None;
+                return Task::batch([t, window::close(id)]);
+            }
+            t
+        }
         Msg::Closed(wid) => {
             app.live.remove(&wid);
             app.sync_watch();
@@ -632,7 +671,13 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             // Dados fixos de novo logo antes da foto: algum dado vivo pode ter chegado depois do passo.
             app.fixture();
             // Cada ilha só até o fim do roteiro dela (depois repetiria a última tela).
-            let ids = app.live.iter().filter(|(_, l)| n < app.module_steps(&l.island.module)).map(|(w, l)| (*w, l.island.id.clone())).collect();
+            let mut ids: Vec<(window::Id, String)> = app.live.iter().filter(|(_, l)| n < app.module_steps(&l.island.module)).map(|(w, l)| (*w, l.island.id.clone())).collect();
+            // Cenário `setup`: a janela de configuração entra no roteiro (uma foto por passo).
+            if let Some((id, s)) = &app.setup
+                && n < s.debug_steps()
+            {
+                ids.push((*id, "setup".into()));
+            }
             let shots = debug::shots(n, ids);
             let next = if n + 1 < app.debug_steps() {
                 debug::later(Msg::DebugTab(n + 1))
@@ -645,6 +690,9 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::DebugTab(n) => {
             let step = |steps: usize| n.min(steps.saturating_sub(1));
+            if let Some((_, s)) = app.setup.as_mut() {
+                s.debug_step(n);
+            }
             let t = Task::batch([
                 app.nilo.debug_step(step(app.nilo.debug_steps())).map(Msg::Nilo),
                 app.tasks.debug_step(step(app.tasks.debug_steps())).map(Msg::Tasks),
@@ -676,6 +724,9 @@ fn log_pause(was: bool, now: bool, why: &str) {
 
 fn view(app: &App, wid: window::Id) -> Element<'_, Msg> {
     let l = &app.look;
+    if let Some((_, s)) = app.setup.as_ref().filter(|(id, _)| *id == wid) {
+        return ui::window(l, s.view(l).map(Msg::Setup)).into();
+    }
     let body: Element<'_, Msg> = match app.live.get(&wid) {
         Some(x) if x.island.module == "nilo" => app.nilo.view(l).map(Msg::Nilo),
         Some(x) if x.island.module == "tasks" => app.tasks.view(l).map(Msg::Tasks),
@@ -787,6 +838,9 @@ fn desktop_events() -> impl iced::futures::Stream<Item = Msg> {
     })
 }
 
+/// A config do disco era inválida e o app está nos padrões embutidos (o assistente não abre por cima dela).
+static CONFIG_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Carrega a config inicial; inválida → defaults embutidos (e log).
 fn initial(dir: &Path) -> Loaded {
     // MCP da config nova: 7457 na padrão, 7458 nas de teste (nunca a mesma porta da do usuário).
@@ -798,6 +852,7 @@ fn initial(dir: &Path) -> Loaded {
     }
     let mut loaded = frog_devland_config::load(dir).unwrap_or_else(|errs| {
         applog::write("erro", &format!("config inválida, usando padrão: {}", errs.join(" | ")));
+        CONFIG_FALLBACK.store(true, std::sync::atomic::Ordering::Relaxed);
         frog_devland_config::parse(frog_devland_config::DEFAULT_CONFIG, frog_devland_config::DEFAULT_THEME).expect("config padrão embutida é válida (testado)")
     });
     test_port(&mut loaded);
@@ -899,6 +954,17 @@ fn main() -> iced::Result {
             match frog_devland_config::edit::apply(&dir, &frog_devland_config::edit::Change::MigrateV2) {
                 Ok(()) => {
                     applog::write("info", "config migrada para a v2 (backup em config.toml.antes-v1)");
+                    // Convite discreto: quem já usava não cai no assistente, só fica sabendo que ele existe.
+                    let _ = std::thread::Builder::new().name("devland-launch".into()).stack_size(256 * 1024).spawn(|| {
+                        let _com = frog_devland_win::launch::com_sta();
+                        let _ = frog_devland_win::notify::show(
+                            frog_devland_i18n::t!("Frog Devland 1.0", "Frog Devland 1.0"),
+                            frog_devland_i18n::t!(
+                                "Sua configuração foi mantida. Para revisar (agentes de IA, Docker, idioma): Dev › Opções › Revisar configuração.",
+                                "Your settings were kept. To review them (AI agents, Docker, language): Dev › Options › Review settings."
+                            ),
+                        );
+                    });
                     loaded = initial(&dir);
                 }
                 Err(e) => applog::write("erro", &format!("migração da config v2: {e}")),
@@ -959,11 +1025,17 @@ fn main() -> iced::Result {
                 kbd: None,
                 mcp: None,
                 shots_started: false,
+                setup: None,
             };
             app.tasks.set_dark(app.look.dark);
             app.claude.set_dark(app.look.dark);
             app.swamp.set_look(app.look.dark, app.look.accent);
             let task = app.reconcile(false);
+            // 1ª execução (config nova, lida sem erro): o assistente abre junto. Nunca nas capturas.
+            let first = app.loaded.config.setup == 0 && !CONFIG_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) && !debug::active();
+            // Capturas: o cenário `setup` abre a janela em "Revisar" (todos os passos, inclusive Manutenção).
+            let shot_setup = debug::fixture().is_some_and(|s| s == "setup");
+            let task = if first || shot_setup { Task::batch([task, app.open_setup(if shot_setup { setup::Mode::Review } else { setup::Mode::First })]) } else { task };
             (app, task)
         },
         update,
@@ -971,7 +1043,10 @@ fn main() -> iced::Result {
     )
     .executor::<OneThread>()
     .subscription(subscription)
-    .title(|_: &App, _| String::from("frog-devland"))
+    .title(|app: &App, wid| match &app.setup {
+        Some((id, _)) if *id == wid => format!("Frog Devland · {}", frog_devland_i18n::t!("Configuração", "Setup")),
+        _ => String::from("frog-devland"),
+    })
     .default_font(ui::FONT)
     .theme(|app: &App, _| app.iced_theme.clone())
     .style(|app: &App, _| theme::Style { background_color: Color::TRANSPARENT, text_color: app.look.text() })

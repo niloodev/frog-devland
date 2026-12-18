@@ -15,6 +15,7 @@ claude.workspace = true
 swamp.workspace = true
 frog-devland-mcp.workspace = true
 frog-devland-i18n.workspace = true
+setup.workspace = true
 serde_json = "1"
 
 [build-dependencies]

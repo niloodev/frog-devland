@@ -648,6 +648,7 @@ dependencies = [
  "iced",
  "nilo",
  "serde_json",
+ "setup",
  "swamp",
  "tasks",
 ]

@@ -46,7 +46,7 @@ impl Tasks {
         if s.boards.len() > 1 {
             let n = s.active_board().map_or(0, crate::store::Board::task_count);
             items.push(Item::Separator);
-            items.push(Item::Sub { label: fmt(t!("Excluir quadro ({} tarefas)", "Delete board ({} tasks)"), &[&n]), items: vec![act(3, t!("Confirmar exclusão", "Confirm delete"))] });
+            items.push(Item::Sub { label: if n == 1 { t!("Excluir quadro (1 tarefa)", "Delete board (1 task)").to_owned() } else { fmt(t!("Excluir quadro ({} tarefas)", "Delete board ({} tasks)"), &[&n]) }, items: vec![act(3, t!("Confirmar exclusão", "Confirm delete"))] });
         }
         show(Menu::Board(active.unwrap_or_default()), items, self.dark)
     }

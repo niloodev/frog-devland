@@ -138,6 +138,8 @@ pub struct Setup {
     pub(crate) report: Vec<Line>,
     pub(crate) applied: bool,
     close: bool,
+    /// Roteiro de capturas: ambiente fictício.
+    debug: bool,
 }
 
 /// Roda `f` numa thread curta e devolve o resultado como `Task` (nada bloqueia a UI).
@@ -172,8 +174,33 @@ impl Setup {
             report: Vec::new(),
             applied: false,
             close: false,
+            debug: false,
         };
         (s, bg(|| Msg::Detected(Box::new(frog_devland_env::detect()))))
+    }
+
+    /// Telas do roteiro de capturas (`debug-shot`): um passo por tela.
+    pub fn debug_steps(&self) -> usize {
+        self.steps().len()
+    }
+
+    /// Captura (`debug-shot`): vai ao passo `i` com um ambiente fictício fixo (nada da máquina na imagem).
+    pub fn debug_step(&mut self, i: usize) {
+        let d = |n: &str, def: bool| frog_devland_env::Distro { name: n.into(), base: PathBuf::new(), version: 2, default: def };
+        let env = Env {
+            distros: vec![d("Ubuntu", true), d("Debian", false)],
+            wt: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WindowsApps\wt.exe")),
+            claude: Some(PathBuf::from(r"C:\Users\dev\.local\bin\claude.exe")),
+            ..Env::default()
+        };
+        if self.env.is_none() {
+            self.d.fill_from_env(&env, self.mode);
+            self.d.projects = r"C:\Users\dev\projects".into();
+        }
+        self.env = Some(env);
+        self.debug = true;
+        self.step = i.min(self.steps().len() - 1);
+        self.busy = false;
     }
 
     /// O app deve fechar a janela (concluído ou pulado).
@@ -192,6 +219,8 @@ impl Setup {
     /// Aplica uma mensagem.
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
+            // Capturas: o ambiente fictício fica (a detecção real que chegar depois não entra).
+            Msg::Detected(_) if self.debug => Task::none(),
             Msg::Detected(e) => {
                 self.d.fill_from_env(&e, self.mode);
                 self.env = Some(*e);

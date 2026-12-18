@@ -18,6 +18,6 @@ Parte da v1.0.0 (tarefa #194): o app passa a valer para outras pessoas, em pt-BR
 | Arquivos de catálogo com chaves (Fluent, gettext) | não: chave e texto saem de sincronia, e é mais uma dependência na RAM (ADR 0001) |
 | **Texto nos dois idiomas lado a lado** (`t!("Ligar", "Turn on")`) | sim: o compilador garante as duas versões; quem escreve tela nova já escreve as duas |
 
-- `language = "auto"` segue o idioma do Windows (`GetUserDefaultLocaleName`): `pt*` = pt-BR, o resto = inglês.
-- Pseudo-idioma (`Pseudo`, só capturas: cenário `pseudo` do `visual-check`) acha corte e quebra antes da tradução. `auto` acompanha o idioma do Windows ao reiniciar o app.
-- Na v1.0 só a interface é traduzida; persona do Wooglet, skills embutidas e descrições do MCP (lidas por modelos) ficam em pt-BR até a 1.1.
+- `language = "auto"` segue o idioma da interface do Windows (`GetUserDefaultUILanguage`; sem leitura, inglês): `pt*` = pt-BR, o resto = inglês; acompanha a troca ao reiniciar o app.
+- Pseudo-idioma (`Pseudo`, só capturas: cenário `pseudo` do `visual-check`) acha corte e quebra antes da tradução.
+- Na v1.0 só a interface é traduzida. Ficam em pt-BR: persona e lar do Wooglet, skills embutidas, o `CLAUDE.md` da pasta da Limpeza, o que vai ao `claude -p` (respostas de cartão, `/diario`), descrições e mensagens próprias das ferramentas do MCP e os logs. Valores que o MCP copia do estado da tela (ex.: "Última limpeza", motivo de erro do Docker, erros de validação da Task Land, nomes padrão de quadro e colunas) seguem o idioma da tela; a skill `/tarefas` acha a coluna de concluídas pelo `done: true`, não pelo nome.

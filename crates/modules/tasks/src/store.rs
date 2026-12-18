@@ -190,7 +190,14 @@ impl Date {
             11 => t!("nov", "Nov"),
             _ => t!("dez", "Dec"),
         };
-        if self.y == today.y { format!("{} {m}", self.d) } else { format!("{} {m} {}", self.d, self.y) }
+        // pt-BR: "15 dez" / "15 dez 2027"; inglês (EUA): "Dec 15" / "Dec 15, 2027".
+        let en = frog_devland_i18n::lang() == frog_devland_i18n::Lang::En;
+        match (self.y == today.y, en) {
+            (true, false) => format!("{} {m}", self.d),
+            (false, false) => format!("{} {m} {}", self.d, self.y),
+            (true, true) => format!("{m} {}", self.d),
+            (false, true) => format!("{m} {}, {}", self.d, self.y),
+        }
     }
 }
 
@@ -310,7 +317,7 @@ pub struct Column {
 impl Column {
     /// Guarda tarefas concluídas (nunca atrasadas): escolha do usuário ou, sem ela, o nome "Feito".
     pub fn is_done(&self) -> bool {
-        self.done.unwrap_or_else(|| self.name.eq_ignore_ascii_case("feito"))
+        self.done.unwrap_or_else(|| self.name.eq_ignore_ascii_case("feito") || self.name.eq_ignore_ascii_case("done"))
     }
 }
 

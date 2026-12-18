@@ -294,6 +294,24 @@ impl When {
     }
 }
 
+impl std::fmt::Display for When {
+    /// O mesmo que [`When::text`], escrito direto no destino (sem `String` intermediária: a lista de sessões
+    /// é refeita a cada redesenho).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let en = frog_devland_i18n::lang() == frog_devland_i18n::Lang::En;
+        match self.day {
+            Day::Today => Ok(()),
+            Day::Tomorrow => write!(f, "{} ", t!("amanhã", "tomorrow")),
+            Day::Yesterday => write!(f, "{} ", t!("ontem", "yesterday")),
+            Day::Weekday(i) => write!(f, "{} ", weekday(i)),
+            Day::Date(d, m) if en => write!(f, "{} {d} ", MONTHS[usize::from(m.clamp(1, 12)) - 1]),
+            Day::Date(d, m) => write!(f, "{d:02}/{m:02} "),
+        }?;
+        write!(f, "{:02}:{:02}", self.hour, self.minute)
+    }
+}
+
 /// Pasta no formato de comparação (sem barra no fim, `\`, minúsculas): `C:/Users/x/swamp/` = `c:\users\x\swamp`.
 pub fn norm_cwd(p: &str) -> String {
     p.trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
