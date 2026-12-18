@@ -53,20 +53,15 @@ impl Nilo {
         .map(|s| kit::meta(l, s));
         let head = kit::header(l, icons::APPS, "Containers", meta, ready.then(|| refresh(l, Some(Msg::Docker(docker::Msg::Retry)))));
         let retry = || Some(action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::Docker(docker::Msg::Retry)), false).width(kit::BUTTON_WIDE_W).into());
+        // Leva ao assistente (onde o Docker é escolhido): rótulo curto, o título do aviso já diz o que é.
+        let review = || Some(action(l, icons::SETTINGS, t!("Revisar", "Review"), Some(Msg::OpenSetup), false).width(kit::BUTTON_W + ui::PAD * 2.0).into());
         let in_wsl = self.docker_in_wsl();
         let mut body: Vec<Element<'_, Msg>> = if self.env.is_none() {
             // Ambiente ainda não lido: carregando (nada de "Docker não encontrado" que depois some).
             kit::skeleton_rows(l, self.phase(SHINE), 3, ui::ROW_H_2)
         } else if self.raw.docker == "off" {
             // Escolha da pessoa na config: não é "não encontrado".
-            let review = action(l, icons::SETTINGS, t!("Revisar configuração", "Review settings"), Some(Msg::OpenSetup), false).width(kit::BUTTON_WIDE_W);
-            vec![kit::notice(
-                l,
-                icons::INFO,
-                t!("Docker desligado", "Docker turned off"),
-                ui::caption(l, t!("Desligado na configuração (docker = \"off\").", "Turned off in the settings (docker = \"off\").")).into(),
-                Some(review.into()),
-            )]
+            vec![kit::notice(l, icons::INFO, t!("Docker desligado", "Docker turned off"), ui::caption(l, t!("Desligado na configuração. Para usar, escolha onde ele está.", "Turned off in the settings. To use it, choose where it runs.")).into(), review())]
         } else if self.eff.docker_cmd.is_none() {
             // Sem Docker nesta máquina: só o que instalar.
             let what = if self.eff.wsl {
@@ -74,7 +69,7 @@ impl Nilo {
             } else {
                 t!("Instale o Docker Desktop (ou o Rancher/Podman Desktop).", "Install Docker Desktop (or Rancher/Podman Desktop).")
             };
-            vec![kit::notice(l, icons::INFO, t!("Docker não encontrado", "Docker not found"), ui::caption(l, what).into(), None)]
+            vec![kit::notice(l, icons::WARNING, t!("Docker não encontrado", "Docker not found"), ui::caption(l, what).into(), review())]
         } else if !ready {
             vec![self.wsl_notice(l, t!("Ligue para ver os containers.", "Turn it on to see the containers."))]
         } else {
@@ -83,8 +78,8 @@ impl Nilo {
             } else if self.eff.wsl {
                 // Com WSL, o Docker pode estar só na distro.
                 (
-                    t!("Instale o Docker Desktop (ou use docker = \"wsl\" na config).", "Install Docker Desktop (or set docker = \"wsl\" in the config)."),
-                    t!("Abra o Docker Desktop (ou use docker = \"wsl\" na config).", "Open Docker Desktop (or set docker = \"wsl\" in the config)."),
+                    t!("Instale o Docker Desktop ou escolha o Docker do WSL (Revisar configuração).", "Install Docker Desktop or choose the WSL one (Review settings)."),
+                    t!("Abra o Docker Desktop ou escolha o Docker do WSL (Revisar configuração).", "Open Docker Desktop or choose the WSL one (Review settings)."),
                 )
             } else {
                 (t!("Instale o Docker Desktop.", "Install Docker Desktop."), t!("Abra o Docker Desktop.", "Open Docker Desktop."))

@@ -145,6 +145,8 @@ pub struct Setup {
     pub(crate) step: usize,
     pub(crate) env: Option<Env>,
     pub(crate) d: Draft,
+    /// O rascunho como chegou (config + detecção): em "Revisar", sem mudanças não há o que aplicar.
+    orig_d: Option<Draft>,
     /// Ilhas da config ao abrir (trocar o conjunto refaz o layout).
     pub(crate) orig_islands: [bool; 4],
     pub(crate) dir: PathBuf,
@@ -192,6 +194,7 @@ impl Setup {
             step: 0,
             env: None,
             orig_islands: d.islands,
+            orig_d: None,
             d,
             dir,
             mcp_port: cfg.mcp.port,
@@ -234,6 +237,11 @@ impl Setup {
         self.debug = true;
         self.step = i.min(self.steps().len() - 1);
         self.busy = false;
+    }
+
+    /// O Resumo pede "Aplicar": sempre na 1ª execução; em "Revisar", só se algo mudou.
+    pub(crate) fn needs_apply(&self) -> bool {
+        self.mode == Mode::First || self.orig_d.as_ref() != Some(&self.d)
     }
 
     /// Relatório da manutenção não segue para outro passo.
@@ -289,10 +297,13 @@ impl Setup {
             Msg::Detected(_) if self.debug => Task::none(),
             Msg::Detected(e) => {
                 self.d.fill_from_env(&e, self.mode);
+                if self.orig_d.is_none() {
+                    self.orig_d = Some(self.d.clone());
+                }
                 self.env = Some(*e);
                 Task::none()
             }
-            Msg::Next if self.current() == Step::Summary && !self.applied => self.apply(),
+            Msg::Next if self.current() == Step::Summary && !self.applied && self.needs_apply() => self.apply(),
             Msg::Next if self.step + 1 < self.steps().len() => {
                 self.step += 1;
                 self.clear_maint_report();

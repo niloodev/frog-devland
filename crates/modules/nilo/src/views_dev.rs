@@ -319,10 +319,10 @@ impl Nilo {
             let mons = [(t!("Principal", "Primary"), "primary"), (t!("Secundário", "Secondary"), "secondary"), (t!("Todos", "All"), "all")];
             let sel = mons.iter().position(|(_, v)| v == monitor).unwrap_or(0);
             let id2 = id.clone();
-            geral.push(option_row(l, "Monitor", kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
+            geral.push(option_row(l, t!("Monitor desta ilha", "This island's display"), kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
         }
         // O assistente (WSL, Docker, terminal, agentes) é do app: só a mensagem sai daqui.
-        geral.push(option_row(l, t!("Assistente", "Setup"), action(l, icons::SETTINGS, t!("Revisar configuração", "Review settings"), Some(Msg::OpenSetup), false).into()));
+        geral.push(option_row(l, t!("Configuração", "Setup"), action(l, icons::SETTINGS, t!("Revisar", "Review"), Some(Msg::OpenSetup), false).width(kit::BUTTON_WIDE_W).into()));
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, t!("Geral", "General"), status, None), geral));
         // Layout: só os gestos e atalhos (o mapa daqui saiu: pesava a aba).
         let hint = |what: &'static str, how: &'static str| option_row(l, what, ui::caption(l, how).into());

@@ -38,6 +38,9 @@ fn short(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_owned() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
 }
 
+/// Largura dos botões da Manutenção (cabe "Segure para remover" e "Hold to remove").
+const MAINT_W: f32 = kit::BUTTON_WIDE_W + ui::PAD * 4.0;
+
 fn switch<'a>(on: bool, m: impl Fn(bool) -> Msg + 'a) -> Element<'a, Msg> {
     toggler(on).on_toggle(m).size(20).into()
 }
@@ -69,7 +72,7 @@ pub(crate) fn view<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
 fn footer<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
     let last = s.step + 1 >= s.steps().len();
     let primary = match s.current() {
-        Step::Summary if !s.applied => t!("Aplicar", "Apply"),
+        Step::Summary if !s.applied && s.needs_apply() => t!("Aplicar", "Apply"),
         _ if last => t!("Concluir", "Finish"),
         _ => t!("Próximo", "Next"),
     };
@@ -96,7 +99,7 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let sel = LANGS.iter().position(|x| x.0 == s.d.language).unwrap_or(0);
     let labels = [t!("Do Windows", "From Windows"), LANGS[1].1, LANGS[2].1];
     vec![
-        container(ui::body(l, intro).color(l.text_secondary())).padding([0.0, ui::SPACE_XS]).into(),
+        container(ui::body(l, intro).color(l.text_secondary())).padding([0.0, 0.0]).into(),
         panel(l, icons::GLOBE, t!("Idioma", "Language"), vec![seg(kit::segmented(l, &labels, sel, Msg::Lang))]),
         panel(
             l,
@@ -112,7 +115,7 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let mut wsl = Vec::new();
     if env.has_wsl() {
         let names: Vec<String> = env.distros.iter().map(|d| d.name.clone()).collect();
-        let sub = fmt(t!("{} distro(s) · nunca é ligado sozinho", "{} distro(s) · never started on its own"), &[&names.len()]);
+        let sub = if names.len() == 1 { t!("1 distro · nunca é ligado sozinho", "1 distro · never started on its own").to_owned() } else { fmt(t!("{} distros · nunca é ligado sozinho", "{} distros · never started on its own"), &[&names.len()]) };
         wsl.push(row(l, icons::TERMINAL, t!("Usar o WSL", "Use WSL"), sub, Some(switch(s.d.wsl, Msg::Wsl))));
         if s.d.wsl {
             let sel = (!s.d.distro.is_empty()).then(|| s.d.distro.clone());
@@ -143,8 +146,8 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let wt = if env.wt.is_some() { t!("Windows Terminal encontrado", "Windows Terminal found") } else { t!("Sem Windows Terminal: abre no console do Windows", "No Windows Terminal: opens in the Windows console") };
     vec![
         panel(l, icons::TERMINAL, "WSL", wsl),
-        panel(l, icons::PACKAGE, "Docker", vec![row(l, icons::SEARCH, docker_found, t!("Automático usa o do Windows se houver", "Automatic prefers the Windows one"), None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
-        panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, icons::SEARCH, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, move |j| Msg::Terminal(tidx[j])))]),
+        panel(l, icons::PACKAGE, "Docker", vec![row(l, if env.docker_windows.is_some() { icons::CHECK } else { icons::INFO }, docker_found, t!("Automático usa o do Windows se houver; senão, o do WSL", "Automatic prefers the Windows one; otherwise the WSL one"), None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
+        panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, if env.wt.is_some() { icons::CHECK } else { icons::INFO }, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, move |j| Msg::Terminal(tidx[j])))]),
     ]
 }
 
@@ -165,13 +168,12 @@ fn projects<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         // A pasta do WSL é escolhida pelo `\\wsl.localhost`: precisa da distro ligada (o app não liga).
         rows.push(folder(l, Side::Wsl, t!("No WSL (com a distro ligada)", "In WSL (with the distro running)"), &s.d.projects_wsl, true));
     }
-    let hint = t!("Uma pasta basta. Se você usa a mesma dos dois lados, escolha só uma.", "One folder is enough. If you use the same one on both sides, pick just one.");
-    let mut v = vec![panel(l, icons::FOLDER, t!("Pastas de projetos", "Project folders"), rows), container(ui::caption(l, hint).color(l.text_secondary())).padding([0.0, ui::SPACE_XS]).into()];
     if s.distro_off {
-        let off = t!("A distro está desligada: ligue o WSL e escolha de novo (o Frog Devland não liga o WSL sozinho).", "The distro is off: start WSL and choose again (Frog Devland never starts WSL on its own).");
-        v.push(container(ui::caption(l, off).color(l.caution())).padding([0.0, ui::SPACE_XS]).into());
+        let off = t!("Ligue o WSL e escolha de novo (o Frog Devland não liga o WSL sozinho).", "Start WSL and choose again (Frog Devland never starts WSL on its own).");
+        rows.push(kit::notice(l, icons::WARNING, t!("A distro está desligada", "The distro is off"), ui::caption(l, off).color(l.caution()).into(), None));
     }
-    v
+    let hint = t!("Uma pasta basta. Se você usa a mesma dos dois lados, escolha só uma.", "One folder is enough. If you use the same one on both sides, pick just one.");
+    vec![panel(l, icons::FOLDER, t!("Pastas de projetos", "Project folders"), rows), ui::caption(l, hint).color(l.text_secondary()).into()]
 }
 
 fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
@@ -201,7 +203,7 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                 row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
                 row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), k.skills_dir(std::path::Path::new("~")).display(), Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
             ],
-            None => vec![row(l, icons::ROBOT, t!("Não encontrado", "Not found"), t!("Instale e volte aqui (Opções › Revisar configuração)", "Install it and come back (Options › Review settings)"), None)],
+            None => vec![row(l, icons::INFO, t!("Não encontrado", "Not found"), t!("Instale e volte aqui (Opções › Revisar configuração)", "Install it and come back (Options › Review settings)"), None)],
         };
         out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), None, None), rows));
     }
@@ -222,9 +224,9 @@ fn islands<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let mlabels: Vec<&str> = MONITORS.iter().map(|x| pick(x.1, x.2)).collect();
     let note = if s.mode == Mode::Review && s.orig_islands != s.d.islands { Some(t!("Mudar as ilhas refaz o layout", "Changing islands resets the layout")) } else { None };
     let _ = ISLANDS;
-    let mut v = vec![panel(l, icons::GRID, t!("Quais ilhas", "Which islands"), rows), panel(l, icons::DEVICES, t!("Monitor", "Monitor"), vec![seg(kit::segmented(l, &mlabels, msel, Msg::Monitor))])];
+    let mut v = vec![panel(l, icons::GRID, t!("Quais ilhas", "Which islands"), rows), panel(l, icons::DEVICES, t!("Onde as ilhas aparecem", "Where the islands show up"), vec![seg(kit::segmented(l, &mlabels, msel, Msg::Monitor))])];
     if let Some(n) = note {
-        v.push(container(ui::caption(l, n).color(l.caution())).padding([0.0, ui::SPACE_XS]).into());
+        v.push(container(ui::caption(l, n).color(l.caution())).padding([0.0, 0.0]).into());
     }
     v
 }
@@ -235,6 +237,10 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     }
     if s.applied {
         return vec![report(s, l)];
+    }
+    if !s.needs_apply() {
+        let none = row(l, icons::CHECK, t!("Nada mudou", "Nothing changed"), t!("Nada é gravado. Siga para a Manutenção ou feche.", "Nothing is saved. Go on to Maintenance or close."), None);
+        return vec![panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), vec![none])];
     }
     // Cada item diz onde grava: fora da pasta do app, só o que a pessoa marcou, com cópia do original.
     let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, ambiente, pastas e ilhas · config.toml do app", "Language, environment, folders and islands · the app's config.toml"), None)];
@@ -291,10 +297,11 @@ fn report<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
 }
 
 fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
-    let act = |i, label, m| -> Element<'a, Msg> { kit::action(l, i, label, (!s.busy).then_some(Msg::Maint(m)), false).width(kit::BUTTON_W + ui::PAD * 2.0).into() };
+    // Os três botões com a mesma largura, que cabe "Segure para remover".
+    let act = |i, label, m| -> Element<'a, Msg> { kit::action(l, i, label, (!s.busy).then_some(Msg::Maint(m)), false).width(MAINT_W).into() };
     // Destrutivo: segurar 0,9 s (neutro; vermelho só enquanto segura).
     let p = s.hold.as_ref().map_or(0.0, |h| h.p);
-    let remove: Element<'a, Msg> = container(frog_devland_ui::hold::wide(l, icons::DELETE, t!("Segure para remover", "Hold to remove"), p, Msg::HoldStart, Msg::HoldEnd)).width(kit::BUTTON_W + ui::PAD * 2.0).into();
+    let remove: Element<'a, Msg> = container(frog_devland_ui::hold::wide(l, icons::DELETE, t!("Segure para remover", "Hold to remove"), p, Msg::HoldStart, Msg::HoldEnd)).width(MAINT_W).into();
     let rows = vec![
         row(l, icons::REFRESH, t!("Reparar integrações", "Repair integrations"), t!("Registra de novo o MCP e a skill (porta ou pasta do app mudou)", "Registers the MCP and skill again (port or app folder changed)"), Some(act(icons::REFRESH, t!("Reparar", "Repair"), Maint::Repair))),
         row(
@@ -306,7 +313,7 @@ fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         ),
         row(l, icons::DOC, t!("Exportar diagnóstico", "Export diagnostics"), t!("Ambiente e log, sem nomes nem caminhos pessoais", "Environment and log, without personal names or paths"), Some(act(icons::DOC, t!("Exportar", "Export"), Maint::Diagnostics))),
     ];
-    let mut v = vec![panel(l, icons::WRENCH, t!("Manutenção", "Maintenance"), rows)];
+    let mut v = vec![panel(l, icons::WRENCH, t!("Integrações", "Integrations"), rows)];
     if !s.report.is_empty() {
         v.push(report(s, l));
     }
