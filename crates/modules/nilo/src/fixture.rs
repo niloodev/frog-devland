@@ -1,12 +1,42 @@
 //! Dados fixos e fictícios (feature `fixture`) para capturas determinísticas: nada lido do sistema,
-//! relógio parado (fases em 0), nada carregando nem "segurando". Por ora só o cenário `base`.
+//! relógio parado (fases em 0), nada carregando nem "segurando". Cenários de máquina: `base` (WSL com
+//! Docker dentro, Windows Terminal), `no-wsl` (sem distros, Docker no Windows), `docker-win` (WSL + Docker
+//! Desktop), `no-docker` (WSL sem Docker), `no-wt` (sem Windows Terminal); qualquer outro = `base`.
 use crate::{HISTORY, Nilo, Port, Ring, WslOp, tab_index};
 use crate::{android, cleanup, dev, docker, options, procs, projects};
+use frog_devland_env::{Env, Shell, ShellKind};
 use frog_devland_i18n::{decimal, t};
 use frog_devland_win::procs::Proc;
+use frog_devland_win::registry::Distro;
 use frog_devland_win::services::{Service, State as SvcState};
 use frog_devland_win::sysinfo::{Apps, Sample, Wsl};
 use std::path::PathBuf;
+
+/// Máquina do cenário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Machine {
+    Base,
+    NoWsl,
+    DockerWin,
+    NoDocker,
+    NoWt,
+}
+
+impl Machine {
+    fn of(s: &str) -> Self {
+        match s {
+            "no-wsl" => Self::NoWsl,
+            "docker-win" => Self::DockerWin,
+            "no-docker" => Self::NoDocker,
+            "no-wt" => Self::NoWt,
+            _ => Self::Base,
+        }
+    }
+
+    fn wsl(self) -> bool {
+        self != Self::NoWsl
+    }
+}
 
 const GB: u64 = 1 << 30;
 const MB: u64 = 1 << 20;
@@ -18,13 +48,17 @@ const GPU_WAVE: [f32; 12] = [0.06, 0.08, 0.07, 0.12, 0.18, 0.15, 0.09, 0.07, 0.1
 
 impl Nilo {
     /// Põe dados fixos e fictícios em tudo o que a view lê (sem I/O, relógio parado). Idempotente; mantém
-    /// a aba e as sub-abas de `debug_step`. Qualquer cenário cai no `base`.
+    /// a aba e as sub-abas de `debug_step`. Cenário desconhecido (ex.: `en`, `pseudo`) = `base`.
     pub fn fixture(&mut self, scenario: &str) {
-        let _ = scenario;
+        let m = Machine::of(scenario);
         self.frozen = true;
-        self.cfg = cfg();
-        self.title = format!("WSL · {}", self.cfg.distro);
-        let s = sample();
+        self.raw = cfg(m);
+        self.env = Some(env(m));
+        self.env_loading = false;
+        // Config e valores efetivos como numa máquina assim (as tarefas que isso pediria são descartadas).
+        let _ = self.rederive();
+        self.launch_error = None;
+        let s = sample(m);
         self.last = Some(s);
         self.cpu = ring(&CPU_WAVE, s.cpu);
         self.gpu = ring(&GPU_WAVE, s.gpu.unwrap_or_default());
@@ -34,25 +68,31 @@ impl Nilo {
         self.tab_at = None;
         self.hold = None;
         self.wsl_op = WslOp::Idle;
-        self.distro_up = true;
+        self.distro_up = m.wsl();
         self.distro_check = None;
         self.checking = false;
-        self.ports = Some(vec![port(3000, 4120, "node.exe"), port(5173, 4388, "node.exe"), port(8080, 5012, "java.exe")]);
-        self.docker = docker_state();
+        let mut ports = vec![port(3000, 4120, "node.exe"), port(5173, 4388, "node.exe"), port(8080, 5012, "java.exe")];
+        if matches!(m, Machine::NoWsl | Machine::DockerWin) {
+            // Repasse do Docker Desktop sem container conhecido: rotulado "Docker".
+            ports.push(port(6006, 3388, "com.docker.backend.exe"));
+        }
+        self.ports = Some(ports);
+        self.docker = docker_state(m);
         self.android = android_state();
-        self.dev = dev_state(self.dev.sub);
-        self.projects = projects_state(self.projects.side);
-        options_state(&mut self.options);
-        self.cleanup = cleanup_state();
+        self.dev = dev_state(self.dev.sub, m);
+        self.projects = projects_state(self.projects.side, &self.cfg);
+        options_state(&mut self.options, m);
+        self.cleanup = cleanup_state(m);
         self.procs = procs_state(self.procs.sub, self.options.ctx.mode);
     }
 }
 
-fn cfg() -> frog_devland_config::Nilo {
+fn cfg(m: Machine) -> frog_devland_config::Nilo {
     frog_devland_config::Nilo {
         distro: "Ubuntu".into(),
         terminal_profile: "Ubuntu".into(),
-        msys_profile: "MSYS2 UCRT64".into(),
+        // Sem WSL, a pessoa não teria perfil do MSYS no WT nem pasta do WSL (a do WSL fica: tem que sumir).
+        msys_profile: if m == Machine::NoWsl { String::new() } else { "MSYS2 UCRT64".into() },
         projects: r"C:\Users\dev\projects".into(),
         projects_wsl: "/home/dev/projects".into(),
         notify: true,
@@ -60,14 +100,40 @@ fn cfg() -> frog_devland_config::Nilo {
     }
 }
 
-fn sample() -> Sample {
+/// O que a detecção acharia na máquina do cenário.
+fn env(m: Machine) -> Env {
+    let distro = |name: &str, default| Distro { name: name.into(), base: path(&format!(r"C:\Users\dev\AppData\Local\wsl\{name}")), version: 2, default };
+    let shell = |kind, p: &str| Shell { kind, exe: path(p) };
+    let mut shells = vec![shell(ShellKind::WindowsPowerShell, r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"), shell(ShellKind::Msys2, r"C:\msys64\usr\bin\mintty.exe")];
+    if matches!(m, Machine::NoWsl | Machine::NoWt) {
+        // Máquina "Windows puro": PowerShell 7 e Git Bash; sem MSYS2 no `no-wsl`.
+        shells.insert(0, shell(ShellKind::Pwsh, r"C:\Program Files\PowerShell\7\pwsh.exe"));
+        shells.insert(2, shell(ShellKind::GitBash, r"C:\Program Files\Git\git-bash.exe"));
+        if m == Machine::NoWsl {
+            shells.retain(|s| s.kind != ShellKind::Msys2);
+        }
+    }
+    let docker_desktop = matches!(m, Machine::NoWsl | Machine::DockerWin);
+    Env {
+        distros: if m.wsl() { vec![distro("Ubuntu", true), distro("Debian", false)] } else { Vec::new() },
+        engine_distros: if docker_desktop { vec!["docker-desktop".into()] } else { Vec::new() },
+        docker_windows: docker_desktop.then(|| path(r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")),
+        wt: (m != Machine::NoWt).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WindowsApps\wt.exe")),
+        shells,
+        vscode: Some(path(r"C:\Users\dev\AppData\Local\Programs\Microsoft VS Code\Code.exe")),
+        claude: Some(path(r"C:\Users\dev\.local\bin\claude.exe")),
+        codex: (m == Machine::DockerWin).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\codex.exe")),
+    }
+}
+
+fn sample(m: Machine) -> Sample {
     Sample {
         cpu: 0.23,
         ram: (14_492_631_040, 34_081_026_048),
         gpu: Some(0.12),
         gpu_temp: Some(48),
         vram: Some((2_684_354_560, Some(8 * GB))),
-        wsl: Wsl { running: true, mem: Some(4_509_715_660) },
+        wsl: if m.wsl() { Wsl { running: true, mem: Some(4_509_715_660) } } else { Wsl::default() },
         apps: Apps { studio: true, adb: true, emulators: [7316, 0, 0, 0, 0, 0, 0, 0] },
     }
 }
@@ -91,7 +157,13 @@ fn path(s: &str) -> PathBuf {
 }
 
 /// 2 projetos do compose, 5 containers (1 parado); só o banco publica porta (5432). O banco aberto.
-fn docker_state() -> docker::Docker {
+/// `no-docker`: a distro não tem o Docker.
+fn docker_state(m: Machine) -> docker::Docker {
+    if m == Machine::NoDocker {
+        let mut d = docker::Docker::default();
+        d.state = docker::State::Failed(docker::Error::Missing);
+        return d;
+    }
     let c = |id: &str, name: &str, image: &str, state: &str, status: &str, ports: &str, project: &str| docker::Container {
         id: format!("{id}{}", "0".repeat(52)),
         name: name.into(),
@@ -130,7 +202,16 @@ fn android_state() -> android::Android {
     a
 }
 
-fn dev_state(sub: dev::Sub) -> dev::Dev {
+fn dev_state(sub: dev::Sub, m: Machine) -> dev::Dev {
+    let mut d = dev_base(sub);
+    if !m.wsl() {
+        // Sem WSL nada dele é lido.
+        (d.wsl_tools, d.used, d.disk, d.info) = (None, None, None, dev::WslInfo::default());
+    }
+    d
+}
+
+fn dev_base(sub: dev::Sub) -> dev::Dev {
     let tool = |name, v: Option<&str>| dev::Tool { name, version: v.map(str::to_owned) };
     let mut d = dev::Dev::default();
     d.sub = sub;
@@ -170,40 +251,45 @@ fn dev_state(sub: dev::Sub) -> dev::Dev {
     d
 }
 
-/// Pastas na raiz de cada lado (com branch quando é repositório).
-fn projects_state(side: projects::Side) -> projects::Projects {
+/// Pastas na raiz de cada lado (com branch quando é repositório); o lado que a config efetiva tem.
+fn projects_state(side: projects::Side, cfg: &frog_devland_config::Nilo) -> projects::Projects {
     let e = |name: &str, branch: Option<&str>| projects::Entry { name: name.into(), branch: branch.map(str::to_owned) };
-    let list = match side {
+    let mut p = projects::Projects::default();
+    p.side = side;
+    p.fix_side(cfg);
+    let list = match p.side {
         projects::Side::Windows => vec![e("api-pagamentos", Some("main")), e("app-mobile", Some("feat/checkout")), e("loja-web", Some("main")), e("notas", None), e("scripts", None)],
         projects::Side::Wsl => vec![e("api-pagamentos", Some("develop")), e("infra", Some("main")), e("loja-web", Some("fix/carrinho")), e("sandbox", None)],
     };
-    let mut p = projects::Projects::default();
-    p.side = side;
     p.list = projects::Listing::Ready(list);
     p
 }
 
-/// Opções: o que viria do sistema (autostart, distros, perfis, `claude.exe`) e do app (MCP, tema).
-fn options_state(o: &mut options::Options) {
+/// Opções: o que viria do sistema (autostart, distros, perfis, agentes) e do app (MCP, tema).
+fn options_state(o: &mut options::Options, m: Machine) {
     o.ctx.island = Some(("dev".into(), "primary"));
     o.ctx.mcp = Some(Ok(7457));
+    o.ctx.token = String::new();
+    o.ctx.codex = String::new();
     o.ctx.mode = "system";
     o.ctx.backdrop = "system";
     // O da execução: sem "Reinicie para aplicar".
     o.ctx.renderer = if frog_devland_ui::cpu_renderer() { "cpu" } else { "gpu" };
     o.autostart = Some(true);
-    o.distros = vec!["Ubuntu".into(), "Debian".into()];
+    o.distros = if m.wsl() { vec!["Ubuntu".into(), "Debian".into()] } else { Vec::new() };
     o.profiles = ["Ubuntu", "PowerShell", "Prompt de Comando", "MSYS2 UCRT64"].map(String::from).to_vec();
     o.loading = false;
     o.saving = false;
     o.error = None;
     o.claude = Some(path(r"C:\Users\dev\.local\bin\claude.exe"));
-    o.registering = false;
-    o.registered = None;
+    o.codex = (m == Machine::DockerWin).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\codex.exe"));
+    o.registering = None;
+    o.registered = [None, None];
 }
 
-/// C: com 60% usado, caches, Docker e emuladores medidos, última limpeza há 3 dias.
-fn cleanup_state() -> cleanup::Cleanup {
+/// C: com 60% usado, caches, Docker e emuladores medidos, última limpeza há 3 dias (`no-docker`: sem o uso
+/// do Docker).
+fn cleanup_state(m: Machine) -> cleanup::Cleanup {
     let total = 1_000_204_886_016;
     let mut c = cleanup::Cleanup::default();
     c.space = Some((total / 5 * 2, total));
@@ -214,7 +300,7 @@ fn cleanup_state() -> cleanup::Cleanup {
     c.avds = Some(vec![("Medium_Tablet_API_34".into(), 6_549_825_126), ("Pixel_8_API_35".into(), 10_522_669_875)]);
     // Rótulos e tamanhos como o `parse_df_line` monta (no idioma da interface).
     let row = |kind, n: f64, unit: &str| cleanup::DfRow { kind, size: format!("{} {unit}", decimal(n, 1)) };
-    c.docker = Some(Ok(vec![row(t!("Imagens", "Images"), 12.4, "GB"), row("Containers", 184.2, "MB"), row("Volumes", 3.8, "GB"), row(t!("Cache de build", "Build cache"), 2.6, "GB")]));
+    c.docker = (m != Machine::NoDocker).then(|| Ok(vec![row(t!("Imagens", "Images"), 12.4, "GB"), row("Containers", 184.2, "MB"), row("Volumes", 3.8, "GB"), row(t!("Cache de build", "Build cache"), 2.6, "GB")]));
     c
 }
 
@@ -323,15 +409,38 @@ mod tests {
 
     #[test]
     fn every_step_renders_settled() {
-        let mut n = Nilo::default();
-        for i in 0..n.debug_steps() {
-            let _ = n.debug_step(i);
-            n.fixture("base");
-            assert!(!n.animating(), "tela {i}: nada animando");
-            assert!(n.wsl_ready(), "tela {i}: WSL pronto");
-            let _ = n.view(&look());
+        for sc in ["base", "no-wsl", "docker-win", "no-docker", "no-wt"] {
+            let mut n = Nilo::default();
+            for i in 0..n.debug_steps() {
+                let _ = n.debug_step(i);
+                n.fixture(sc);
+                assert!(!n.animating(), "{sc}, tela {i}: nada animando");
+                assert_eq!(n.wsl_ready(), sc != "no-wsl", "{sc}, tela {i}: WSL pronto só com WSL");
+                let _ = n.view(&look());
+            }
+            assert_eq!(n.tab, Tab::Options);
         }
-        assert_eq!(n.tab, Tab::Options);
+    }
+
+    #[test]
+    fn scenarios_adapt_the_island() {
+        use frog_devland_env::{Docker, Terminal};
+        let mut n = Nilo::default();
+        n.fixture("base");
+        assert!(n.eff.wsl && n.eff.docker == Docker::Wsl && matches!(n.eff.terminal, Terminal::Wt(_)));
+        assert_eq!(n.eff.shortcuts, [dev::Shortcut::Shell(ShellKind::Msys2), dev::Shortcut::Terminal, dev::Shortcut::Code], "base: MSYS, Terminal, VS Code (como antes)");
+        n.fixture("no-wsl");
+        assert!(!n.eff.wsl && matches!(n.eff.docker, Docker::Windows(_)));
+        assert!(n.cfg.projects_wsl.is_empty() && n.projects.side == projects::Side::Windows, "sem o lado WSL");
+        assert!(n.docker_ready(), "Docker do Windows não depende do WSL");
+        n.fixture("docker-win");
+        assert!(n.eff.wsl && matches!(n.eff.docker, Docker::Windows(_)));
+        assert!(n.options.codex.is_some());
+        n.fixture("no-docker");
+        assert_eq!(n.eff.docker, Docker::Wsl);
+        n.fixture("no-wt");
+        assert_eq!(n.eff.terminal, Terminal::Console);
+        assert_eq!(n.eff.shortcuts.iter().map(|s| s.label()).collect::<Vec<_>>(), ["Git Bash", "MSYS", "PowerShell", "VS Code"]);
     }
 
     #[test]

@@ -2,8 +2,10 @@
 //! - **WSL**: distro (estado, memória × limite do `.wslconfig`, versão do WSL/kernel, rede), disco
 //!   (ocupado no Windows × usado via `df`; Compactar: esparso = `fstrim` com o WSL ligado,
 //!   senão diskpart elevado com ele parado) e versões das ferramentas da distro.
-//! - **Windows**: atalhos (MSYS, Terminal, VS Code), Android (Studio + emuladores), versões das
-//!   ferramentas pelo recurso do `.exe` (sem executar) e variáveis/PATH com copiar.
+//! - **Windows**: atalhos (shells detectados, Terminal, VS Code), Android (Studio + emuladores), versões
+//!   das ferramentas pelo recurso do `.exe` (sem executar) e variáveis/PATH com copiar.
+//!
+//! Sem WSL (`[dev] wsl = "off"` ou nenhuma distro), só o lado Windows existe e nada do WSL é lido.
 //!
 //! Tudo é lido ao abrir a aba ou no ↻, numa thread curta; nada fica rodando.
 use crate::actions;
@@ -13,10 +15,23 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 /// Ferramentas procuradas na distro (`<nome> --version`).
-const WSL_TOOLS: [&str; 8] = ["git", "node", "npm", "python3", "docker", "go", "rustc", "java"];
-/// Ferramentas procuradas no Windows (PATH via `SearchPathW`).
-const WIN_TOOLS: [(&str, &str); 7] =
-    [("git", "git.exe"), ("node", "node.exe"), ("python", "python.exe"), ("java", "java.exe"), ("rustc", "rustc.exe"), ("go", "go.exe"), ("adb", "adb.exe")];
+const WSL_TOOLS: [&str; 14] = ["git", "node", "npm", "pnpm", "bun", "deno", "python3", "docker", "go", "rustc", "cargo", "java", "dotnet", "flutter"];
+/// Ferramentas procuradas no Windows (PATH via `SearchPathW`; só `.exe`, versão pelo recurso, nada executado).
+const WIN_TOOLS: [(&str, &str); 13] = [
+    ("git", "git.exe"),
+    ("node", "node.exe"),
+    ("pnpm", "pnpm.exe"),
+    ("bun", "bun.exe"),
+    ("deno", "deno.exe"),
+    ("python", "python.exe"),
+    ("java", "java.exe"),
+    ("rustc", "rustc.exe"),
+    ("cargo", "cargo.exe"),
+    ("go", "go.exe"),
+    ("dotnet", "dotnet.exe"),
+    ("flutter", "flutter.exe"),
+    ("adb", "adb.exe"),
+];
 /// Variáveis de ambiente mostradas (as que existirem), além do PATH.
 const ENV_KEYS: [&str; 8] = ["JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME", "NVM_HOME", "PYTHONPATH"];
 /// "Copiado" some depois disso.
@@ -97,20 +112,32 @@ pub enum Msg {
     Compact,
     /// Compactação/`fstrim` terminou (disco relido).
     Compacted(Result<Option<Disk>, String>),
-    /// Abrir um app (índice em [`APPS`]).
-    App(usize),
 }
 
-/// Atalhos do painel Windows: rótulo e alvo.
-pub const APPS: [(&str, App); 2] = [("Terminal", App::Terminal), ("VS Code", App::Code)];
-
-/// Alvo de um atalho.
+/// Atalho do cartão Windows (a lista sai de `Eff::shortcuts`, conforme o que a máquina tem).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum App {
-    /// VS Code (`nilo.vscode` ou a instalação do usuário).
-    Code,
+pub enum Shortcut {
+    /// Um shell detectado (PowerShell, Git Bash, MSYS2).
+    Shell(frog_devland_env::ShellKind),
     /// Windows Terminal no perfil padrão.
     Terminal,
+    /// VS Code (`dev.vscode` ou o detectado).
+    Code,
+}
+
+impl Shortcut {
+    /// Rótulo do botão (nomes próprios: iguais em todo idioma).
+    pub fn label(self) -> &'static str {
+        use frog_devland_env::ShellKind as K;
+        match self {
+            Self::Shell(K::Pwsh | K::WindowsPowerShell) => "PowerShell",
+            Self::Shell(K::GitBash) => "Git Bash",
+            // O ambiente MSYS do MSYS2 (o que o atalho abre).
+            Self::Shell(K::Msys2) => "MSYS",
+            Self::Terminal => "Terminal",
+            Self::Code => "VS Code",
+        }
+    }
 }
 
 /// Estado da aba.
@@ -197,7 +224,8 @@ pub fn parse_df(out: &str) -> Option<u64> {
     out.lines().nth(1)?.trim().parse().ok()
 }
 
-fn read_windows(distro: String) -> Msg {
+/// Ferramentas e variáveis do Windows; com `wsl`, também o disco da distro e `wsl --version`/`.wslconfig`.
+fn read_windows(distro: String, wsl: bool) -> Msg {
     let tools = WIN_TOOLS
         .iter()
         .map(|(name, exe)| {
@@ -210,8 +238,12 @@ fn read_windows(distro: String) -> Msg {
     if let Some(p) = all.iter().find(|(n, _)| n.eq_ignore_ascii_case("PATH")) {
         env.push(p.clone());
     }
-    // `wsl --version` só consulta o serviço (não liga a distro); `.wslconfig` é um arquivo do usuário.
+    // Sem WSL (ou `wsl = "off"`): nada do WSL é lido.
     let mut info = WslInfo::default();
+    if !wsl {
+        return Msg::Windows(tools, env, None, info);
+    }
+    // `wsl --version` só consulta o serviço (não liga a distro); `.wslconfig` é um arquivo do usuário.
     if let Some(wsl) = actions::wsl_exe()
         && let Ok((true, out, _)) = frog_devland_win::launch::output(&wsl, &["--version"], 8192)
     {
@@ -377,13 +409,14 @@ impl Dev {
         self.win_loading || self.wsl_loading || self.compacting.is_some()
     }
 
-    /// Lê o que falta (ao abrir a aba). A distro só é consultada com o WSL pronto.
-    pub fn ensure(&mut self, distro: &str, wsl_ready: bool) -> Task<Msg> {
+    /// Lê o que falta (ao abrir a aba). `wsl` = o WSL está em uso (senão nada dele é lido); a distro só é
+    /// consultada com o WSL pronto.
+    pub fn ensure(&mut self, distro: &str, wsl: bool, wsl_ready: bool) -> Task<Msg> {
         let mut tasks = Vec::new();
         if self.win_tools.is_none() && !self.win_loading {
             self.win_loading = true;
             let d = distro.to_owned();
-            tasks.push(actions::bg(move || read_windows(d)));
+            tasks.push(actions::bg(move || read_windows(d, wsl)));
         }
         if wsl_ready && self.wsl_tools.is_none() && !self.wsl_loading {
             self.wsl_loading = true;
@@ -399,9 +432,9 @@ impl Dev {
         self.compacting.is_none() && g.idle && self.disk.as_ref().is_some_and(|d| if d.sparse { g.ready } else { !g.running })
     }
 
-    /// Aplica uma mensagem.
-    pub fn update(&mut self, m: Msg, cfg: &frog_devland_config::Nilo, g: WslGate) -> Task<Msg> {
-        let (distro, wsl_ready) = (cfg.distro.as_str(), g.ready);
+    /// Aplica uma mensagem (`distro` = a efetiva; `wsl` = o WSL está em uso).
+    pub fn update(&mut self, m: Msg, distro: &str, wsl: bool, g: WslGate) -> Task<Msg> {
+        let wsl_ready = g.ready;
         match m {
             Msg::Sub(s) => self.sub = s,
             Msg::Windows(t, e, d, info) => {
@@ -419,7 +452,7 @@ impl Dev {
             Msg::Refresh => {
                 self.win_tools = None;
                 self.wsl_tools = None;
-                return self.ensure(distro, wsl_ready);
+                return self.ensure(distro, wsl, wsl_ready);
             }
             Msg::TogglePath => self.path_open = !self.path_open,
             Msg::Copy(i, part) => {
@@ -457,29 +490,8 @@ impl Dev {
                     Err(e) => self.compact_error = Some(e.chars().filter(|c| !c.is_control()).take(120).collect()),
                 }
             }
-            Msg::App(i) => {
-                if let Some((_, app)) = APPS.get(i) {
-                    open_app(*app, &cfg.vscode);
-                }
-            }
         }
         Task::none()
-    }
-}
-
-fn open_app(a: App, vscode: &str) {
-    match a {
-        App::Code => {
-            let exe = if vscode.is_empty() {
-                frog_devland_win::system::local_app_data().map(|d| d.join(r"Programs\Microsoft VS Code\Code.exe"))
-            } else {
-                Some(PathBuf::from(vscode))
-            };
-            if let Some(exe) = exe {
-                actions::exe(exe, Vec::new(), "VS Code");
-            }
-        }
-        App::Terminal => actions::terminal("", None),
     }
 }
 

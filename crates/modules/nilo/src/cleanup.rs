@@ -1,6 +1,8 @@
 //! Aba Limpeza (parte sem julgamento da skill `limpeza-pc`): espaço do C:, caches, Docker, emuladores
 //! e histórico; o resto fica com o Claude Code (`/limpeza-pc`). Lido ao abrir a aba ou no ↻, em threads curtas.
 use crate::actions;
+use crate::docker::Cmd;
+use frog_devland_env::Terminal;
 use frog_devland_i18n::{fmt, t};
 use iced::Task;
 use std::os::windows::fs::MetadataExt;
@@ -38,7 +40,19 @@ pub struct Group {
 
 /// Caches recriáveis da etapa 3 da skill. `~\.cache` fica de fora (modelos de IA etc.: vai para o Claude).
 pub const GROUPS: [Group; 4] = [
-    Group { label: "Shaders da GPU", label_en: "GPU shaders", dirs: &[(Base::Local, r"NVIDIA\DXCache"), (Base::Local, r"NVIDIA\GLCache"), (Base::Local, "D3DSCache")], min_age: None },
+    Group {
+        label: "Shaders da GPU",
+        label_en: "GPU shaders",
+        dirs: &[
+            (Base::Local, r"NVIDIA\DXCache"),
+            (Base::Local, r"NVIDIA\GLCache"),
+            (Base::Local, r"AMD\DxCache"),
+            (Base::Local, r"AMD\GLCache"),
+            (Base::Local, r"Intel\ShaderCache"),
+            (Base::Local, "D3DSCache"),
+        ],
+        min_age: None,
+    },
     Group { label: "Temporários", label_en: "Temporary files", dirs: &[(Base::Local, "Temp")], min_age: Some(STALE) },
     Group {
         label: "npm, Yarn, uv, pip",
@@ -400,9 +414,10 @@ pub enum Job {
     Wipe(String),
 }
 
-/// Leitura local: espaço do C: (livre, total), tamanho por grupo, último ganho, `claude.exe`.
+/// Leitura local: disco do sistema (letra, livre, total), tamanho por grupo, último ganho, `claude.exe`.
 #[derive(Debug, Clone)]
 pub struct Local {
+    drive: Option<String>,
     space: Option<(u64, u64)>,
     caches: Vec<u64>,
     last: Option<Entry>,
@@ -431,7 +446,11 @@ pub enum Msg {
 /// Estado da aba.
 #[derive(Debug, Default)]
 pub struct Cleanup {
-    /// Espaço do C: (livre, total).
+    /// Letra do disco do sistema (`D:`; `None` = ainda não lida, mostra `C:`).
+    pub drive: Option<String>,
+    /// "Disco D:" (montado ao ler e a cada config; vazio = o texto fixo do `C:`).
+    disk_label: String,
+    /// Espaço do disco do sistema (livre, total).
     pub space: Option<(u64, u64)>,
     /// Tamanho por grupo de [`GROUPS`] (`None` = medindo).
     pub caches: Option<Vec<u64>>,
@@ -463,8 +482,22 @@ impl Cleanup {
         self.last_text = e.map(|e| last_line(&e, now_secs()));
     }
 
+    /// Título do cartão do disco do sistema ("Disco C:" fixo enquanto não lido ou no `C:`).
+    pub fn disk_title(&self) -> &str {
+        if self.disk_label.is_empty() { t!("Disco C:", "Disk C:") } else { self.disk_label.as_str() }
+    }
+
+    /// Remonta o título do disco (idioma novo ou letra lida).
+    fn relabel(&mut self) {
+        self.disk_label = match self.drive.as_deref() {
+            Some(d) if !d.eq_ignore_ascii_case("C:") => fmt(t!("Disco {}", "Disk {}"), &[&d]),
+            _ => String::new(),
+        };
+    }
+
     /// Config nova (`nilo.claude`).
     pub fn configure(&mut self, claude: &str) -> Task<Msg> {
+        self.relabel();
         if self.claude_cfg == claude {
             return Task::none();
         }
@@ -488,10 +521,12 @@ impl Cleanup {
         self.caches = None;
         let cfg = self.claude_cfg.clone();
         actions::bg(move || {
-            let space = frog_devland_win::system::windows_dir().and_then(frog_devland_win::tools::disk_space);
+            let win = frog_devland_win::system::windows_dir();
+            let drive = win.and_then(|w| w.components().next()).map(|c| c.as_os_str().to_string_lossy().to_uppercase()).filter(|d| d.len() == 2 && d.ends_with(':'));
+            let space = win.and_then(frog_devland_win::tools::disk_space);
             let caches = GROUPS.iter().map(|g| group_dirs(g).iter().map(|d| tree_size(d)).sum()).collect();
             let last = read_history().pop();
-            Msg::Local(Local { space, caches, last, claude: actions::claude_exe(&cfg) })
+            Msg::Local(Local { drive, space, caches, last, claude: actions::claude_exe(&cfg) })
         })
     }
 
@@ -509,36 +544,38 @@ impl Cleanup {
         actions::bg(move || Msg::Avds(avds.into_iter().map(|(n, d)| (n, if avd_dir_ok(&d, home.as_deref()) { tree_size(&d) } else { 0 })).collect()))
     }
 
-    /// Lê o uso do Docker (só com o WSL pronto), se ainda não leu.
-    pub fn ensure_docker(&mut self, distro: &str) -> Task<Msg> {
+    /// Lê o uso do Docker (no WSL, só com ele pronto), se ainda não leu.
+    pub fn ensure_docker(&mut self, cmd: &Cmd) -> Task<Msg> {
         if self.docker.is_some() || self.docker_loading {
             return Task::none();
         }
         self.docker_loading = true;
-        let distro = distro.to_owned();
-        actions::bg(move || Msg::Docker(docker_df(&distro)))
+        let cmd = cmd.clone();
+        actions::bg(move || Msg::Docker(docker_df(&cmd)))
     }
 
-    /// O WSL caiu: esquece o Docker (relê ao voltar).
-    pub fn wsl_off(&mut self) {
+    /// O Docker deixou de estar à mão (WSL caiu, backend mudou): esquece o uso (relê ao voltar).
+    pub fn docker_off(&mut self) {
         self.docker = None;
     }
 
-    /// Começa uma ação (já confirmada pelo "segurar").
-    pub fn run(&mut self, job: Job, distro: &str, avd: Option<(PathBuf, Option<PathBuf>)>) -> Task<Msg> {
+    /// Começa uma ação (já confirmada pelo "segurar"). `docker` = como chamar o Docker (limpeza do Docker).
+    pub fn run(&mut self, job: Job, docker: Option<Cmd>, avd: Option<(PathBuf, Option<PathBuf>)>) -> Task<Msg> {
         if self.job.is_some() {
             return Task::none();
         }
         self.error = None;
         self.job = Some(job.clone());
-        let distro = distro.to_owned();
         actions::bg(move || {
             Msg::Done(match job {
                 Job::Caches => measured("caches", || {
                     GROUPS.iter().for_each(|g| group_dirs(g).iter().for_each(|d| clear(d, g.min_age)));
                     Ok(())
                 }),
-                Job::Prune => measured("docker", || docker_prune(&distro)),
+                Job::Prune => match docker {
+                    Some(cmd) => measured("docker", || docker_prune(&cmd)),
+                    None => Err(t!("Docker indisponível", "Docker unavailable").into()),
+                },
                 Job::Wipe(_) => match avd {
                     Some((d, home)) => measured("emulador", || wipe(&d, home.as_deref())),
                     None => Err(t!("emulador não encontrado", "emulator not found").into()),
@@ -547,11 +584,14 @@ impl Cleanup {
         })
     }
 
-    /// Aplica uma mensagem.
-    pub fn update(&mut self, m: Msg, distro: &str, wsl_ready: bool) -> Task<Msg> {
+    /// Aplica uma mensagem. `docker` = como chamar o Docker agora (`None` = sem Docker ou WSL desligado);
+    /// `term` = onde abrir o Claude Code.
+    pub fn update(&mut self, m: Msg, docker: Option<&Cmd>, term: &Terminal) -> Task<Msg> {
         match m {
             Msg::Local(l) => {
                 self.loading = false;
+                self.drive = l.drive;
+                self.relabel();
                 self.space = l.space;
                 self.caches = Some(l.caches);
                 self.set_last(l.last);
@@ -565,7 +605,7 @@ impl Cleanup {
                 self.docker_loading = false;
                 self.docker = Some(r);
             }
-            Msg::Refresh => return self.refresh(distro, wsl_ready),
+            Msg::Refresh => return self.refresh(docker),
             Msg::Done(r) => {
                 let job = self.job.take();
                 match r {
@@ -576,7 +616,7 @@ impl Cleanup {
                 return match job {
                     Some(Job::Prune) => {
                         self.docker = None;
-                        Task::batch([self.load(), if wsl_ready { self.ensure_docker(distro) } else { Task::none() }])
+                        Task::batch([self.load(), docker.map_or_else(Task::none, |c| self.ensure_docker(c))])
                     }
                     Some(Job::Wipe(_)) => {
                         self.avds = None;
@@ -590,7 +630,8 @@ impl Cleanup {
                 if let Some(c) = self.claude.clone().filter(|_| !self.opening) {
                     self.opening = true;
                     self.claude_error = None;
-                    return actions::bg(move || Msg::ClaudeOpened(open_workspace().and_then(|ws| actions::claude_cleanup(c, ws))));
+                    let term = term.clone();
+                    return actions::bg(move || Msg::ClaudeOpened(open_workspace().and_then(|ws| actions::claude_cleanup(&term, c, ws))));
                 }
             }
             Msg::ClaudeOpened(r) => {
@@ -602,26 +643,26 @@ impl Cleanup {
     }
 
     /// Relê tudo (o lado dos emuladores é medido de novo pelo chamador).
-    fn refresh(&mut self, distro: &str, wsl_ready: bool) -> Task<Msg> {
+    fn refresh(&mut self, docker: Option<&Cmd>) -> Task<Msg> {
         // Já medindo: um ↻ a mais não abre outra varredura.
         if self.job.is_some() || self.loading {
             return Task::none();
         }
         self.avds = None;
         self.docker = None;
-        let docker = if wsl_ready { self.ensure_docker(distro) } else { Task::none() };
+        let docker = docker.map_or_else(Task::none, |c| self.ensure_docker(c));
         Task::batch([self.load(), docker])
     }
 }
 
-fn wsl_cmd(distro: &str, args: &[&str], limit: Duration) -> Result<String, String> {
-    let wsl = actions::wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?;
-    if !crate::WSL_READY.load(std::sync::atomic::Ordering::SeqCst) {
+/// `docker <args>` com prazo; no WSL, só com ele pronto (senão `wsl -d` religaria a distro).
+fn docker_cmd(cmd: &Cmd, args: &[&str], limit: Duration) -> Result<String, String> {
+    if cmd.is_wsl() && !crate::WSL_READY.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(t!("ligue o WSL", "turn on WSL").into());
     }
-    let mut a = vec!["-d", distro, "--exec", "docker"];
-    a.extend_from_slice(args);
-    match frog_devland_win::launch::output_timeout(&wsl, &a, 64 * 1024, Some(limit)) {
+    let argv = cmd.argv(args);
+    let a: Vec<&str> = argv.iter().map(String::as_str).collect();
+    match frog_devland_win::launch::output_timeout(&cmd.exe, &a, 64 * 1024, Some(limit)) {
         Ok((true, out, _)) => Ok(crate::docker::decode(&out)),
         Ok((false, o, e)) => {
             let msg = crate::docker::decode(if e.is_empty() { &o } else { &e });
@@ -631,14 +672,14 @@ fn wsl_cmd(distro: &str, args: &[&str], limit: Duration) -> Result<String, Strin
     }
 }
 
-fn docker_df(distro: &str) -> Result<Vec<DfRow>, String> {
-    wsl_cmd(distro, &["system", "df", "--format", "{{.Type}}|{{.Size}}"], DF_LIMIT).map(|s| s.lines().filter_map(parse_df_line).collect())
+fn docker_df(cmd: &Cmd) -> Result<Vec<DfRow>, String> {
+    docker_cmd(cmd, &["system", "df", "--format", "{{.Type}}|{{.Size}}"], DF_LIMIT).map(|s| s.lines().filter_map(parse_df_line).collect())
 }
 
 /// Imagens soltas (sem tag) e cache de build; não mexe em containers, volumes nem imagens com tag.
-fn docker_prune(distro: &str) -> Result<(), String> {
-    wsl_cmd(distro, &["image", "prune", "-f"], PRUNE_LIMIT)?;
-    wsl_cmd(distro, &["builder", "prune", "-f"], PRUNE_LIMIT)?;
+fn docker_prune(cmd: &Cmd) -> Result<(), String> {
+    docker_cmd(cmd, &["image", "prune", "-f"], PRUNE_LIMIT)?;
+    docker_cmd(cmd, &["builder", "prune", "-f"], PRUNE_LIMIT)?;
     Ok(())
 }
 

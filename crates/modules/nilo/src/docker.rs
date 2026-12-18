@@ -1,7 +1,9 @@
-﻿//! Aba Docker: todos os containers da distro (`docker ps -a`, até 30 parados). Um `docker events` persistente (0 CPU parado) e
-//! `docker ps` só depois de um evento (agrupado em [`DEBOUNCE`]). Só roda com o WSL ligado; o processo
-//! vivo mantém o WSL acordado (não desliga por ociosidade; "segure para desligar" funciona).
+﻿//! Aba Docker: todos os containers (`docker ps -a`, até 30 parados), pelo `docker.exe` do Windows ou o da
+//! distro ([`Cmd`]). Um `docker events` persistente (0 CPU parado) e `docker ps` só depois de um evento
+//! (agrupado em [`DEBOUNCE`]). No WSL só roda com ele ligado; o processo vivo mantém o WSL acordado (não
+//! desliga por ociosidade; "segure para desligar" funciona).
 use crate::actions;
+use std::path::PathBuf;
 use frog_devland_i18n::t;
 use iced::futures::{SinkExt, StreamExt};
 use std::io::{BufRead, Read};
@@ -22,6 +24,37 @@ const MAX_STOPPED: usize = 30;
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Formato do `docker ps` (campos separados por `|`, que não aparece em nomes/imagens/portas).
 const FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label `com.docker.compose.project`}}";
+
+/// Como chamar o `docker`: o `docker.exe` do Windows direto ou `wsl.exe -d <distro> --exec docker`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Cmd {
+    /// Programa (`docker.exe` ou `wsl.exe`).
+    pub exe: PathBuf,
+    /// Argumentos antes dos do `docker` (vazio no Windows).
+    pub pre: Vec<String>,
+}
+
+impl Cmd {
+    /// `docker.exe` do Windows.
+    pub fn windows(exe: PathBuf) -> Self {
+        Self { exe, pre: Vec::new() }
+    }
+
+    /// `docker` dentro da distro.
+    pub fn wsl(wsl: PathBuf, distro: &str) -> Self {
+        Self { exe: wsl, pre: ["-d", distro, "--exec", "docker"].map(str::to_owned).to_vec() }
+    }
+
+    /// Passa pelo WSL (só com ele pronto: `wsl -d` religaria a distro).
+    pub fn is_wsl(&self) -> bool {
+        !self.pre.is_empty()
+    }
+
+    /// argv completo: o prefixo e `rest`. Puro.
+    pub fn argv(&self, rest: &[&str]) -> Vec<String> {
+        self.pre.iter().cloned().chain(rest.iter().map(|s| (*s).to_owned())).collect()
+    }
+}
 
 /// Porta de um container.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,9 +215,9 @@ impl Docker {
         }
     }
 
-    /// Vigia (só assine com o WSL ligado).
-    pub fn subscription(&self, distro: &str) -> iced::Subscription<Msg> {
-        iced::Subscription::run_with((distro.to_owned(), self.generation), watch)
+    /// Vigia (no WSL, só assine com ele pronto).
+    pub fn subscription(&self, cmd: &Cmd) -> iced::Subscription<Msg> {
+        iced::Subscription::run_with((cmd.clone(), self.generation), watch)
     }
 }
 
@@ -202,7 +235,8 @@ pub(crate) fn decode(b: &[u8]) -> String {
 /// Classifica a mensagem de erro. Puro.
 fn classify(msg: &str) -> Error {
     let m = msg.to_ascii_lowercase();
-    if m.contains("cannot connect to the docker daemon") || m.contains("is the docker daemon running") {
+    // Docker Desktop fechado: o `docker.exe` não acha o pipe do motor.
+    if m.contains("cannot connect to the docker daemon") || m.contains("is the docker daemon running") || m.contains("error during connect") || m.contains("//./pipe/") {
         Error::Down
     } else if m.contains("permission denied") {
         Error::Other(t!("Sem permissão no socket do Docker (adicione seu usuário ao grupo docker).", "No permission on the Docker socket (add your user to the docker group).").into())
@@ -254,10 +288,10 @@ pub fn parse_line(line: &str) -> Option<Container> {
     Some(Container { id, name, image, state, status, ports, project })
 }
 
-/// `docker ps` na distro.
-fn list(wsl: &std::path::Path, distro: &str) -> Result<Vec<Container>, Error> {
-    let (ok, out, err) =
-        frog_devland_win::launch::output(wsl, &["-d", distro, "--exec", "docker", "ps", "-a", "--no-trunc", "--format", FORMAT], OUT_MAX).map_err(|e| Error::Other(e.to_string()))?;
+/// `docker ps -a`.
+fn list(cmd: &Cmd) -> Result<Vec<Container>, Error> {
+    let argv = cmd.argv(&["ps", "-a", "--no-trunc", "--format", FORMAT]);
+    let (ok, out, err) = frog_devland_win::launch::output(&cmd.exe, &argv.iter().map(String::as_str).collect::<Vec<_>>(), OUT_MAX).map_err(|e| Error::Other(e.to_string()))?;
     if !ok {
         let msg = decode(&err);
         let msg = if msg.trim().is_empty() { decode(&out) } else { msg };
@@ -298,8 +332,8 @@ impl Drop for Guard {
 }
 
 /// Thread `devland-docker`: lista; segue o `docker events` e relista a cada rajada.
-fn watch(key: &(String, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
-    let distro = key.0.clone();
+fn watch(key: &(Cmd, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let cmd = key.0.clone();
     iced::stream::channel(4, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
         let (tx, mut rx) = iced::futures::channel::mpsc::channel::<Msg>(4);
         let guard = Guard { child: Arc::new(Mutex::new(None)), stop: Arc::new(std::sync::atomic::AtomicBool::new(false)) };
@@ -307,20 +341,17 @@ fn watch(key: &(String, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> 
         let spawned = std::thread::Builder::new().name("devland-docker".into()).stack_size(256 * 1024).spawn(move || {
             let send = |m: Msg| iced::futures::executor::block_on(tx.clone().send(m)).is_ok();
             let gone = || stop.load(std::sync::atomic::Ordering::SeqCst);
-            let Some(wsl) = actions::wsl_exe() else {
-                send(Msg::Listed(Err(Error::Other(t!("wsl.exe não encontrado", "wsl.exe not found").into()))));
-                return;
-            };
-            let first = list(&wsl, &distro);
+            let first = list(&cmd);
             let ok = first.is_ok();
             if !send(Msg::Listed(first)) || !ok || gone() {
                 return;
             }
-            let args = [
-                "-d", &distro, "--exec", "docker", "events", "--filter", "type=container", "--filter", "event=create", "--filter", "event=start", "--filter", "event=die",
-                "--filter", "event=pause", "--filter", "event=unpause", "--filter", "event=rename", "--filter", "event=destroy", "--format", "{{.Action}}",
-            ];
-            let mut child = match frog_devland_win::launch::spawn_piped(&wsl, &args) {
+            let argv = cmd.argv(&[
+                "events", "--filter", "type=container", "--filter", "event=create", "--filter", "event=start", "--filter", "event=die", "--filter", "event=pause", "--filter",
+                "event=unpause", "--filter", "event=rename", "--filter", "event=destroy", "--format", "{{.Action}}",
+            ]);
+            let args: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let mut child = match frog_devland_win::launch::spawn_piped(&cmd.exe, &args) {
                 Ok(c) => c,
                 Err(e) => {
                     send(Msg::Listed(Err(Error::Other(e.to_string()))));
@@ -363,11 +394,11 @@ fn watch(key: &(String, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> 
                 // Agrupa a rajada, mas não adia a lista mais que `DEBOUNCE_MAX` (crash-loop contínuo).
                 let first = Instant::now();
                 while first.elapsed() < DEBOUNCE_MAX && lrx.recv_timeout(DEBOUNCE).is_ok() {}
-                // Distro caiu por fora (o `docker events` morreu): não chama `wsl -d`, que a religaria.
+                // Distro (ou o Docker Desktop) caiu por fora: o `docker events` morreu; não chama `wsl -d`, que a religaria.
                 if gone() || !alive() {
                     break;
                 }
-                if !send(Msg::Listed(list(&wsl, &distro))) {
+                if !send(Msg::Listed(list(&cmd))) {
                     return;
                 }
             }
@@ -423,6 +454,12 @@ mod tests {
     fn errors() {
         assert_eq!(classify("Cannot connect to the Docker daemon at unix:///var/run/docker.sock."), Error::Down);
         assert_eq!(classify("<3>WSL (1) ERROR: execvpe(docker) failed: No such file or directory"), Error::Missing);
+        assert_eq!(classify("error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."), Error::Down, "Docker Desktop fechado");
+        let w = Cmd::wsl(PathBuf::from(r"C:\Windows\System32\wsl.exe"), "Ubuntu");
+        assert_eq!(w.argv(&["ps", "-a"]), ["-d", "Ubuntu", "--exec", "docker", "ps", "-a"]);
+        let d = Cmd::windows(PathBuf::from(r"C:\Docker\docker.exe"));
+        assert!(w.is_wsl() && !d.is_wsl());
+        assert_eq!(d.argv(&["ps", "-a"]), ["ps", "-a"]);
         assert!(matches!(classify("permission denied while trying to connect"), Error::Other(_)));
         let w: Vec<u8> = "erro".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(decode(&w), "erro");

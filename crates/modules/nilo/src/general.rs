@@ -65,7 +65,8 @@ impl Nilo {
             // O perfil do Windows Terminal fica na dica.
             kit::tip(l, action(l, icons::TERMINAL, t!("Abrir terminal", "Open terminal"), (!stopping).then_some(Msg::Terminal), true).width(Length::Fill), self.cfg.terminal_profile.as_str())
         } else {
-            action(l, icons::PLAY, t!("Ligar", "Turn on"), (self.wsl_op == WslOp::Idle).then_some(Msg::StartWsl), true).width(Length::Fill).into()
+            // Ligar só depois de ler o ambiente (o `wsl.exe` de uma máquina sem WSL ofereceria instalar).
+            action(l, icons::PLAY, t!("Ligar", "Turn on"), (self.wsl_op == WslOp::Idle && self.env.is_some()).then_some(Msg::StartWsl), true).width(Length::Fill).into()
         };
         let mut buttons = Row::new().push(first).spacing(ui::GAP).align_y(Alignment::Center);
         if w.running && !stopping {
@@ -75,8 +76,14 @@ impl Nilo {
         // Informações (extra) antes dos botões; os botões ocupam a largura toda (como os Atalhos).
         let mut body = vec![mem.unwrap_or_else(|| kit::line(info, 24.0))];
         body.extend(extra);
+        body.extend(self.launch_note(l));
         body.push(kit::line(buttons, ui::CONTROL_H + ui::GAP));
         kit::panel(l, head, body)
+    }
+
+    /// Erro ao abrir um terminal/programa, na linha de texto do painel do botão (como o erro do Compactar).
+    pub(crate) fn launch_note(&self, l: &Look) -> Option<Element<'_, Msg>> {
+        self.launch_error.as_deref().map(|e| error_line(l, e))
     }
 
     /// Limite de memória do WSL (`memory=` do `.wslconfig`), se legível.
@@ -137,7 +144,7 @@ impl Nilo {
     /// Portas TCP publicadas dos containers ativos (sem repetir), com o container.
     fn docker_ports(&self) -> Vec<(u16, &crate::docker::Container)> {
         let crate::docker::State::Ready(cs) = &self.docker.state else { return Vec::new() };
-        if !self.wsl_ready() {
+        if !self.docker_ready() {
             return Vec::new();
         }
         let mut out: Vec<(u16, &crate::docker::Container)> = Vec::new();
@@ -156,7 +163,8 @@ impl Nilo {
         // Quem: processo do Windows, container (Docker) ou repasse do WSL sem container conhecido.
         let (who, target, tip) = match r {
             PortRow::Docker(_, c) => (format!("{} · Docker", c.name), Some(Target::Container(c.id.clone())), t!("Segure para parar o container", "Hold to stop the container")),
-            PortRow::Win(p) if crate::is_wsl_port(p) => ("WSL".to_owned(), None, ""),
+            // Repasse do WSL ou do Docker Desktop (com o Docker no Windows, é dele).
+            PortRow::Win(p) if crate::is_wsl_port(p) => (crate::port_owner(&p.name, matches!(self.eff.docker, frog_devland_env::Docker::Windows(_)), self.eff.wsl).to_owned(), None, ""),
             PortRow::Win(p) => (p.name.trim_end_matches(".exe").to_owned(), Some(Target::Process(p.pid)), t!("Segure para encerrar o processo", "Hold to end the process")),
         };
         let text = Row::new()
@@ -193,6 +201,15 @@ impl Nilo {
 /// Botão compacto (ícone + rótulo, 28). `accent` = principal; `None` = desabilitado.
 pub(crate) fn action<'a>(l: &Look, i: Icon, label: &'a str, m: Option<Msg>, accent: bool) -> iced::widget::Button<'a, Msg> {
     kit::action(l, i, label, m, accent)
+}
+
+/// Linha de erro (28) alinhada ao texto das linhas, cortada na largura; o texto inteiro na dica.
+pub(crate) fn error_line<'a>(l: &Look, e: &'a str) -> Element<'a, Msg> {
+    let r = Row::new()
+        .push(iced::widget::Space::new().width(ui::LIST_LEAD))
+        .push(container(ui::caption(l, e).color(l.critical()).wrapping(iced::widget::text::Wrapping::None)).width(Length::Fill).clip(true))
+        .spacing(ui::PAD);
+    kit::tip(l, kit::line(r, ui::METRIC_H), e)
 }
 
 /// Botão dos avisos que se resolvem no `config.toml`.

@@ -299,6 +299,8 @@ impl App {
                 Some(Err(e)) => Some(Err(e.clone())),
                 None => Some(Err(frog_devland_i18n::t!("subindo…", "starting…").into())),
             },
+            token: self.loaded.config.mcp.token.clone(),
+            codex: self.loaded.config.agents.codex.clone(),
             mode: match t.mode {
                 Mode::System => "system",
                 Mode::Dark => "dark",
