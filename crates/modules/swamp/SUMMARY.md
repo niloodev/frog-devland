@@ -8,21 +8,21 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 | `sprite` | Formato de texto dos quadros (`|arte`, `:máscara`, `;fundo`) e o leitor; valida largura, máscara e papéis |
 | `mascot` | Máquina de estados pura (ms injetado): atividades, 13 humores, reações na hora (`emote`, `pet`), ocioso, sonolento, decaimento, transições que não se cortam, movimento reduzido. Devolve o quadro e o **próximo prazo** |
 | `proto` | Stream-json do `claude -p` (tolerante: `Event::Other`); constrói os pedidos de controle e o `MoodTag` (tira os `[[humor]]` do começo e do meio, mesmo partidos) |
-| `chat` | Redutor puro: eventos → itens, tarefas e o `Beat` do sapo; a fila fica na ilha. Segurança do cartão: `dangerous`, `visible`, `safe_rules`, input de MCP à vista; "Sempre permitir" com Desfazer (`allowed`/`undone`); `user_mood` (reação à fala do usuário) |
+| `chat` | Redutor puro: eventos → itens, tarefas e o `Beat` do sapo; a fila fica na ilha. Segurança do cartão: `dangerous`, `visible`, `safe_rules`, input de MCP à vista; "Sempre permitir" com Desfazer (`allowed`/`undone`); `user_mood` (reação à fala do usuário); histórico com teto (passou de 400, ficam os 300 mais novos, cortado no começo do turno; o Markdown das falas cortadas sai junto) |
 | `session` | O processo: `spawn_duplex` num `Job` próprio (a árvore morre no `kill`/`Drop`), sem as variáveis de credencial (lista em ARCHITECTURE › Invariantes), config do app por flag, modo explícito. Threads `devland-swamp-out`/`-in` |
 | `home` | Instala o lar (`%USERPROFILE%\swamp`: `CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\frog-devland\swamp`, fora do cwd e sempre regravada) |
 | `island` | Estado iced e `update`/`subscription` (abaixo) |
-| `view`, `scene` | A tela e o canvas da cena (pixel físico inteiro, cache por quadro) |
+| `view`, `scene`, `edges` | A tela, o canvas da cena (pixel físico inteiro, cache por quadro) e as bordas do chat que esmaecem (leem a rolagem no redesenho, sem mensagem) |
 
 ### `island`
 - Sessão sob demanda (`want`), a do dia (`sessao.json`), identificada só pela geração; `claude.exe` achado no `devland-io`. Deltas juntados por lote.
-- Relógio `devland-swamp-clock` dorme até o prazo; barra 4/s só nos primeiros 30 s; oculta, só o prazo do sono (20 min, com o diário antes).
+- Relógio `devland-swamp-clock` dorme até o prazo (prazo igual não é reenviado); barra no passo próprio (ADR 0004); oculta, só o prazo do sono (20 min, com o diário antes).
 - Fim de turno: sai a fila, o plano "com edições automáticas" volta ao Padrão, a recarga pedida por um Desfazer acontece.
 - Comandos de tela nativos (`NATIVE`: `/model`, `/mcp`, `/status`…; `TERMINAL_ONLY` avisam); carinho (`Msg::Pet`); Desfazer (`Msg::UndoRules` → `remove_rules` no `settings.local.json` do lar + `reload_session`).
 - `shutdown()`: a ilha saiu do layout; mata a sessão e solta o relógio.
 
 ## API (contrato de `MODULES.md`)
-- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_dark, shutdown, keyboard_wanted, keyboard_lost, debug_open}`; `Cfg { claude, mcp_port, animate }`.
+- `Swamp::{configure(Cfg, visible), update, view, subscription, set_visible, set_look(dark, accent), shutdown, keyboard_wanted, keyboard_lost, debug_open}`; `Cfg { claude, mcp_port }` (movimento reduzido: segue o Windows). Escala: o app manda `Msg::Scale` ao abrir a ilha e a cada `Rescaled`.
 - `ask(texto)`: a Dev manda `/limpeza-pc` por `nilo::Msg::AskWooglet` (vira mensagem; na fila se ocupado; nunca responde cartão nem apaga o rascunho).
 
 ## Arquivos de dados

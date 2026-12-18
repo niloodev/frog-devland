@@ -8,6 +8,7 @@
 - [ ] Modos e modelo pelo cabeçalho e Shift+Tab; Esc recusa o cartão, depois interrompe.
 - [ ] "Sempre permitir" mostra o aviso com Desfazer; Desfazer pergunta de novo da próxima vez (com resposta em andamento, vale no fim dela).
 - [ ] Chat rolado: as bordas esmaecem (em cima sob o cabeçalho, embaixo perto do sapo) em vez de cortar seco. Em 125%, o sapo com pixels iguais.
+- [ ] Trocar a escala do Windows com a ilha aberta: o sapo continua com pixels iguais. Trocar a cor de destaque: os efeitos da cena acompanham na hora.
 - [ ] Comandos: `/model`, `/permissions`, `/mcp` abrem menu; `/status` mostra o aviso; `/agents` avisa que é só do terminal; digitar `/` não tira o foco da caixa.
 - [ ] Mandar dormir logo depois de uma resposta: o pulo para a água sai inteiro, sem voltar à folha no meio.
 - [ ] Persona: classifica tudo como sapo (pato é impostor), farpa simpática sem repetir bordão; sem farpa em erro, perda de dados ou cansaço; espécie batizada volta no dia seguinte (Catálogo do brejo).

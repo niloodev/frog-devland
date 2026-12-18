@@ -81,7 +81,7 @@ O mascote é uma exceção pedida pelo usuário. A marca pessoal dele usa o sapo
 
 | Peça | Padrão |
 |---|---|
-| Estrutura | De cima para baixo: cabeçalho, chat (só ele rola, **ancorado embaixo** e colado no fim), linha fixa de tarefas (se houver), cena do pântano (pixel inteiro, 6 px por padrão) e caixa de texto. O chat esmaece nas bordas (20 px, da cor da ilha para transparente) só do lado em que há conversa escondida: em cima, sob o cabeçalho; embaixo, onde encontra o sapo |
+| Estrutura | De cima para baixo: cabeçalho, chat (só ele rola, **ancorado embaixo** e colado no fim), linha fixa de tarefas (se houver), cena do pântano (pixel inteiro, 6 px por padrão) e caixa de texto. O chat esmaece nas bordas (20 px, da cor da ilha para transparente; fora a barra de rolagem) só do lado em que há conversa escondida: em cima, sob o cabeçalho; embaixo, onde encontra o sapo. Com Mica/Acrylic (ilha translúcida), um fio de 1 px `card_stroke` no lugar do gradiente |
 | Cabeçalho | Bolinha + "Wooglet" + estado em legenda (o estado some abaixo de 460 px; a bolinha fica). À direita: modelo ("Opus 5.5" ⌄; esforço *ainda não*), modo (⌄; Auto com ícone de raio, Plano no destaque), ⋯ |
 | Cena | O sapo é clicável (cursor de mão): carinho, com corações; dormindo, o símbolo na água acorda e recebe o carinho. Os pixels caem em pixel físico inteiro (a 125%, células de 8 px; nunca 7 e 8 alternados) |
 | Bolinha de estado | Destaque = trabalhando ou pronto; `caution` = esperando você (aprovação, pergunta, plano, tentando de novo); `critical` = erro; `text_tertiary` = dormindo |

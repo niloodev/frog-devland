@@ -67,8 +67,6 @@ pub struct Cfg {
     pub claude: String,
     /// Porta do MCP do Devland (`None` = desligado).
     pub mcp_port: Option<u16>,
-    /// Animar o sapo. Com as animações do Windows desligadas ele fica parado de qualquer jeito.
-    pub animate: bool,
 }
 
 /// A sessão viva, vinda do stream da assinatura.
@@ -162,8 +160,8 @@ pub enum Msg {
     /// Abrir um menu do cabeçalho / item escolhido.
     Open(Menu),
     Picked(Menu, Option<u32>),
-    /// "Tirar" da fila.
-    Unqueue(usize),
+    /// "Tirar" da fila (a posição e o texto: o histórico pode ter mudado desde a tela).
+    Unqueue(usize, String),
     /// Comando `/` escolhido na lista (vai para a caixa).
     Slash(String),
     /// Setas na lista do `/`.
@@ -182,8 +180,8 @@ pub enum Msg {
     Reopen,
     /// Desfazer o "Sempre permitir" do aviso `index`.
     UndoRules(usize),
-    /// O Desfazer gravou (ou não) o `settings.local.json`.
-    Undone(usize, Result<(), String>),
+    /// O Desfazer gravou (ou não) o `settings.local.json` (as regras identificam o aviso).
+    Undone(Vec<String>, Result<(), String>),
     /// "Tentar de novo" num aviso de problema (procura o Claude e o lar outra vez).
     Retry,
     /// "Ver o plano inteiro" / lista de tarefas.
@@ -191,10 +189,8 @@ pub enum Msg {
     TodosToggle,
     /// `sessao.json` gravado.
     Saved,
-    /// Escala do monitor da ilha (a cena arredonda no pixel físico).
+    /// Escala do monitor da ilha (a cena arredonda no pixel físico); vem do app ao abrir e a cada `Rescaled`.
     Scale(f32),
-    /// O chat rolou: (conversa escondida em cima, embaixo), para o esmaecido das bordas.
-    ChatScrolled(bool, bool),
 }
 
 /// Uma fala do Wooglet já em Markdown (cresce com os deltas), pelo id da fala.
@@ -214,6 +210,12 @@ pub struct Swamp {
     reduced: bool,
     /// Desde quando a barra anima (para depois de `BAR_FOR`).
     bar_since: Option<Instant>,
+    /// O próximo passo da barra.
+    bar_next: Option<Instant>,
+    /// Quantas podas do histórico o Markdown já acompanhou.
+    md_pruned: u64,
+    /// O último prazo mandado ao relógio (`None` = nada mandado; o mesmo de novo não acorda a thread).
+    sent_at: Option<Option<Instant>>,
     /// Aprovou o plano "com edições automáticas": volta ao Padrão no fim do turno.
     revert_mode: bool,
     pub(crate) problem: Option<(String, String)>,
@@ -238,8 +240,8 @@ pub struct Swamp {
     pub(crate) dark: bool,
     /// Escala do monitor (1,25 = 125%).
     pub(crate) scale: f32,
-    /// Há conversa escondida (em cima, embaixo): as bordas do chat esmaecem em vez de cortar seco.
-    pub(crate) chat_fade: (bool, bool),
+    /// A cor de destaque com que a cena foi desenhada.
+    accent: iced::Color,
     pub(crate) models: Vec<(String, String)>,
     pub(crate) commands: Vec<(String, String)>,
     pub(crate) version: Option<String>,
@@ -286,6 +288,9 @@ impl Default for Swamp {
             claude: None,
             reduced: false,
             bar_since: None,
+            bar_next: None,
+            md_pruned: 0,
+            sent_at: None,
             revert_mode: false,
             problem: None,
             resume: None,
@@ -305,7 +310,7 @@ impl Default for Swamp {
             visible: true,
             dark: true,
             scale: 1.0,
-            chat_fade: (false, false),
+            accent: iced::Color::TRANSPARENT,
             models: Vec::new(),
             commands: Vec::new(),
             version: None,
@@ -411,7 +416,7 @@ impl Swamp {
         self.cfg = cfg;
         self.visible = visible;
         // Chamada barata ao user32 (sem arquivo): relida a cada config, aplicada só se mudou.
-        let reduced = !self.cfg.animate || !frog_devland_win::system::animations_enabled();
+        let reduced = !frog_devland_win::system::animations_enabled();
         self.set_reduced(reduced);
         if self.started && !changed {
             return self.reschedule();
@@ -456,6 +461,7 @@ impl Swamp {
         }
         self.want = false;
         self.clock = None;
+        self.sent_at = None;
         self.generation += 1;
         self.started = false;
         self.going_to_sleep = false;
@@ -467,10 +473,11 @@ impl Swamp {
         self.reschedule()
     }
 
-    /// Tema claro ou escuro (as cores da cena seguem).
-    pub fn set_dark(&mut self, dark: bool) {
-        if dark != self.dark {
+    /// Tema claro ou escuro e a cor de destaque do Windows (as cores da cena seguem; refaz só se mudou).
+    pub fn set_look(&mut self, dark: bool, accent: iced::Color) {
+        if dark != self.dark || accent != self.accent {
             self.dark = dark;
+            self.accent = accent;
             self.scene.clear();
         }
     }
@@ -490,9 +497,9 @@ impl Swamp {
     pub fn ask(&mut self, text: &str) -> Task<Msg> {
         self.wake();
         let busy = self.chat.busy;
-        self.chat.user(text, 0);
+        self.chat.user(text);
         if !busy {
-            self.send_line(proto::user(text, &[]));
+            self.send_line(proto::user(text));
             self.activity(Activity::Thinking);
         }
         self.reschedule()
@@ -505,7 +512,8 @@ impl Swamp {
         if self.visible {
             at = self.mascot.deadline().map(|ms| self.t0 + Duration::from_millis(ms));
             if self.bar_animating() {
-                let b = Instant::now() + BAR_STEP;
+                // Ancorado no último passo: um evento no meio não empurra o próximo.
+                let b = *self.bar_next.get_or_insert_with(|| Instant::now() + BAR_STEP);
                 at = Some(at.map_or(b, |a| a.min(b)));
             }
         }
@@ -513,7 +521,10 @@ impl Swamp {
             let s = self.sleep_due().unwrap_or(self.last_seen + SLEEP_AFTER);
             at = Some(at.map_or(s, |a| a.min(s)));
         }
-        let _ = c.send(at);
+        // Só conta como mandado se a thread recebeu (morta, o próximo `Msg::Clock` recomeça).
+        if self.sent_at != Some(at) && c.send(at).is_ok() {
+            self.sent_at = Some(at);
+        }
         Task::none()
     }
 
@@ -542,8 +553,12 @@ impl Swamp {
             return;
         }
         let now = self.now();
+        let before = self.mascot.frame();
         self.mascot.emote(m, now, sprite());
-        self.scene.clear();
+        // Reação guardada para depois (transição, corações no ar) não muda o quadro: a cena fica.
+        if self.mascot.frame() != before {
+            self.scene.clear();
+        }
     }
 
     fn send_line(&mut self, line: String) {
@@ -560,6 +575,14 @@ impl Swamp {
     /// Falas novas ou que cresceram viram Markdown (só o pedaço novo). Só a última fala cresce: varre de
     /// trás até achar uma já em dia.
     fn sync_md(&mut self) {
+        // O histórico podou: o Markdown fica só para as falas que a tela ainda pode mostrar (os últimos `SHOWN`).
+        // Até a próxima poda ele volta a crescer um pouco (no máximo o que a poda tira, ~50 falas).
+        if self.chat.pruned != self.md_pruned {
+            self.md_pruned = self.chat.pruned;
+            if let Some(first) = self.chat.first_woo_shown(SHOWN) {
+                self.md.retain(|id, _| *id >= first);
+            }
+        }
         for item in self.chat.items.iter().rev() {
             let Item::Woo { id, text } = item else { continue };
             match self.md.get_mut(id) {
@@ -658,7 +681,11 @@ impl Swamp {
 
     /// Comandos `/` que casam com a 1ª palavra digitada (até 6; vazio = lista fechada).
     pub(crate) fn slash_matches(&self) -> Vec<&(String, String)> {
-        let typed = self.composer.text();
+        self.slash_matches_for(&self.composer.text())
+    }
+
+    /// O mesmo, com o texto da caixa já em mãos (a tela pega o texto uma vez só).
+    pub(crate) fn slash_matches_for(&self, typed: &str) -> Vec<&(String, String)> {
         match typed.strip_prefix('/') {
             Some(p) if !p.contains(char::is_whitespace) => {
                 // Os nativos primeiro; os do Claude depois, sem repetir nome.
@@ -702,6 +729,8 @@ impl Swamp {
     fn reply(&mut self, id: &str, line: String) {
         self.send_line(line);
         self.chat.resolve(id);
+        // As escolhas da pergunta respondida (ou recusada) não ficam para trás.
+        self.picks.retain(|(k, _), _| k != id);
         self.hold = None;
         self.activity(Activity::Thinking);
     }
@@ -766,6 +795,7 @@ impl Swamp {
             Some(Beat::Activity(a)) => {
                 if matches!(a, Activity::Tool(_)) {
                     self.bar_since = Some(Instant::now());
+                    self.bar_next = None;
                 }
                 self.activity(a);
             }
@@ -795,7 +825,7 @@ impl Swamp {
             }
             let queued = self.chat.take_queued();
             if !queued.is_empty() {
-                self.send_line(proto::user(&queued.join("\n\n"), &[]));
+                self.send_line(proto::user(&queued.join("\n\n")));
                 self.activity(Activity::Thinking);
             } else if self.going_to_sleep {
                 self.fall_asleep();
@@ -847,7 +877,7 @@ impl Swamp {
             self.going_to_sleep = true;
             self.diary_since = Some(Instant::now());
             self.chat.hidden_turn();
-            self.send_line(proto::user("/diario", &[]));
+            self.send_line(proto::user("/diario"));
             self.activity(Activity::Saving);
         } else {
             self.fall_asleep();
@@ -915,6 +945,7 @@ impl Swamp {
                 self.want = false;
                 self.bar_since = None;
                 self.chat.abort_running();
+                self.picks.clear();
                 if self.going_to_sleep {
                     self.fall_asleep();
                 } else if !self.sleeping {
@@ -935,16 +966,25 @@ impl Swamp {
             }
             Msg::Clock(tx) => {
                 self.clock = Some(tx);
+                self.sent_at = None;
                 self.reschedule()
             }
             Msg::Tick => {
+                // A thread do relógio já gastou o prazo: o próximo precisa ser mandado, mesmo se for igual.
+                self.sent_at = None;
                 if self.visible {
                     let now = self.now();
                     if self.mascot.tick(now, sprite()) {
                         self.scene.clear();
                     }
+                    // A barra anda no passo dela (não a cada quadro do sapo).
                     if self.bar_animating() {
-                        self.bar = (self.bar + 0.15) % 1.0;
+                        if self.bar_next.is_none_or(|t| Instant::now() >= t) {
+                            self.bar = (self.bar + 0.15) % 1.0;
+                            self.bar_next = Some(Instant::now() + BAR_STEP);
+                        }
+                    } else {
+                        self.bar_next = None;
                     }
                 }
                 if self.sleep_due().is_some_and(|t| Instant::now() >= t) {
@@ -1011,7 +1051,7 @@ impl Swamp {
                     && self.card_since.is_none_or(|t| t.elapsed() >= CARD_GUARD)
                 {
                     let id = ask.request_id.clone();
-                    self.chat.user(&text, 0);
+                    self.chat.user(&text);
                     self.reply(&id, proto::deny(&ask, &text));
                     return self.reschedule();
                 }
@@ -1019,9 +1059,9 @@ impl Swamp {
                     return self.update(Msg::Picked(Menu::More, Some(1)));
                 }
                 let busy = self.chat.busy;
-                self.chat.user(&text, 0);
+                self.chat.user(&text);
                 if !busy {
-                    self.send_line(proto::user(&text, &[]));
+                    self.send_line(proto::user(&text));
                     self.activity(Activity::Thinking);
                 }
                 if let Some(m) = crate::chat::user_mood(&text) {
@@ -1072,12 +1112,15 @@ impl Swamp {
                 if rules.is_empty() {
                     return Task::none();
                 }
-                bg(move || Msg::Undone(index, remove_rules(&lar, &rules)))
+                bg(move || {
+                    let r = remove_rules(&lar, &rules);
+                    Msg::Undone(rules, r)
+                })
             }
-            Msg::Undone(index, Ok(())) => {
+            Msg::Undone(rules, Ok(())) => {
                 // O Claude guarda a regra em memória: recarrega a sessão (a mesma conversa) para valer.
                 let later = self.chat.busy;
-                self.chat.undone(index, later);
+                self.chat.undone(&rules, later);
                 if later {
                     self.reload_pending = true;
                 } else {
@@ -1202,8 +1245,9 @@ impl Swamp {
                         l.kill();
                     }
                     self.chat = Chat::default();
-                    self.chat_fade = (false, false);
                     self.md.clear();
+                    self.picks.clear();
+                    self.plan_md = None;
                     self.resume = None;
                     self.saved_id.clear();
                     self.want = false;
@@ -1213,13 +1257,13 @@ impl Swamp {
                 }
                 2 => {
                     self.chat.hidden_turn();
-                    self.send_line(proto::user("/diario", &[]));
+                    self.send_line(proto::user("/diario"));
                     self.activity(Activity::Saving);
                     self.reschedule()
                 }
                 3 => {
-                    self.chat.user("/compact", 0);
-                    self.send_line(proto::user("/compact", &[]));
+                    self.chat.user("/compact");
+                    self.send_line(proto::user("/compact"));
                     self.activity(Activity::Saving);
                     self.reschedule()
                 }
@@ -1242,8 +1286,8 @@ impl Swamp {
                 }
                 _ => Task::none(),
             },
-            Msg::Unqueue(i) => {
-                if let Some(t) = self.chat.unqueue(i)
+            Msg::Unqueue(i, text) => {
+                if let Some(t) = self.chat.unqueue(i, &text)
                     && self.composer.text().trim().is_empty()
                 {
                     self.composer = text_editor::Content::with_text(&t);
@@ -1283,8 +1327,11 @@ impl Swamp {
                 }
                 self.last_seen = Instant::now();
                 let now = self.now();
+                let before = self.mascot.frame();
                 self.mascot.pet(now, sprite());
-                self.scene.clear();
+                if self.mascot.frame() != before {
+                    self.scene.clear();
+                }
                 self.reschedule()
             }
             Msg::Wake => {
@@ -1314,10 +1361,6 @@ impl Swamp {
                 Task::none()
             }
             Msg::Saved => Task::none(),
-            Msg::ChatScrolled(top, bottom) => {
-                self.chat_fade = (top, bottom);
-                Task::none()
-            }
             Msg::Scale(s) => {
                 if (s - self.scale).abs() > f32::EPSILON && s > 0.0 {
                     self.scale = s;
@@ -1338,7 +1381,6 @@ impl Swamp {
         let ask = |tool: &str, input: serde_json::Value| {
             ev(json!({"type": "control_request", "request_id": format!("r{n}"), "request": {"subtype": "can_use_tool", "tool_name": tool, "input": input, "permission_suggestions": [{"type": "addRules"}]}}))
         };
-        self.chat_fade = (false, false);
         self.chat = Chat::default();
         self.md.clear();
         self.sleeping = false;
@@ -1350,7 +1392,7 @@ impl Swamp {
         match n % 7 {
             0 => {}
             1 => {
-                self.chat.user("Arruma o aviso da status line pra mostrar o caminho antigo", 0);
+                self.chat.user("Arruma o aviso da status line pra mostrar o caminho antigo");
                 // A lista do `/` flutuando sobre a caixa (o usuário digitando com o turno em andamento).
                 self.commands = [("/compact", "Resume a conversa para liberar contexto"), ("/context", "Mostra o uso do contexto"), ("/cost", "Custo desta sessão"), ("/config", "Abre as configurações")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
                 self.composer = text_editor::Content::with_text("/co");
@@ -1370,18 +1412,18 @@ impl Swamp {
                 ]);
             }
             2 => {
-                self.chat.user("Gera um build novo pra eu testar", 0);
+                self.chat.user("Gera um build novo pra eu testar");
                 events.extend([say("[[neutro]]Vou compilar em release. Preciso da sua permissão para rodar o comando."), ask("Bash", json!({"command": "cargo build --release -p frog-devland"}))]);
             }
             3 => {
-                self.chat.user("Sobe isso pra main", 0);
+                self.chat.user("Sobe isso pra main");
                 events.extend([
                     say("[[preocupado]]O push normal foi recusado: a main do GitHub tem commits que você não tem. Só um push forçado resolve, e ele **apaga** esses commits."),
                     ask("Bash", json!({"command": "git push --force origin main"})),
                 ]);
             }
             4 => {
-                self.chat.user("Cria um cor.txt com a minha cor favorita", 0);
+                self.chat.user("Cria um cor.txt com a minha cor favorita");
                 events.extend([
                     say("Antes de criar, me conta uma coisa:"),
                     ask("AskUserQuestion", json!({"questions": [{"question": "Qual cor você prefere?", "header": "Cor", "multiSelect": false, "options": [
@@ -1389,7 +1431,7 @@ impl Swamp {
                 ]);
             }
             5 => {
-                self.chat.user("Planeja antes: quero um cor.txt verde", 0);
+                self.chat.user("Planeja antes: quero um cor.txt verde");
                 self.chat.mode = "plan".into();
                 events.extend([
                     say("[[orgulhoso]]Fiz o plano. Dá uma olhada:"),
@@ -1397,7 +1439,7 @@ impl Swamp {
                 ]);
             }
             _ => {
-                self.chat.user("e aí, passou tudo?", 0);
+                self.chat.user("e aí, passou tudo?");
                 self.chat.allowed(vec!["Bash(cargo clippy:*)".into()]);
                 events.extend([
                     tool("t5", "Bash", json!({"command": "cargo clippy --workspace"})),
@@ -1709,19 +1751,54 @@ mod tests {
         s.chat.allowed(vec!["Bash(cargo build:*)".into()]);
         let i = s.chat.items.len() - 1;
         let generation = s.generation;
-        let _ = s.update(Msg::Undone(i, Ok(())));
+        let _ = s.update(Msg::Undone(vec!["Bash(cargo build:*)".into()], Ok(())));
         assert!(matches!(&s.chat.items[i], Item::Notice { title, undo, .. } if title == "Desfeito" && undo.is_empty()));
         assert_eq!(s.generation, generation + 1, "sem turno: a sessão recarrega já");
         // Com resposta em andamento: recarrega no fim dela, e o aviso diz isso.
-        s.chat.user("roda", 0);
+        s.chat.user("roda");
         s.chat.allowed(vec!["Read".into()]);
         let j = s.chat.items.len() - 1;
-        let _ = s.update(Msg::Undone(j, Ok(())));
+        // Outro aviso entra depois: o Desfazer acha o seu pelas regras, não pela posição.
+        s.chat.allowed(vec!["Bash(cargo test:*)".into()]);
+        let _ = s.update(Msg::Undone(vec!["Read".into()], Ok(())));
+        assert!(matches!(s.chat.items.last(), Some(Item::Notice { undo, .. }) if undo == &vec!["Bash(cargo test:*)".to_string()]), "o aviso novo continua com o seu Desfazer");
         assert!(s.reload_pending);
         assert!(matches!(&s.chat.items[j], Item::Notice { text, .. } if text.contains("quando esta resposta terminar")));
         // Falhou ao gravar: a regra continua, e o aviso é de erro.
-        let _ = s.update(Msg::Undone(j, Err("arquivo preso".into())));
+        let _ = s.update(Msg::Undone(vec!["Bash(cargo test:*)".into()], Err("arquivo preso".into())));
         assert!(matches!(s.chat.items.last(), Some(Item::Notice { title, .. }) if title == "Não deu para desfazer"));
+    }
+
+    #[test]
+    fn markdown_acompanha_a_poda_do_historico() {
+        use super::{SHOWN, Swamp};
+        let mut s = Swamp::default();
+        for n in 0..260 {
+            s.chat.user(&format!("pergunta {n}"));
+            event(&mut s, serde_json::json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": format!("resposta {n}")}}}));
+            event(&mut s, serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "session_id": "", "total_cost_usd": 0.0, "result": ""}));
+            // Logo depois da poda (a fala seguinte já sincronizou), o Markdown fica só com o que a tela mostra.
+            if s.chat.pruned > 0 {
+                break;
+            }
+        }
+        assert!(s.chat.pruned > 0, "o histórico podou");
+        let first = s.chat.first_woo_shown(SHOWN).unwrap();
+        assert!(s.md.keys().all(|id| *id >= first), "o Markdown ficou só com o que a tela pode mostrar");
+        assert!(s.md.len() <= SHOWN);
+    }
+
+    #[test]
+    fn relogio_nao_recebe_o_mesmo_prazo_duas_vezes() {
+        use super::{Msg, Swamp};
+        let mut s = Swamp::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = s.update(Msg::Clock(tx));
+        assert!(rx.try_recv().is_ok(), "o 1º prazo vai");
+        let _ = s.reschedule();
+        assert!(rx.try_recv().is_err(), "o mesmo prazo não acorda a thread de novo");
+        let _ = s.update(Msg::Tick);
+        assert!(rx.try_recv().is_ok(), "depois do disparo, o próximo prazo vai (mesmo se for igual)");
     }
 
     #[test]

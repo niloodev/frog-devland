@@ -64,6 +64,8 @@ enum Msg {
     Claude(claude::Msg),
     /// Swamp Land.
     Swamp(swamp::Msg),
+    /// Escala (DPI) de uma janela mudou.
+    Rescaled(window::Id, f32),
     /// Pedido do servidor MCP à UI.
     Mcp(mcp::Pending),
     /// Servidor MCP subiu (porta) ou falhou.
@@ -157,7 +159,7 @@ impl App {
         let has_swamp = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "swamp");
         self.nilo.wooglet = has_swamp;
         let mcp = &self.loaded.config.mcp;
-        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port), animate: true };
+        let sc = swamp::Cfg { claude: n.claude.clone(), mcp_port: mcp.enabled.then_some(mcp.port) };
         let swamp_cfg = if has_swamp {
             self.swamp.configure(sc, visible).map(Msg::Swamp)
         } else {
@@ -368,7 +370,7 @@ impl App {
         self.iced_theme = ui::base(&self.look);
         self.tasks.set_dark(self.look.dark);
         self.claude.set_dark(self.look.dark);
-        self.swamp.set_dark(self.look.dark);
+        self.swamp.set_look(self.look.dark, self.look.accent);
         self.sync_layout();
     }
 }
@@ -530,7 +532,15 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             Task::none()
         }
+        Msg::Rescaled(wid, s) => match app.live.get(&wid) {
+            Some(l) if l.island.module == "swamp" => app.swamp.update(swamp::Msg::Scale(s)).map(Msg::Swamp),
+            _ => Task::none(),
+        },
         Msg::Unfocused => {
+            // O ouvinte também existe pela escala da Swamp Land: sem teclado ligado, nada a devolver.
+            if app.kbd.is_none() {
+                return Task::none();
+            }
             app.nilo.keyboard_lost();
             app.swamp.keyboard_lost();
             let t = app.tasks.keyboard_lost().map(Msg::Tasks);
@@ -598,8 +608,9 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if any { Subscription::run(desktop_events) } else { Subscription::none() },
         // Sem a ilha Dev ninguém vê a aba Processos: as janelas deixam de ser vigiadas.
         if nilo { app.nilo.subscription().map(Msg::Nilo) } else { frog_devland_win::winevents::watch_windows(false); Subscription::none() },
-        // Teclado ligado (pesquisa): clicar fora da ilha devolve tudo.
-        if app.kbd.is_some() { iced::event::listen_with(unfocused) } else { Subscription::none() },
+        // Um ouvinte só para os eventos de janela: foco perdido (teclado ligado: clicar fora devolve tudo) e
+        // escala (a cena do Wooglet arredonda no pixel físico).
+        if app.kbd.is_some() || swamp { iced::event::listen_with(window_events) } else { Subscription::none() },
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
         if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
         if swamp { app.swamp.subscription().map(Msg::Swamp) } else { Subscription::none() },
@@ -780,7 +791,7 @@ fn main() -> iced::Result {
             };
             app.tasks.set_dark(app.look.dark);
             app.claude.set_dark(app.look.dark);
-            app.swamp.set_dark(app.look.dark);
+            app.swamp.set_look(app.look.dark, app.look.accent);
             let task = app.reconcile(false);
             (app, task)
         },
@@ -811,9 +822,13 @@ fn area_events() -> impl iced::futures::Stream<Item = Msg> {
     })
 }
 
-/// Janela perdeu o foco → `Msg::Unfocused`.
-fn unfocused(e: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Msg> {
-    matches!(e, iced::Event::Window(window::Event::Unfocused)).then_some(Msg::Unfocused)
+/// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.
+fn window_events(e: iced::Event, _: iced::event::Status, id: window::Id) -> Option<Msg> {
+    match e {
+        iced::Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),
+        iced::Event::Window(window::Event::Rescaled(s)) => Some(Msg::Rescaled(id, s)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

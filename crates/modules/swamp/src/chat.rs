@@ -60,7 +60,7 @@ pub enum Tone {
 #[allow(clippy::large_enum_variant)]
 pub enum Item {
     /// Fala do usuário (`queued` = na fila da ilha, ainda não enviada).
-    User { text: String, queued: bool, images: usize },
+    User { text: String, queued: bool },
     /// Fala do Wooglet; `id` estável (o Markdown da ilha é guardado por ele).
     Woo { id: u64, text: String },
     /// Linhas de ferramenta seguidas.
@@ -105,6 +105,8 @@ pub struct Chat {
     pub session_id: String,
     /// Custo estimado da sessão (do `result`).
     pub cost_usd: f64,
+    /// Quantas vezes o histórico foi podado (a ilha poda o Markdown junto).
+    pub pruned: u64,
     /// Fala do Wooglet sendo escrita agora (índice em `items`).
     writing: Option<usize>,
     next_woo: u64,
@@ -129,6 +131,10 @@ fn short(t: &str, max: usize) -> String {
 
 /// Comandos de checagem: passar deixa o Wooglet orgulhoso.
 const CHECKS: [&str; 6] = ["test", "clippy", "check", "lint", "build", "tsc"];
+
+/// Teto do histórico em memória; ao passar, ficam os `KEEP_ITEMS` mais novos (a tela mostra os últimos `SHOWN`).
+const MAX_ITEMS: usize = 400;
+const KEEP_ITEMS: usize = 300;
 
 /// Título do aviso de API cheia (trocado no lugar a cada tentativa).
 const RETRY: &str = "A API está cheia";
@@ -364,8 +370,8 @@ fn card_text(name: &str, i: &Value) -> (&'static str, String, String) {
 
 impl Chat {
     /// Mensagem do usuário. Com turno em andamento vai para a fila da ilha (sai junta no fim, `take_queued`).
-    pub fn user(&mut self, text: &str, images: usize) {
-        self.items.push(Item::User { text: text.to_string(), queued: self.busy, images });
+    pub fn user(&mut self, text: &str) {
+        self.items.push(Item::User { text: text.to_string(), queued: self.busy });
         if !self.busy {
             self.start_turn();
         }
@@ -394,10 +400,10 @@ impl Chat {
         out
     }
 
-    /// Tira da fila a mensagem `index`, se ainda não saiu (botão "Tirar").
-    pub fn unqueue(&mut self, index: usize) -> Option<String> {
+    /// Tira da fila a mensagem `index`, se ainda não saiu e ainda é aquela (`text`) (botão "Tirar").
+    pub fn unqueue(&mut self, index: usize, text: &str) -> Option<String> {
         match self.items.get(index) {
-            Some(Item::User { queued: true, .. }) => match self.items.remove(index) {
+            Some(Item::User { queued: true, text: t }) if t == text => match self.items.remove(index) {
                 Item::User { text, .. } => Some(text),
                 _ => None,
             },
@@ -406,6 +412,13 @@ impl Chat {
     }
 
     fn start_turn(&mut self) {
+        // Histórico em memória com teto (o diário guarda o dia): corta no começo de um turno, quando nenhum
+        // índice (fala sendo escrita, fila) está em uso.
+        if self.items.len() > MAX_ITEMS {
+            let cut = self.items.len() - KEEP_ITEMS;
+            self.items.drain(..cut);
+            self.pruned += 1;
+        }
         self.spoke = false;
         self.busy = true;
         self.writing = None;
@@ -505,9 +518,11 @@ impl Chat {
         }
     }
 
-    /// O Desfazer gravou: o aviso vira confirmação, sem botão. `later` = turno em andamento (vale no fim dele).
-    pub fn undone(&mut self, index: usize, later: bool) {
-        if let Some(Item::Notice { title, text, undo, .. }) = self.items.get_mut(index) {
+    /// O Desfazer gravou: o aviso dessas regras vira confirmação, sem botão. `later` = turno em andamento (vale no
+    /// fim dele). Achado pelas regras, não pela posição: o histórico pode ter sido podado enquanto gravava.
+    pub fn undone(&mut self, rules: &[String], later: bool) {
+        let found = self.items.iter_mut().rev().find(|i| matches!(i, Item::Notice { undo, .. } if !undo.is_empty() && undo == rules));
+        if let Some(Item::Notice { title, text, undo, .. }) = found {
             *title = "Desfeito".into();
             *text = if later { "A regra saiu das permissões do lar; vale quando esta resposta terminar (a sessão recarrega).".into() } else { "A regra saiu das permissões do lar e a sessão recarregou: vou perguntar de novo.".into() };
             undo.clear();
@@ -517,6 +532,14 @@ impl Chat {
     /// O Desfazer não conseguiu gravar: a regra continua valendo, e o aviso diz isso.
     pub fn undo_failed(&mut self, why: &str) {
         self.notice(Tone::Critical, "Não deu para desfazer", &format!("{why}. A regra continua liberada: tire à mão em ⋯ › Abrir as permissões."));
+    }
+
+    /// O id da fala mais antiga entre os últimos `shown` itens (o Markdown das anteriores pode sair).
+    pub fn first_woo_shown(&self, shown: usize) -> Option<u64> {
+        self.items.iter().skip(self.items.len().saturating_sub(shown)).find_map(|i| match i {
+            Item::Woo { id, .. } => Some(*id),
+            _ => None,
+        })
     }
 
     /// Aviso de informação da ilha (resposta de um comando nativo, como o `/status`).
@@ -693,7 +716,7 @@ mod tests {
     #[test]
     fn conversa_fala_e_termina() {
         let mut c = Chat::default();
-        c.user("oi", 0);
+        c.user("oi");
         let beats = feed(&mut c, "conversa.jsonl");
         assert!(beats.contains(&Beat::Activity(Activity::Talking)));
         assert!(matches!(beats.last(), Some(Beat::Finished(_))));
@@ -704,7 +727,7 @@ mod tests {
     #[test]
     fn pergunta_e_plano_viram_cartoes() {
         let mut c = Chat::default();
-        c.user("cor", 0);
+        c.user("cor");
         feed(&mut c, "pergunta-plano.jsonl");
         assert!(c.items.iter().any(|i| matches!(i, Item::Card(Card::Question { .. }))));
         assert!(c.items.iter().any(|i| matches!(i, Item::Card(Card::Plan { plan, .. }) if plan.contains("cor.txt"))));
@@ -714,10 +737,10 @@ mod tests {
     #[test]
     fn humor_da_etiqueta_e_fila() {
         let mut c = Chat::default();
-        c.user("roda", 0);
+        c.user("roda");
         c.apply(&Event::TextDelta { text: "[[indig".into(), parent: None });
         c.apply(&Event::TextDelta { text: "nado]]3 falharam".into(), parent: None });
-        c.user("e o changelog", 0);
+        c.user("e o changelog");
         assert!(matches!(c.items.last(), Some(Item::User { queued: true, .. })));
         let b = c.apply(&Event::Result { ok: true, interrupted: false, session_id: "s".into(), cost_usd: 0.1, text: String::new() });
         assert_eq!(b, Some(Beat::Finished(Mood::Indignado)));
@@ -731,7 +754,7 @@ mod tests {
     #[test]
     fn etiqueta_depois_de_ferramenta() {
         let mut c = Chat::default();
-        c.user("passou?", 0);
+        c.user("passou?");
         c.apply(&Event::Assistant { text: String::new(), tools: vec![], parent: None });
         c.apply(&Event::TextDelta { text: "[[cunt]]Passou TUDO".into(), parent: None });
         assert!(matches!(c.items.last(), Some(Item::Woo { text, .. }) if text == "Passou TUDO"));
@@ -747,7 +770,7 @@ mod tests {
         assert_eq!(user_mood("porra, passou tudo!"), None, "palavrão solto é comemoração");
         assert_eq!(user_mood("você é burro"), Some(Mood::Indignado));
         let mut c = Chat::default();
-        c.user("roda os testes", 0);
+        c.user("roda os testes");
         assert_eq!(c.apply(&Event::TextDelta { text: "[[neutro]]Rodei e ".into(), parent: None }), Some(Beat::Activity(Activity::Talking)));
         assert_eq!(c.apply(&Event::TextDelta { text: "[[surpreso]] passou!".into(), parent: None }), Some(Beat::Emote(Activity::Talking, Mood::Surpreso)));
         let t = crate::proto::ToolUse { id: "t1".into(), name: "Bash".into(), input: serde_json::json!({"command": "cargo test"}), parent: None };
@@ -759,12 +782,36 @@ mod tests {
     #[test]
     fn etiqueta_depois_de_ferramenta_anima_na_hora() {
         let mut c = Chat::default();
-        c.user("arruma", 0);
+        c.user("arruma");
         c.apply(&Event::TextDelta { text: "[[neutro]]Vou olhar.".into(), parent: None });
         c.apply(&Event::Assistant { text: String::new(), tools: vec![], parent: None });
         assert_eq!(c.apply(&Event::TextDelta { text: "[[surpreso]]Já estava certo!".into(), parent: None }), Some(Beat::Emote(Activity::Talking, Mood::Surpreso)));
         assert_eq!(c.apply(&Event::TextDelta { text: " [[Feliz demais]] ok".into(), parent: None }), Some(Beat::Emote(Activity::Talking, Mood::Feliz)));
         assert!(matches!(c.items.last(), Some(Item::Woo { text, .. }) if !text.contains("[[")));
+    }
+
+    #[test]
+    fn historico_tem_teto() {
+        let mut c = Chat::default();
+        for n in 0..(MAX_ITEMS + 10) {
+            c.user(&n.to_string());
+            c.apply(&Event::Result { ok: true, interrupted: false, session_id: String::new(), cost_usd: 0.0, text: String::new() });
+        }
+        c.user("mais um");
+        assert!(c.items.len() <= MAX_ITEMS, "{}", c.items.len());
+        assert!(matches!(c.items.last(), Some(Item::User { text, .. }) if text == "mais um"), "o mais novo fica");
+    }
+
+    #[test]
+    fn tirar_da_fila_confere_o_texto() {
+        let mut c = Chat::default();
+        c.user("primeira");
+        c.user("na fila");
+        let i = c.items.len() - 1;
+        assert_eq!(c.unqueue(i, "outra coisa"), None, "a posição mudou: não tira a mensagem errada");
+        assert!(matches!(c.items.last(), Some(Item::User { queued: true, .. })));
+        assert_eq!(c.unqueue(i, "na fila").as_deref(), Some("na fila"));
+        assert_eq!(c.unqueue(0, "primeira"), None, "a que já saiu não volta");
     }
 
     #[test]
@@ -841,7 +888,7 @@ mod tests {
     #[test]
     fn mcp_mostra_o_input_e_aprovacao_pausa_a_barra() {
         let mut c = Chat::default();
-        c.user("manda", 0);
+        c.user("manda");
         let t = crate::proto::ToolUse { id: "t1".into(), name: "mcp__gmail__send_email".into(), input: serde_json::json!({"to": "x@y", "body": "oi"}), parent: None };
         c.apply(&Event::Assistant { text: String::new(), tools: vec![t.clone()], parent: None });
         assert!(c.running());

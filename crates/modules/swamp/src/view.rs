@@ -348,7 +348,7 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
             Item::User { text, queued, .. } => {
                 let mut c = Column::new().push(ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph));
                 if *queued {
-                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, "Na fila: vai depois desta resposta").color(l.text_tertiary())).push(button(ui::caption(l, "Tirar").color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i)).style(kit::row_style(l))));
+                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, "Na fila: vai depois desta resposta").color(l.text_tertiary())).push(button(ui::caption(l, "Tirar").color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
                 }
                 bubble_in(l, w, true, *queued, c.into())
             }
@@ -390,41 +390,20 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
     col.into()
 }
 
-/// O chat colado no sapo: um vão que cresce em cima e a rolagem (do tamanho do conteúdo, até o espaço
-/// todo) ancorada embaixo. Pouca conversa fica logo acima do sapo; muita rola como sempre.
 /// Altura do esmaecido nas bordas do chat.
-const FADE_H: f32 = 20.0;
-
-/// Faixa que esmaece da cor da ilha para transparente: `toward_top` = a cor fica em cima.
-fn fade<'a>(l: &Look, toward_top: bool) -> Element<'a, Msg> {
-    use iced::gradient::Linear;
-    let (bg, clear) = (l.window_bg(), Color { a: 0.0, ..l.window_bg() });
-    // Ângulo 0: o gradiente vai de baixo (parada 0) para cima (parada 1).
-    let g = if toward_top { Linear::new(iced::Radians(0.0)).add_stop(0.0, clear).add_stop(1.0, bg) } else { Linear::new(iced::Radians(0.0)).add_stop(0.0, bg).add_stop(1.0, clear) };
-    container(Space::new().width(Length::Fill).height(FADE_H)).style(move |_| container::Style { background: Some(Background::Gradient(g.into())), ..Default::default() }).into()
-}
+const FADE_H: f32 = ui::PAD + ui::GAP;
 
 /// O chat colado no sapo: um vão que cresce em cima e a rolagem (do tamanho do conteúdo, até o espaço
-/// todo) ancorada embaixo. Com conversa escondida, a borda esmaece em vez de cortar seco (em cima, sob o
-/// cabeçalho; embaixo, onde o chat encontra o sapo).
+/// todo) ancorada embaixo. Com conversa escondida, a borda esmaece em vez de cortar seco (`edges`: em cima,
+/// sob o cabeçalho; embaixo, onde o chat encontra o sapo), sem mensagem nenhuma.
 fn chat_area<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> {
     let scroll = scrollable(chat(s, l, w, has_text))
         .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(ui::SPACE_XS).scroller_width(ui::SPACE_XS).margin(ui::SPACE_XXS)))
         .anchor_bottom()
-        .on_scroll(|v| {
-            // Ancorado embaixo: o deslocamento conta a partir de baixo; o invertido, a partir de cima.
-            Msg::ChatScrolled(v.absolute_offset_reversed().y > 1.0, v.absolute_offset().y > 1.0)
-        })
         .height(Length::Shrink)
         .width(Length::Fill)
         .style(kit::scroll_style(l));
-    let (top, bottom) = s.chat_fade;
-    // A camada de cima existe sempre (só o conteúdo muda), e não pega clique (só espaço e faixas).
-    let mut edges = Column::new().height(Length::Fill).width(Length::Fill);
-    edges = if top { edges.push(fade(l, true)) } else { edges.push(Space::new().height(FADE_H)) };
-    edges = edges.push(Space::new().height(Length::Fill));
-    edges = if bottom { edges.push(fade(l, false)) } else { edges.push(Space::new().height(FADE_H)) };
-    Column::new().push(Space::new().height(Length::Fill)).push(iced::widget::stack![scroll, edges]).height(Length::Fill).into()
+    Column::new().push(Space::new().height(Length::Fill)).push(crate::edges::Edges::new(scroll, l.window_bg(), l.card_stroke(), FADE_H, ui::SPACE_XS + 2.0 * ui::SPACE_XXS)).height(Length::Fill).into()
 }
 
 fn todos<'a>(s: &'a Swamp, l: &Look) -> Option<Element<'a, Msg>> {
@@ -469,7 +448,7 @@ struct Keys {
     slash: Option<(Vec<String>, usize)>,
 }
 
-fn keys(s: &Swamp, empty: bool) -> Keys {
+fn keys(s: &Swamp, empty: bool, m: &[&(String, String)]) -> Keys {
     let pick = match s.chat.pending() {
         Some(Card::Question { ask }) if empty => {
             let qs = ask.input["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -490,7 +469,6 @@ fn keys(s: &Swamp, empty: bool) -> Keys {
         Some(Card::Tool { ask, danger: false, rules, .. }) if empty => Some((ask.request_id.clone(), !rules.is_empty())),
         _ => None,
     };
-    let m = s.slash_matches();
     let slash = (!m.is_empty()).then(|| (m.iter().map(|(n, _)| n.clone()).collect(), s.slash_sel.min(m.len() - 1)));
     Keys { pick, next_mode, approve, slash }
 }
@@ -516,7 +494,7 @@ fn hint(s: &Swamp, k: &Keys, narrow: bool) -> String {
     text.to_string()
 }
 
-fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32) -> Element<'a, Msg> {
+fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32, matches: &[&(String, String)]) -> Element<'a, Msg> {
     let busy = s.chat.busy;
     let has = !typed.trim().is_empty();
     let (txt, ph, accent) = (l.text(), l.text_tertiary(), l.accent);
@@ -532,8 +510,10 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32) -> Element<'a, Msg>
             None => "Fala com o Wooglet…",
         }
     };
-    let k = keys(s, !has);
-    let kb = k.clone();
+    let k = keys(s, !has, matches);
+    // O rodapé sai antes: a closura das teclas fica com o `k` (sem cópia).
+    let hint_text = hint(s, &k, w < NARROW);
+    let kb = k;
     let editor = text_editor(&s.composer)
         .placeholder(placeholder)
         .on_action(Msg::Edit)
@@ -591,7 +571,7 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32) -> Element<'a, Msg>
         ..Default::default()
     });
     let cost = if s.chat.cost_usd > 0.0 { format!("US$ {:.2}", s.chat.cost_usd).replace('.', ",") } else { String::new() };
-    let foot = Row::new().spacing(ui::GAP).push(container(ui::caption(l, hint(s, &k, w < NARROW)).color(l.text_tertiary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true)).push(ui::caption(l, cost).color(l.text_tertiary()));
+    let foot = Row::new().spacing(ui::GAP).push(container(ui::caption(l, hint_text).color(l.text_tertiary()).wrapping(Wrapping::None)).width(Length::Fill).clip(true)).push(ui::caption(l, cost).color(l.text_tertiary()));
     Column::new().spacing(ui::SPACE_XS).push(field).push(foot).padding(Padding { top: 4.0, right: ui::LIST_INSET, bottom: ui::PAD, left: ui::LIST_INSET }).into()
 }
 
@@ -599,14 +579,13 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32) -> Element<'a, Msg>
 const SLASH_NAME_W: f32 = 120.0;
 
 /// A lista do `/`: flutua sobre a caixa (não empurra o sapo); a linha marcada segue as setas.
-fn slash_popup<'a>(s: &'a Swamp, l: &Look) -> Option<Element<'a, Msg>> {
-    let m = s.slash_matches();
+fn slash_popup<'a>(s: &'a Swamp, l: &Look, m: &[&'a (String, String)]) -> Option<Element<'a, Msg>> {
     if m.is_empty() {
         return None;
     }
     let sel = s.slash_sel.min(m.len() - 1);
     let mut pop = Column::new().spacing(0);
-    for (i, (name, desc)) in m.into_iter().enumerate() {
+    for (i, (name, desc)) in m.iter().enumerate() {
         let face = Row::new().spacing(ui::PAD).align_y(Alignment::Center).push(container(text(name.as_str()).font(MONO).size(ui::CAPTION.0).color(l.text()).wrapping(Wrapping::None)).width(SLASH_NAME_W).clip(true)).push(ui::caption(l, desc.as_str()).color(l.text_secondary()).wrapping(Wrapping::None));
         let mark = if i == sel { l.subtle_fill()[1] } else { Color::TRANSPARENT };
         let row = container(face).padding([0.0, ui::GAP]).center_y(ui::ROW_H_1).width(Length::Fill).clip(true).style(move |_| container::Style { background: Some(Background::Color(mark)), border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() }, ..Default::default() });
@@ -672,6 +651,7 @@ pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
     iced::widget::responsive(move |size| {
         let w = size.width;
         let typed = s.composer.text();
+        let matches = s.slash_matches_for(&typed);
         let has_text = !typed.trim().is_empty();
         let (anim, frame) = s.mascot.frame();
         let sp = sprite();
@@ -691,11 +671,11 @@ pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
         // Sempre na mesma posição (vazia = 0 px): se a caixa mudasse de lugar na coluna, o iced a recriaria e o
         // foco iria embora no meio da digitação.
         col = col.push(todos(s, &l).unwrap_or_else(|| Space::new().height(0).into()));
-        let main: Element<'a, Msg> = col.push(scene).push(composer(s, &l, &typed, w)).height(Length::Fill).into();
+        let main: Element<'a, Msg> = col.push(scene).push(composer(s, &l, &typed, w, &matches)).height(Length::Fill).into();
         // A pilha existe sempre (só a camada de cima muda): trocar a estrutura recriaria a caixa de texto e
         // tiraria o foco ao digitar "/".
         let mut over = Column::new().push(Space::new().height(Length::Fill));
-        if let Some(pop) = slash_popup(s, &l) {
+        if let Some(pop) = slash_popup(s, &l, &matches) {
             // Ancorada logo acima da caixa: altura da caixa (1 a 4 linhas) + rodapé + margens.
             let lines = s.composer.line_count().clamp(1, 4) as f32;
             let below = lines * ui::BODY.1 + 12.0 + 2.0 + ui::SPACE_XS * 3.0 + ui::CAPTION.1 + ui::PAD;

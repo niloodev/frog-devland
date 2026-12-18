@@ -3,6 +3,7 @@
 //! (`island`, `view`, `scene`).
 
 pub mod chat;
+mod edges;
 pub mod home;
 mod island;
 pub mod mascot;

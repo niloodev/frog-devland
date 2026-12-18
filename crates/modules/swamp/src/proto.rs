@@ -191,22 +191,9 @@ pub fn version(text: &str) -> Option<(u32, u32, u32)> {
 
 // ---------- o que mandamos (uma linha JSON por mensagem no stdin) ----------
 
-/// Imagem anexada (PNG/JPEG/GIF/WebP, em base64).
-pub struct Image<'a> {
-    pub media_type: &'a str,
-    pub base64: &'a str,
-}
-
-/// Mensagem do usuário (texto e imagens em base64).
-pub fn user(text: &str, images: &[Image]) -> String {
-    let content = if images.is_empty() {
-        json!(text)
-    } else {
-        let mut blocks: Vec<Value> = images.iter().map(|i| json!({"type": "image", "source": {"type": "base64", "media_type": i.media_type, "data": i.base64}})).collect();
-        blocks.push(json!({"type": "text", "text": text}));
-        Value::Array(blocks)
-    };
-    json!({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": null}).to_string()
+/// Mensagem do usuário (texto; anexos entram quando a ilha tiver o clipe).
+pub fn user(text: &str) -> String {
+    json!({"type": "user", "message": {"role": "user", "content": text}, "parent_tool_use_id": null}).to_string()
 }
 
 /// Envelope de um pedido de controle.
