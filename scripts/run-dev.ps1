@@ -30,7 +30,7 @@ Get-Process -Name $app -ErrorAction SilentlyContinue | Where-Object { $_.Path -e
 if ($Stop) { return }
 
 if (-not $NoBuild) {
-    $cargoArgs = @("build", "-p", "frog-devland", "-p", "frog-statusline", "-p", "frog-swamp-hook")
+    $cargoArgs = @("build", "-p", "frog-devland", "-p", "frog-statusline", "-p", "frog-swamp-hook", "-p", "frog-mcp-bridge")
     if ($Release) { $cargoArgs += "--release" }
     if ($Features) { $cargoArgs += @("--features", $Features) }
     # O cargo escreve o progresso no stderr: no PS 5.1 isso viraria erro com "Stop".
@@ -45,6 +45,7 @@ New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item (Join-Path $target "frog-devland.exe") $exe -Force
 Copy-Item (Join-Path $target "frog-statusline.exe") $bin -Force
 Copy-Item (Join-Path $target "frog-swamp-hook.exe") $bin -Force
+if (Test-Path (Join-Path $target "frog-mcp-bridge.exe")) { Copy-Item (Join-Path $target "frog-mcp-bridge.exe") $bin -Force }
 
 $cfg = Join-Path $env:APPDATA $app
 if ($FromMyConfig) {
