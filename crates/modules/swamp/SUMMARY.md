@@ -12,6 +12,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 | `session` | `Brain` (quem roda por trás: só `Claude` na 1.0; `args`/`remove_env`/`parse`). O processo: `spawn_duplex` num `Job` próprio (a árvore morre no `kill`/`Drop`), sem as variáveis de credencial (lista em ARCHITECTURE › Invariantes), config do app por flag, modo explícito. Threads `devland-swamp-out`/`-in` |
 | `home` | `effective_dir(cfg)`: o lar de `[swamp] home` (só dentro do perfil, nunca o próprio perfil; a instância de teste ignora) ou, vazio, `app::swamp_home`. Instala o lar (`CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\<app>\swamp`, fora do cwd e sempre regravada); `transcripts_dir`/`prune_transcripts`: apaga as conversas de dias anteriores que são do lar (efêmeras; o que importa fica no diário) |
 | `island` | Estado iced e `update`/`subscription` (abaixo) |
+| `selectable` | Falas selecionáveis: `text_editor` só de leitura (sem edição) + "Markdown leve" (`flatten` com `pulldown-cmark`, marcas por linha num `Highlighter`); nas capturas, a cópia em texto rico (a foto não desenha editor) |
 | `view`, `scene`, `edges` | A tela, o canvas da cena (pixel físico inteiro, cache por quadro) e as bordas do chat que esmaecem (leem a rolagem no redesenho, sem mensagem) |
 
 ### `island`

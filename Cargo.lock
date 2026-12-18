@@ -2573,6 +2573,7 @@ dependencies = [
  "frog-devland-win",
  "iced",
  "nilo",
+ "pulldown-cmark",
  "serde_json",
  "ttf-parser",
  "unicode-width",

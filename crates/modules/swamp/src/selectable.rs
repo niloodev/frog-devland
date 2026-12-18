@@ -1,0 +1,389 @@
+//! Falas selecionáveis: o texto do iced não se seleciona, então cada fala vira um `text_editor` só de leitura
+//! (arrastar, duplo clique, Ctrl+A, Ctrl+C). O Markdown do Wooglet vira "Markdown leve": texto corrido com
+//! negrito, itálico, código em Cascadia Mono e links coloridos, aplicados por um `Highlighter` por linha.
+//! Tabelas e títulos ficam simples (título = negrito; célula separada por " · ").
+use iced::advanced::text::Highlighter;
+use iced::advanced::text::highlighter::Format;
+use iced::widget::text_editor::{self, Content};
+use iced::{Font, Theme};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Estilo de um trecho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Bold,
+    Italic,
+    Mono,
+    Link,
+}
+
+/// Marcas de uma linha (faixas em bytes dentro dela).
+pub type LineMarks = Vec<(Range<usize>, Mark)>;
+
+/// Marcas por linha (faixas em bytes dentro da linha), compartilhadas com o `Highlighter`.
+#[derive(Debug, Clone, Default)]
+pub struct Marks(Arc<Vec<LineMarks>>);
+
+impl PartialEq for Marks {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Uma fala pronta para selecionar.
+pub struct Sel {
+    pub content: Content,
+    pub marks: Marks,
+    /// O texto em pedaços com a marca de cada um: a cópia invisível que dá a largura natural da fala (as
+    /// mesmas fontes do editor, para quebrar igual).
+    pub pieces: Vec<(String, Option<Mark>)>,
+}
+
+impl Sel {
+    /// Texto simples (fala do usuário).
+    pub fn plain(text: &str) -> Self {
+        let flat = text.trim_end();
+        Self { content: Content::with_text(flat), marks: Marks::default(), pieces: vec![(flat.to_owned(), None)] }
+    }
+
+    /// É a fala de usuário com este texto (para não refazer a que já está certa).
+    pub fn is_plain(&self, text: &str) -> bool {
+        matches!(self.pieces.as_slice(), [(t, None)] if t == text.trim_end())
+    }
+
+    /// Markdown do Wooglet, achatado.
+    pub fn markdown(md: &str) -> Self {
+        let (flat, marks) = flatten(md);
+        let pieces = pieces(&flat, &marks);
+        Self { content: Content::with_text(&flat), marks, pieces }
+    }
+
+    /// Ação do editor: só seleção e movimento (editar não existe numa fala).
+    pub fn perform(&mut self, a: text_editor::Action) {
+        if !matches!(a, text_editor::Action::Edit(_)) {
+            self.content.perform(a);
+        }
+    }
+}
+
+/// Texto + marcas por linha → pedaços contínuos com a marca de cada um (as quebras de linha ficam no texto). Puro.
+pub fn pieces(text: &str, marks: &Marks) -> Vec<(String, Option<Mark>)> {
+    let mut out: Vec<(String, Option<Mark>)> = Vec::new();
+    let push = |s: &str, m: Option<Mark>, out: &mut Vec<(String, Option<Mark>)>| {
+        if s.is_empty() {
+            return;
+        }
+        match out.last_mut() {
+            Some((t, last)) if *last == m => t.push_str(s),
+            _ => out.push((s.to_owned(), m)),
+        }
+    };
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            push("\n", None, &mut out);
+        }
+        let mut at = 0;
+        for (r, m) in marks.0.get(i).map(Vec::as_slice).unwrap_or_default() {
+            if r.start < at || r.end > line.len() {
+                continue;
+            }
+            push(&line[at..r.start], None, &mut out);
+            push(&line[r.clone()], Some(*m), &mut out);
+            at = r.end;
+        }
+        push(&line[at..], None, &mut out);
+    }
+    out
+}
+
+/// Markdown → texto corrido + marcas por linha. Puro.
+pub fn flatten(md: &str) -> (String, Marks) {
+    let mut out = String::with_capacity(md.len());
+    let mut spans: Vec<(Range<usize>, Mark)> = Vec::new();
+    // Marcas abertas: (início em `out`, estilo).
+    let mut open: Vec<(usize, Mark)> = Vec::new();
+    // Listas abertas: `Some(n)` numerada (próximo número), `None` com marcador.
+    let mut lists: Vec<Option<u64>> = Vec::new();
+    let mut code_block = false;
+    // Tabela: a 1ª célula da linha não leva o separador.
+    let mut first_cell = true;
+    let block_gap = |out: &mut String| {
+        if !out.is_empty() && !out.ends_with("\n\n") {
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push('\n');
+        }
+    };
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_TABLES);
+    opts.insert(Options::ENABLE_STRIKETHROUGH);
+    for ev in Parser::new_ext(md, opts) {
+        match ev {
+            // Dentro de item de lista, o parágrafo continua na linha do marcador.
+            Event::Start(Tag::Paragraph) if lists.is_empty() => block_gap(&mut out),
+            Event::Start(Tag::Heading { .. }) => {
+                block_gap(&mut out);
+                open.push((out.len(), Mark::Bold));
+            }
+            Event::End(TagEnd::Heading(_)) => close(&mut open, &mut spans, out.len(), Mark::Bold),
+            Event::Start(Tag::Strong) => open.push((out.len(), Mark::Bold)),
+            Event::End(TagEnd::Strong) => close(&mut open, &mut spans, out.len(), Mark::Bold),
+            Event::Start(Tag::Emphasis) => open.push((out.len(), Mark::Italic)),
+            Event::End(TagEnd::Emphasis) => close(&mut open, &mut spans, out.len(), Mark::Italic),
+            Event::Start(Tag::Link { .. }) => open.push((out.len(), Mark::Link)),
+            Event::End(TagEnd::Link) => close(&mut open, &mut spans, out.len(), Mark::Link),
+            Event::Start(Tag::CodeBlock(_)) => {
+                block_gap(&mut out);
+                code_block = true;
+                open.push((out.len(), Mark::Mono));
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                while out.ends_with('\n') {
+                    out.pop();
+                }
+                close(&mut open, &mut spans, out.len(), Mark::Mono);
+                code_block = false;
+            }
+            Event::Start(Tag::List(first)) => {
+                if lists.is_empty() {
+                    block_gap(&mut out);
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                lists.push(first);
+            }
+            Event::End(TagEnd::List(_)) => {
+                lists.pop();
+            }
+            Event::Start(Tag::Item) => {
+                if !out.is_empty() && !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                let depth = lists.len().saturating_sub(1);
+                out.push_str(&"   ".repeat(depth));
+                match lists.last_mut() {
+                    Some(Some(n)) => {
+                        out.push_str(&format!("{n}. "));
+                        *n += 1;
+                    }
+                    _ => out.push_str("• "),
+                }
+            }
+            Event::End(TagEnd::Item) => {}
+            Event::Start(Tag::BlockQuote(_)) => {
+                block_gap(&mut out);
+                out.push_str("│ ");
+            }
+            Event::Start(Tag::Table(_)) => block_gap(&mut out),
+            Event::Start(Tag::TableHead) => {
+                first_cell = true;
+                open.push((out.len(), Mark::Bold));
+            }
+            Event::End(TagEnd::TableHead) => {
+                close(&mut open, &mut spans, out.len(), Mark::Bold);
+                out.push('\n');
+            }
+            Event::Start(Tag::TableRow) => first_cell = true,
+            Event::End(TagEnd::TableRow) => out.push('\n'),
+            Event::Start(Tag::TableCell) => {
+                if !std::mem::replace(&mut first_cell, false) {
+                    out.push_str(" · ");
+                }
+            }
+            Event::Text(t) => {
+                if code_block {
+                    out.push_str(&t);
+                } else {
+                    out.push_str(&t.replace('\n', " "));
+                }
+            }
+            Event::Code(t) => {
+                let s = out.len();
+                out.push_str(&t);
+                spans.push((s..out.len(), Mark::Mono));
+            }
+            Event::SoftBreak => out.push(' '),
+            Event::HardBreak => out.push('\n'),
+            Event::Rule => {
+                block_gap(&mut out);
+                out.push_str("───");
+            }
+            Event::TaskListMarker(done) => out.push_str(if done { "☑ " } else { "☐ " }),
+            Event::Html(h) | Event::InlineHtml(h) => out.push_str(&h),
+            _ => {}
+        }
+    }
+    // Sobras abertas (Markdown ainda chegando): fecham no fim.
+    let end = out.trim_end().len();
+    for (s, m) in open.drain(..) {
+        if s < end {
+            spans.push((s..end, m));
+        }
+    }
+    let fixed = fix_spans(&spans, &out);
+    let out = out.trim_end().to_owned();
+    (out.clone(), Marks(Arc::new(per_line(&out, &fixed))))
+}
+
+fn close(open: &mut Vec<(usize, Mark)>, spans: &mut Vec<(Range<usize>, Mark)>, at: usize, m: Mark) {
+    if let Some(i) = open.iter().rposition(|(_, x)| *x == m) {
+        let (s, _) = open.remove(i);
+        if s < at {
+            spans.push((s..at, m));
+        }
+    }
+}
+
+/// Corta o que passou do fim (o texto perde os brancos finais) e alinha em fronteira de caractere.
+fn fix_spans(spans: &[(Range<usize>, Mark)], out: &str) -> Vec<(Range<usize>, Mark)> {
+    let len = out.len();
+    spans
+        .iter()
+        .filter_map(|(r, m)| {
+            let mut s = r.start.min(len);
+            let mut e = r.end.min(len);
+            while s < len && !out.is_char_boundary(s) {
+                s += 1;
+            }
+            while e > s && !out.is_char_boundary(e) {
+                e -= 1;
+            }
+            (s < e).then_some((s..e, *m))
+        })
+        .collect()
+}
+
+/// Faixas globais → por linha (o editor pinta linha a linha).
+fn per_line(text: &str, spans: &[(Range<usize>, Mark)]) -> Vec<LineMarks> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for line in text.split('\n') {
+        let end = start + line.len();
+        let mut v: Vec<(Range<usize>, Mark)> = spans
+            .iter()
+            .filter(|(r, _)| r.start < end && r.end > start)
+            .map(|(r, m)| (r.start.max(start) - start..r.end.min(end) - start, *m))
+            .filter(|(r, _)| !r.is_empty())
+            .collect();
+        v.sort_by_key(|(r, _)| r.start);
+        lines.push(v);
+        start = end + 1;
+    }
+    lines
+}
+
+/// Pinta as marcas de cada linha.
+pub struct Painter {
+    marks: Marks,
+    line: usize,
+}
+
+impl Highlighter for Painter {
+    type Settings = Marks;
+    type Highlight = Mark;
+    type Iterator<'a> = std::vec::IntoIter<(Range<usize>, Mark)>;
+
+    fn new(settings: &Marks) -> Self {
+        Self { marks: settings.clone(), line: 0 }
+    }
+
+    fn update(&mut self, new_settings: &Marks) {
+        self.marks = new_settings.clone();
+        self.line = 0;
+    }
+
+    fn change_line(&mut self, line: usize) {
+        self.line = self.line.min(line);
+    }
+
+    fn highlight_line(&mut self, _line: &str) -> Self::Iterator<'_> {
+        let v = self.marks.0.get(self.line).cloned().unwrap_or_default();
+        self.line += 1;
+        v.into_iter()
+    }
+
+    fn current_line(&self) -> usize {
+        self.line
+    }
+}
+
+/// Fonte de um pedaço (a mesma que o editor usa na marca).
+pub fn font_of(m: Option<Mark>) -> Font {
+    match m {
+        Some(Mark::Bold) => frog_devland_ui::FONT_STRONG,
+        Some(Mark::Italic) => Font { style: iced::font::Style::Italic, ..frog_devland_ui::FONT },
+        Some(Mark::Mono) => Font::with_name("Cascadia Mono"),
+        Some(Mark::Link) | None => frog_devland_ui::FONT,
+    }
+}
+
+/// Fonte e cor de cada marca (ponteiro de função: o editor guarda o endereço).
+pub fn format(m: &Mark, theme: &Theme) -> Format<Font> {
+    match m {
+        Mark::Link => Format { color: Some(theme.palette().primary), font: None },
+        _ => Format { color: None, font: Some(font_of(Some(*m))) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn marks_of(md: &str) -> (String, Vec<LineMarks>) {
+        let (t, m) = flatten(md);
+        (t, (*m.0).clone())
+    }
+
+    #[test]
+    fn bold_code_and_lists_become_light_text() {
+        let (t, m) = marks_of("Oi **sapo**, roda `ls`.\n\n- um\n- dois\n\n1. a\n2. b");
+        assert_eq!(t, "Oi sapo, roda ls.\n\n• um\n• dois\n\n1. a\n2. b");
+        assert_eq!(m[0], vec![(3..7, Mark::Bold), (14..16, Mark::Mono)]);
+        assert!(m.iter().skip(1).all(Vec::is_empty));
+    }
+
+    #[test]
+    fn code_block_keeps_lines_in_mono() {
+        let (t, m) = marks_of("Veja:\n\n```sh\nls -la\ncd x\n```\nfim");
+        assert_eq!(t, "Veja:\n\nls -la\ncd x\n\nfim");
+        assert_eq!(m[2], vec![(0..6, Mark::Mono)]);
+        assert_eq!(m[3], vec![(0..4, Mark::Mono)]);
+        assert!(m[5].is_empty());
+    }
+
+    #[test]
+    fn headings_tables_and_unfinished_markdown() {
+        let (t, m) = marks_of("# Título\ntexto");
+        assert_eq!(t, "Título\n\ntexto");
+        assert_eq!(m[0], vec![(0.."Título".len(), Mark::Bold)]);
+        let (t, _) = marks_of("| a | b |\n|---|---|\n| 1 | 2 |");
+        assert_eq!(t, "a · b\n1 · 2");
+        // Chegando aos pedaços: o negrito aberto vai até o fim, sem quebrar em fronteira de caractere.
+        let (t, m) = marks_of("é **negrito ainda");
+        assert_eq!(t, "é **negrito ainda");
+        assert!(m[0].iter().all(|(r, _)| t.is_char_boundary(r.start) && t.is_char_boundary(r.end)));
+    }
+
+    #[test]
+    fn painter_follows_change_line() {
+        let (_, marks) = flatten("**a**\nb\n\n`c`");
+        let mut p = Painter::new(&marks);
+        let first: Vec<_> = p.highlight_line("a").collect();
+        assert_eq!(first, vec![(0..1, Mark::Bold)]);
+        p.change_line(0);
+        assert_eq!(p.current_line(), 0);
+        assert_eq!(p.highlight_line("a").count(), 1);
+    }
+
+    #[test]
+    fn editing_actions_are_ignored() {
+        let mut s = Sel::plain("oi");
+        s.perform(text_editor::Action::Edit(text_editor::Edit::Insert('x')));
+        assert_eq!(s.content.text().trim_end(), "oi");
+        s.perform(text_editor::Action::SelectAll);
+        assert_eq!(s.content.selection().as_deref(), Some("oi"));
+    }
+}

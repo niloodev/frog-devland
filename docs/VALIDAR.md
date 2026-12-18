@@ -18,7 +18,7 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **Task Land**: rolar a página da tarefa com o checklist não deixa mais a linha clara (fantasma) nos checkboxes.
 - [ ] **Janela de configuração**: ícone do sapo na barra de título e na barra de tarefas.
 - [ ] **Wooglet mais vivo**: parado, pisca a cada poucos segundos, olha de lado, e a partir de ~20 s quieto pega mosca, faz ribbit, bolha (uma a cada ~1 min). Sonolento depois de 10 min.
-- [ ] **Copiar no Wooglet**: passar o mouse numa fala (sua ou dele) mostra o botão de copiar no canto; copia o texto inteiro (o dele em Markdown) e vira ✓.
+- [ ] **Selecionar no Wooglet**: arrastar sobre uma fala (sua ou dele) seleciona; duplo clique pega a palavra; Ctrl+A e Ctrl+C copiam. Negrito, código e listas continuam formatados.
 
 
 ## I10: Swamp Land (2026-12-17)

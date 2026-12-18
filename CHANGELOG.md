@@ -33,4 +33,4 @@ Frog Devland stops assuming one particular PC and works on any Windows 11 develo
 
 ### Wooglet
 - Livelier when idle: blinks, looks around, catches flies and ribbits more often (still sleepy after 10 quiet minutes).
-- Each message has a Copy button on hover (text in the chat can't be selected).
+- Chat messages are selectable like regular text (drag, double-click, Ctrl+A, Ctrl+C), with light Markdown formatting.

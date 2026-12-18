@@ -1,7 +1,8 @@
 //! A tela da Swamp Land (padrões: `docs/DESIGN.md`, seção Swamp Land; mock: `examples/island.html`).
 
 use crate::chat::{self, Card, Item, Run, Tone, ToolRow};
-use crate::island::{Dot, Menu, Msg, SHOWN, SleepWhy, Swamp, sprite};
+use crate::island::{Dot, Menu, Msg, SHOWN, SelKey, SleepWhy, Swamp, sprite};
+use crate::selectable::{self, Sel};
 use crate::mascot::Tool;
 use crate::scene::{self, Palette, Scene};
 use frog_devland_i18n::{decimal, fmt, t};
@@ -20,12 +21,45 @@ const PLAN_MAX: f32 = 320.0;
 const MONO: iced::Font = iced::Font::with_name("Cascadia Mono");
 
 fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
-    bubble_in(l, w, mine, false, content, None)
+    bubble_in(l, w, mine, false, content)
+}
+
+/// Fala selecionável (arrastar, duplo clique, Ctrl+A, Ctrl+C): um editor só de leitura sobre uma cópia
+/// invisível do mesmo texto, que dá a largura natural da fala (o editor sozinho ocuparia a largura toda).
+fn selectable<'a>(s: &Swamp, l: &Look, sel: &'a Sel, key: SelKey, color: Color) -> Element<'a, Msg> {
+    // Capturas (dados fixos): a foto do renderer não desenha `text_editor`; a cópia vai visível, nas
+    // mesmas fontes (o link no destaque, como no editor).
+    let fixed = s.is_fixed();
+    let link = l.accent;
+    let spans: Vec<text::Span<'a, Msg>> = sel
+        .pieces
+        .iter()
+        .map(|(t, m)| {
+            let sp = text::Span::new(t.as_str()).font(selectable::font_of(*m));
+            if fixed && *m == Some(selectable::Mark::Link) { sp.color(link) } else { sp }
+        })
+        .collect();
+    let rich = iced::widget::rich_text(spans).size(ui::BODY.0).line_height(text::LineHeight::Absolute(ui::BODY.1.into())).wrapping(Wrapping::WordOrGlyph);
+    if fixed {
+        return rich.color(color).into();
+    }
+    // 2 px de folga: o editor nunca quebra uma linha a mais que a cópia (o que cortaria o fim da fala).
+    let base = container(rich.color(Color::TRANSPARENT)).padding(Padding { right: 2.0, ..Padding::ZERO });
+    let selection = Color { a: 0.35, ..l.accent };
+    let editor = text_editor(&sel.content)
+        .highlight_with::<selectable::Painter>(sel.marks.clone(), selectable::format)
+        .on_action(move |a| Msg::Select(key, a))
+        .padding(0)
+        .size(ui::BODY.0)
+        .line_height(text::LineHeight::Absolute(ui::BODY.1.into()))
+        .font(ui::FONT)
+        .wrapping(Wrapping::WordOrGlyph)
+        .style(move |_, _| text_editor::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), placeholder: color, value: color, selection });
+    iced::widget::stack![base, editor].into()
 }
 
 /// `queued`: a fala na fila fica a 60% e com contorno terciário (o iced não faz tracejado).
-/// `copy`: botão "Copiar" no canto, só com o mouse sobre a fala (o texto do iced não é selecionável).
-fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a, Msg>, copy: Option<(Msg, bool)>) -> Element<'a, Msg> {
+fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
     // A fala do usuário: no escuro um degrau de controle; no claro, a superfície elevada com contorno.
     let (bg, stroke) = match (mine, l.dark) {
         (true, true) => (l.control_fill()[1], l.card_stroke()),
@@ -33,20 +67,6 @@ fn bubble_in<'a>(l: &Look, w: f32, mine: bool, queued: bool, content: Element<'a
         _ => (l.card(), l.card_stroke()),
     };
     let (bg, stroke) = if queued { (Color { a: bg.a * 0.6, ..bg }, l.text_tertiary()) } else { (bg, stroke) };
-    let content: Element<'a, Msg> = match copy {
-        Some((m, done)) => {
-            let (icon, tip) = if done { (icons::CHECK, t!("Copiado", "Copied")) } else { (icons::COPY, t!("Copiar", "Copy")) };
-            // Fundo da própria fala: o botão fica legível por cima do texto.
-            let chip = container(kit::tip(l, kit::icon_button(l, icon, l.text_secondary(), Some(m)), tip)).style(move |_| container::Style {
-                background: Some(Background::Color(bg)),
-                border: Border { radius: ui::RADIUS_CONTROL.into(), ..Border::default() },
-                ..Default::default()
-            });
-            let top = container(chip).align_right(Length::Fill).align_top(Length::Fill);
-            iced::widget::hover(content, top)
-        }
-        None => content,
-    };
     let b = container(content).padding([8, 12]).max_width(w * BUBBLE_FRAC).style(move |_| container::Style {
         background: Some(Background::Color(bg)),
         border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke },
@@ -376,18 +396,22 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
     for (i, item) in s.chat.items.iter().enumerate().skip(skip) {
         let e: Element<'a, Msg> = match item {
             Item::User { text, queued, .. } => {
-                let mut c = Column::new().push(ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph));
+                let body: Element<'a, Msg> = match s.user_sel(i) {
+                    Some(sel) => selectable(s, l, sel, SelKey::User(i), l.text()),
+                    None => ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph).into(),
+                };
+                let mut c = Column::new().push(body);
                 if *queued {
                     c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, t!("Na fila: vai depois desta resposta", "Queued: goes after this reply")).color(l.text_tertiary())).push(button(ui::caption(l, t!("Tirar", "Remove")).color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
                 }
-                bubble_in(l, w, true, *queued, c.into(), Some((Msg::Copy(i, text.clone()), s.copied == Some(i))))
+                bubble_in(l, w, true, *queued, c.into())
             }
             Item::Woo { id, text } => {
-                let body: Element<'a, Msg> = match s.md_of(*id) {
-                    Some(m) => md(m, md_settings(l)),
-                    None => ui::body(l, text.as_str()).into(),
+                let body: Element<'a, Msg> = match s.sel_of(*id) {
+                    Some(sel) => selectable(s, l, sel, SelKey::Woo(*id), l.text()),
+                    None => ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph).into(),
                 };
-                bubble_in(l, w, false, false, body, Some((Msg::Copy(i, text.clone()), s.copied == Some(i))))
+                bubble(l, w, false, body)
             }
             Item::Tools(rows) => tool_rows(s, l, rows),
             Item::Card(c) => card(s, l, c, has_text),

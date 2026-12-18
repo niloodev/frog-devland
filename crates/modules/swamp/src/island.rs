@@ -146,6 +146,15 @@ pub struct Ready {
     resume: Option<String>,
 }
 
+/// Qual fala está sendo selecionada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelKey {
+    /// Do Wooglet (id da fala).
+    Woo(u64),
+    /// Do usuário (índice no chat).
+    User(usize),
+}
+
 /// Mensagens da ilha (sessão, relógio, cartões, menus, caixa de texto).
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -202,8 +211,8 @@ pub enum Msg {
     Fill(String),
     /// Link do Markdown.
     Url(markdown::Uri),
-    /// Copiar o texto de uma fala (índice no chat, texto inteiro; o do Wooglet em Markdown cru).
-    Copy(usize, String),
+    /// Seleção numa fala (arrastar, duplo clique, Ctrl+A; o Ctrl+C o editor faz sozinho).
+    Select(SelKey, iced::widget::text_editor::Action),
     /// Clique no sapo: carinho (corações).
     Pet,
     /// Clique no sapo dormindo.
@@ -225,10 +234,10 @@ pub enum Msg {
     Scale(f32),
 }
 
-/// Uma fala do Wooglet já em Markdown (cresce com os deltas), pelo id da fala.
+/// Uma fala do Wooglet já pronta para selecionar (Markdown leve; refeita quando cresce), pelo id da fala.
 struct Md {
     len: usize,
-    content: markdown::Content,
+    sel: crate::selectable::Sel,
 }
 
 /// Estado da ilha.
@@ -264,10 +273,12 @@ pub struct Swamp {
     pub(crate) scene: Cache,
     pub(crate) chat: Chat,
     md: HashMap<u64, Md>,
+    /// Falas do usuário selecionáveis, pelo índice no chat.
+    users: HashMap<usize, crate::selectable::Sel>,
     /// O plano pendente em Markdown: (pedido, resumo de 8 linhas, inteiro).
     plan_md: Option<(String, markdown::Content, markdown::Content)>,
-    /// Última fala copiada (o botão vira ✓ até outra cópia).
-    pub(crate) copied: Option<usize>,
+    /// Uma fala foi clicada: a ilha pede o teclado (para o Ctrl+C chegar).
+    sel_focus: bool,
     pub(crate) composer: text_editor::Content,
     pub(crate) focused: bool,
     visible: bool,
@@ -346,8 +357,9 @@ impl Default for Swamp {
             scene: Cache::new(),
             chat: Chat::default(),
             md: HashMap::new(),
+            users: HashMap::new(),
             plan_md: None,
-            copied: None,
+            sel_focus: false,
             composer: text_editor::Content::new(),
             focused: false,
             visible: true,
@@ -550,12 +562,13 @@ impl Swamp {
 
     /// Campo de texto aberto: o app liga o teclado na ilha.
     pub fn keyboard_wanted(&self) -> bool {
-        self.focused
+        self.focused || self.sel_focus
     }
 
     /// O app tirou o teclado (clique fora).
     pub fn keyboard_lost(&mut self) {
         self.focused = false;
+        self.sel_focus = false;
     }
 
     /// Pede ao Wooglet (botão da aba Limpeza): vira uma mensagem do usuário (na fila, se ele está ocupado).
@@ -654,14 +667,15 @@ impl Swamp {
             match self.md.get_mut(id) {
                 Some(m) if m.len == text.len() => break,
                 Some(m) => {
-                    m.content.push_str(&text[m.len..]);
+                    m.sel = crate::selectable::Sel::markdown(text);
                     m.len = text.len();
                 }
                 None => {
-                    self.md.insert(*id, Md { len: text.len(), content: markdown::Content::parse(text) });
+                    self.md.insert(*id, Md { len: text.len(), sel: crate::selectable::Sel::markdown(text) });
                 }
             }
         }
+        self.sync_users();
         let plan = self.chat.items.iter().rev().find_map(|i| match i {
             Item::Card(Card::Plan { ask, plan }) => Some((ask.request_id.as_str(), plan)),
             _ => None,
@@ -793,8 +807,30 @@ impl Swamp {
         self.plan_md.as_ref().filter(|(i, _, _)| i == id).map(|(_, short, full)| if self.plan_open { full } else { short })
     }
 
-    pub(crate) fn md_of(&self, id: u64) -> Option<&markdown::Content> {
-        self.md.get(&id).map(|m| &m.content)
+    /// Dados fixos (capturas): a foto do renderer não desenha `text_editor`, então as falas vão como texto.
+    pub(crate) fn is_fixed(&self) -> bool {
+        self.fixed
+    }
+
+    pub(crate) fn sel_of(&self, id: u64) -> Option<&crate::selectable::Sel> {
+        self.md.get(&id).map(|m| &m.sel)
+    }
+
+    pub(crate) fn user_sel(&self, i: usize) -> Option<&crate::selectable::Sel> {
+        self.users.get(&i)
+    }
+
+    /// Falas do usuário na tela viram selecionáveis, pelo índice no chat. A que já está certa fica (a seleção
+    /// não se perde); índice que mudou de fala (poda, fila, outra conversa) é refeito; o resto sai.
+    fn sync_users(&mut self) {
+        let skip = self.chat.items.len().saturating_sub(SHOWN);
+        let items = &self.chat.items;
+        self.users.retain(|i, s| *i >= skip && matches!(items.get(*i), Some(Item::User { text, .. }) if s.is_plain(text)));
+        for (i, item) in items.iter().enumerate().skip(skip) {
+            if let Item::User { text, .. } = item {
+                self.users.entry(i).or_insert_with(|| crate::selectable::Sel::plain(text));
+            }
+        }
     }
 
     fn ask_of(&self, id: &str) -> Option<proto::Ask> {
@@ -990,6 +1026,13 @@ impl Swamp {
 
     /// Aplica uma mensagem; I/O só em tarefas (`devland-io`).
     pub fn update(&mut self, m: Msg) -> Task<Msg> {
+        let t = self.update_inner(m);
+        // Fala enviada ou tirada da fila fora de um evento da sessão: também vira selecionável.
+        self.sync_users();
+        t
+    }
+
+    fn update_inner(&mut self, m: Msg) -> Task<Msg> {
         // Dados fixos (capturas): só a escala passa; nada sobe processo nem envia mensagem.
         if self.fixed && !matches!(m, Msg::Scale(_)) {
             return Task::none();
@@ -1401,9 +1444,16 @@ impl Swamp {
                 self.composer.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
                 Task::none()
             }
-            Msg::Copy(i, text) => {
-                self.copied = Some(i);
-                iced::clipboard::write(text)
+            Msg::Select(key, a) => {
+                let sel = match key {
+                    SelKey::Woo(id) => self.md.get_mut(&id).map(|m| &mut m.sel),
+                    SelKey::User(i) => self.users.get_mut(&i),
+                };
+                if let Some(s) = sel {
+                    s.perform(a);
+                    self.sel_focus = true;
+                }
+                Task::none()
             }
             Msg::Url(u) => {
                 let u = u.to_string();
