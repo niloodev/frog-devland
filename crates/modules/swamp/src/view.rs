@@ -18,6 +18,13 @@ const BUBBLE_FRAC: f32 = 0.86;
 const NARROW: f32 = 460.0;
 /// O plano aberto rola dentro do cartão acima disto.
 const PLAN_MAX: f32 = 320.0;
+/// Ilha estreita: se a cena inteira (mais um respiro de lago) não cabe, o pixel cai de 6 para 4 (inteiro, nítido).
+const NARROW_PX: f32 = 4.0;
+const NARROW_SLACK: f32 = 24.0;
+/// Ilha baixa: abaixo desta altura a cena fica compacta (sem as linhas de texto do céu vazio do alto), para o
+/// chat não sumir.
+const COMPACT_BELOW: f32 = 480.0;
+const COMPACT_SKIP: usize = 3;
 const MONO: iced::Font = crate::selectable::MONO;
 
 fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
@@ -729,16 +736,31 @@ pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
         let (anim, frame) = s.mascot.frame();
         let sp = sprite();
         let fr = sp.anim(anim).and_then(|a| a.frames.get(frame)).or_else(|| sp.anim("eye-open").and_then(|a| a.frames.first()));
+        // Como a cena cabe: numa ilha estreita, pixel de 4 (tudo aparece, menor); numa ilha baixa, sem o céu vazio
+        // do alto (cena compacta), para o chat não sumir.
+        let cols = fr.and_then(|f| f.rows.first()).map_or(0, Vec::len);
+        let fit = scene::Fit {
+            px: if w < scene::sprite_width(cols, scene::PX, s.scale) + NARROW_SLACK { NARROW_PX } else { scene::PX },
+            skip: if size.height < COMPACT_BELOW { COMPACT_SKIP } else { 0 },
+        };
         let scene: Element<'a, Msg> = match fr {
             Some(f) => {
                 // O sapo é clicável (carinho): a folha acordado, o símbolo na água dormindo.
-                let (x0, x1) = if s.sleeping { (18.0, 32.0) } else { (0.0, 19.0) };
-                let cw = scene::cell_w(s.scale);
-                let hit = iced::widget::mouse_area(Space::new().width((x1 - x0) * cw).height(scene::HEIGHT)).on_press(Msg::Pet).interaction(iced::mouse::Interaction::Pointer);
-                let over = Row::new().push(Space::new().width(scene::LEFT + x0 * cw)).push(hit);
-                iced::widget::stack![canvas(Scene { frame: f, palette: Palette::new(s.dark, l.accent), cache: &s.scene, scale: s.scale }).width(Length::Fill).height(scene::HEIGHT), over].into()
+                // Em pixel da cena (R8), com folga: o fantoche e as mãos (até a mão levantada) em x 5..40 e y 6..30;
+                // o símbolo na água em x 31..44 e y 16..24. Fora disso (o céu vazio) não é clicável.
+                let (x0, x1, y0, y1) = if s.sleeping { (31.0, 44.0, 16.0, 24.0) } else { (5.0, 40.0, 6.0, 30.0) };
+                let y0 = (y0 - 2.0 * fit.skip as f32).max(0.0);
+                let y1 = y1 - 2.0 * fit.skip as f32;
+                let cw = scene::cell_w(fit.px, s.scale);
+                let hit = iced::widget::mouse_area(Space::new().width((x1 - x0) * cw).height((y1 - y0) * fit.px)).on_press(Msg::Pet).interaction(iced::mouse::Interaction::Pointer);
+                let over = Column::new().push(Space::new().height(4.0 + y0 * fit.px)).push(Row::new().push(Space::new().width(scene::LEFT + x0 * cw)).push(hit));
+                // Dois canvas: o sapo (refeito a cada quadro) e o lago até a borda (só com tema, escala e tamanho).
+                let pal = Palette::new(s.dark, l.accent);
+                let frog = canvas(Scene { frame: f, palette: pal, cache: &s.scene, scale: s.scale, fit, hearts: &s.hearts }).width(scene::sprite_width(cols, fit.px, s.scale)).height(fit.height());
+                let pond = canvas(scene::Pond { cache: &s.pond, water: pal.water, glint: pal.glint, scale: s.scale, fit, from: cols }).width(Length::Fill).height(fit.height());
+                iced::widget::stack![Row::new().push(frog).push(pond), over].into()
             }
-            None => Space::new().height(scene::HEIGHT).into(),
+            None => Space::new().height(fit.height()).into(),
         };
         let mut col = Column::new().push(header(s, &l, w)).push(chat_area(s, &l, w, has_text));
         // Sempre na mesma posição (vazia = 0 px): se a caixa mudasse de lugar na coluna, o iced a recriaria e o

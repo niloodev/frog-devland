@@ -34,8 +34,11 @@ mod tests {
     fn toda_animacao_pedida_existe_no_sprite() {
         let s = crate::sprite::parse(crate::WOOGLET).unwrap();
         let fixed = [
-            "eye-open", "eye-closed", "eye-left", "ouvindo", "pensando", "lupa", "lapis", "terminal", "web", "falando", "aprovacao", "guardando", "erro", "dormindo", "indo-dormir", "acordando",
-            "terminou", "terminou-curto", "carinho", "sonolento", "mosca", "ribbit", "bolha", "cocar-olho", "espreguicar",
+            "eye-open", "eye-closed", "eye-left", "ocioso", "ouvindo", "pensando", "trabalhando", "falando", "aprovacao", "erro", "erro-pose", "dormindo", "indo-dormir",
+            "acordando", "terminou", "terminou-curto", "carinho", "sonolento", "mosca", "ribbit", "bolha", "cocar-olho", "espreguicar",
+            // entradas e saídas (a fila do mascot)
+            "ouvindo-entra", "ouvindo-sai", "pensando-entra", "pensando-sai", "trabalhando-entra", "trabalhando-sai", "aprovacao-entra",
+            "aprovacao-sai", "falando-entra", "falando-sai", "erro-sai",
         ];
         for a in fixed.into_iter().chain(Mood::ALL.map(Mood::name)) {
             assert!(s.anim(a).is_some(), "falta a animação {a}");

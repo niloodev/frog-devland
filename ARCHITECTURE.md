@@ -42,7 +42,7 @@ Ilhas flutuantes no desktop do Windows (atrás das janelas), no visual do Window
 | `devland-anim` | `sleep` 16/33 ms | só enquanto algo anima com a ilha visível |
 | `devland-swamp-out` | leitura bloqueante do stdout do `claude -p` (linha > 16 MiB descartada sem guardar) | com a sessão do Wooglet aberta |
 | `devland-swamp-in` | canal → stdin | idem |
-| `devland-swamp-clock` | `recv_timeout` até o próximo prazo (quadro do sapo, barra a cada 250 ms nos primeiros 30 s de uma ação, sono de 20 min); sem prazo, `recv` | com a Swamp Land no layout; oculta, só o prazo do sono |
+| `devland-swamp-clock` | `recv_timeout` até o próximo prazo (quadro do sapo e corações do carinho, barra a cada 250 ms nos primeiros 30 s de uma ação, sono de 20 min); sem prazo, `recv` | com a Swamp Land no layout; oculta, só o prazo do sono |
 | `devland-docker` (+ `-ev`) | leitura bloqueante do `docker events` | ilha visível e o Docker à mão: `docker.exe` do Windows, ou o da distro com WSL + distro rodando |
 | `devland-io` | — | curta: todo disco e processo curto fora da UI. Dev (ambiente, Opções, Limpeza, serviços com UAC do `sc.exe` se negado, diskpart elevado esperando o UAC), Task Land (`tasks.json`, imagens), Agent Land (transcripts, rollouts do Codex, status line, `wsl --list --running`), Swamp Land (lar, config do app, `sessao.json`, Desfazer), assistente ("Aplicar" e Manutenção, registrar o MCP). Detalhes nas `SUMMARY.md` |
 | `devland-update` | — | curta: aviso de versão nova (WinHTTP, 1 consulta ao abrir; só com `updates = true`) |

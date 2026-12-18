@@ -149,7 +149,7 @@ ul { margin:0; padding-left:18px; color:var(--text2); font-size:13px; }
 <script>
 {
 const DATA = __DATA__;
-const GREEN = ["#4ee98a", "#257042"], BLUE = ["#99ebff", "#005a9e"];
+const GREEN = ["#4ee98a", "#3f9a62"], BLUE = ["#99ebff", "#005a9e"];
 const state = { light:false, scale:1, frog:"brand", pace:1, v:DATA.versions.length - 1 };
 const FONT_PX = 14;
 let reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -159,8 +159,11 @@ function colors() {
   const frog = state.frog === "brand" ? GREEN[t] : BLUE[t];
   const ink = state.light ? "#1b1f1c" : "#0d100e";
   return { b: frog, e: frog, m: ink, p: ink, c: state.light ? "#d9668a" : "#f4a3b5", f: BLUE[t], a: BLUE[t],
-    w: state.light ? "#a3adb9" : "#2f3640", l: state.light ? "#8a95a3" : "#47505c", v: state.light ? "#5e9a70" : "#2c6a45",
-    k: state.light ? "#1b1f1c" : "#e9ddff", r: state.light ? "#d0103a" : "#ff4d7a" };
+    w: state.light ? "#8a95a3" : "#2f3640", l: state.light ? "#8a95a3" : "#47505c", v: state.light ? "#5e9a70" : "#2c6a45",
+    k: state.light ? "#1b1f1c" : "#e9ddff", r: state.light ? "#d0103a" : "#ff4d7a",
+    d: state.light ? "#257042" : "#23945a", h: state.light ? "#6cc48c" : "#b5f9cf", u: state.light ? "#9ccc7c" : "#d4f2b4",
+    i: state.light ? "#5a1830" : "#4a1530", t: state.light ? "#e0507a" : "#ff7096", o: state.light ? "#e27aa8" : "#f29bc0",
+    q: state.light ? "#a23f72" : "#b4558a", y: state.light ? "#b9c2cc" : "#5d6878", j: state.light ? "#f2a6c6" : "#ffc4dc", x: state.light ? "#1f78c1" : "#4aa8ff" };
 }
 const BLOCKS = { "█":[0,0,1,1], "▀":[0,0,1,.5], "▄":[0,.5,1,.5], "▌":[0,0,.5,1], "▐":[.5,0,.5,1] };
 const REST = { "▀":[0,.5,1,.5], "▄":[0,0,1,.5] };

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+The Wooglet becomes a hand puppet.
+
+### Wooglet
+- **New look**: a pixel-art hand puppet on a pink lily-pad stage, with shaded felt, the logo eyes and a hinged mouth that opens once per syllable; the pond follows the "Noite no Nilo" wallpaper and fades out toward the island edge.
+- **13 moods**, acted with the eye shape, a ventriloquist mouth that always keeps its size, the hands on the stage and effects colored by meaning (red for anger, water-blue for tears and sweat).
+- **One "working" animation** for every tool: switching tools no longer flickers between animations. Each state has short enter and exit transitions, and a state shorter than 400 ms doesn't show at all.
+- **Breathes** when still (for 2 minutes after the last activity, then rests); goes to sleep by sinking behind the stage and resurfacing as the logo eyes in the water.
+- **Petting is spammable**: every click restarts the pat and releases more hearts.
+- Short islands get a compact scene and narrow ones smaller pixels, so the chat always has room.
+
+### Changed
+- Light theme: higher-contrast greens and solid pond lines in the Swamp Land scene.
+
 ## 1.0.0
 
 Frog Devland stops assuming one particular PC and works on any Windows 11 developer machine.

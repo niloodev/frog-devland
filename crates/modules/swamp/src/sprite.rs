@@ -15,10 +15,12 @@
 //! ```
 //! Linhas curtas são completadas com espaço; todos os quadros do conjunto têm o mesmo tamanho.
 
+use std::collections::HashSet;
+use std::sync::Arc;
 use unicode_width::UnicodeWidthChar;
 
 /// Papel de cor de uma célula; a UI resolve cada um pelo tema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     /// Célula vazia (transparente).
     Empty,
@@ -33,12 +35,32 @@ pub enum Role {
     Pupil,
     /// Linha d'água / cursor da marca: neutra; acende no destaque só com o sapo ativo.
     Line,
-    /// A vitória-régia: um verde mais fechado que o do sapo.
+    /// A vitória-régia verde (até a R5; o Palco usa `Lily`).
     Leaf,
     /// Cílios e delineado (rímel): legíveis nos dois temas.
     Lash,
-    /// Batom e esmalte.
+    /// Vermelho: batom, esmalte, veia de raiva.
     Lipstick,
+    /// Sombra do corpo (feltro).
+    Shade,
+    /// Luz do corpo.
+    Light,
+    /// Barriga e queixo claro.
+    Belly,
+    /// Interior da boca (fantoche aberto).
+    Inside,
+    /// Língua.
+    Tongue,
+    /// Vitória-régia rosa.
+    Lily,
+    /// Sombra e parede da borda da vitória-régia rosa.
+    LilyShade,
+    /// Traço claro da água (reflexo).
+    Glint,
+    /// Luz e nervuras da vitória-régia rosa.
+    LilyLight,
+    /// Lágrima e suor (azul-água, fixo: não segue o destaque).
+    Tear,
 }
 
 impl Role {
@@ -57,6 +79,16 @@ impl Role {
             'v' => Role::Leaf,
             'k' => Role::Lash,
             'r' => Role::Lipstick,
+            'd' => Role::Shade,
+            'h' => Role::Light,
+            'u' => Role::Belly,
+            'i' => Role::Inside,
+            't' => Role::Tongue,
+            'o' => Role::Lily,
+            'q' => Role::LilyShade,
+            'y' => Role::Glint,
+            'j' => Role::LilyLight,
+            'x' => Role::Tear,
             _ => return None,
         })
     }
@@ -77,18 +109,32 @@ impl Role {
             Role::Leaf => 'v',
             Role::Lash => 'k',
             Role::Lipstick => 'r',
+            Role::Shade => 'd',
+            Role::Light => 'h',
+            Role::Belly => 'u',
+            Role::Inside => 'i',
+            Role::Tongue => 't',
+            Role::Lily => 'o',
+            Role::LilyShade => 'q',
+            Role::Glint => 'y',
+            Role::LilyLight => 'j',
+            Role::Tear => 'x',
         }
     }
 }
 
+/// A grade de um quadro: linhas de (glifo, papel).
+pub type Grid = Vec<Vec<(char, Role)>>;
+
 /// Um quadro: grade `h × w` de (glifo, papel), o papel do fundo de cada célula e quanto tempo
-/// fica na tela.
+/// fica na tela. As grades são compartilhadas (`Arc`): quadros iguais em animações diferentes (o
+/// sprite repete muito, ex. a respiração) ocupam a memória uma vez só.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub dur_ms: u32,
-    pub rows: Vec<Vec<(char, Role)>>,
+    pub rows: Arc<Grid>,
     /// Papel da metade vazia de `▀`/`▄` (`Empty` = transparente).
-    pub bg: Vec<Vec<Role>>,
+    pub bg: Arc<Vec<Vec<Role>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -159,6 +205,16 @@ pub fn glyph_ok(c: char) -> bool {
 }
 
 /// Lê o formato de texto (`|arte`, `:máscara`, `;fundo`) e valida largura, máscara e papéis.
+/// A grade igual do `pool`, ou esta (que entra no pool).
+fn shared<T: std::hash::Hash + Eq>(pool: &mut HashSet<Arc<T>>, v: T) -> Arc<T> {
+    let v = Arc::new(v);
+    if let Some(s) = pool.get(&v) {
+        return s.clone();
+    }
+    pool.insert(v.clone());
+    v
+}
+
 pub fn parse(src: &str) -> Result<Sprite, Error> {
     let (mut id, mut name, mut notes) = (None, None, Vec::new());
     let mut paint: Vec<(Role, Vec<char>)> = Vec::new();
@@ -242,6 +298,9 @@ pub fn parse(src: &str) -> Result<Sprite, Error> {
         return err(1, "nenhuma `anim`");
     }
     // Tamanho do conjunto: o maior quadro.
+    // Grades já vistas: um quadro igual reaproveita a mesma memória.
+    let mut rows_pool: HashSet<Arc<Grid>> = HashSet::new();
+    let mut bg_pool: HashSet<Arc<Vec<Vec<Role>>>> = HashSet::new();
     let all = anims.iter().flat_map(|a| a.frames.iter());
     let h = all.clone().map(|f| f.art.len()).max().unwrap_or(0);
     let w = all.flat_map(|f| f.art.iter().map(|(_, l)| l.len())).max().unwrap_or(0);
@@ -306,7 +365,7 @@ pub fn parse(src: &str) -> Result<Sprite, Error> {
                 rows.push(row);
                 bgs.push(bg_row);
             }
-            frames.push(Frame { dur_ms: f.dur.unwrap_or(1000 / a.fps), rows, bg: bgs });
+            frames.push(Frame { dur_ms: f.dur.unwrap_or(1000 / a.fps), rows: shared(&mut rows_pool, rows), bg: shared(&mut bg_pool, bgs) });
         }
         let durations = frames.iter().map(|f: &Frame| f.dur_ms).collect();
         out.push(Anim { name: a.name, looped: a.looped, frames, durations });
@@ -347,7 +406,7 @@ mod tests {
         assert!(parse("sprite t\nanim a\nframe\n|ab\n:b.\n").is_err(), "glifo sem papel");
         assert!(parse("sprite t\nanim a\nframe\n|a \n:bb\n").is_err(), "papel em vazio");
         assert!(parse("sprite t\nanim a\nframe\n|a\n|b\n:b\n").is_err(), "máscara curta");
-        assert!(parse("sprite t\nanim a\nframe\n|a\n:x\n").is_err(), "papel desconhecido");
+        assert!(parse("sprite t\nanim a\nframe\n|a\n:z\n").is_err(), "papel desconhecido");
     }
 
     #[test]
