@@ -256,7 +256,7 @@ impl Nilo {
         }
         let vars = kit::panel_ext(l, kit::header(l, icons::LIST, t!("Variáveis", "Variables"), None, None), vars, self.stretch);
         // Quem não usa Android não vê os cartões dele (nem aviso de "não encontrado").
-        if self.android.env.as_ref().is_some_and(crate::android::Env::absent) { vec![shortcuts, tools, vars] } else { vec![shortcuts, studio, emulators, tools, vars] }
+        if self.no_android() { vec![shortcuts, tools, vars] } else { vec![shortcuts, studio, emulators, tools, vars] }
     }
 
     /// Linha de um agente no painel Agentes: "Registrar" o MCP (com o resultado ao lado). Claude Code sempre

@@ -442,6 +442,11 @@ impl Nilo {
         if self.eff.wsl { &self.cfg.distro } else { "" }
     }
 
+    /// Nada de Android nesta máquina (já lido): os cartões dele saem da Dev e da Limpeza.
+    pub(crate) fn no_android(&self) -> bool {
+        self.android.env.as_ref().is_some_and(android::Env::absent)
+    }
+
     /// Config nova (`ctx` = o que a aba Opções precisa da config do app); a tarefa relê o que mudou. Na 1ª
     /// vez também detecta o ambiente (fora da UI).
     pub fn configure(&mut self, cfg: &Cfg, ctx: Ctx) -> Task<Msg> {

@@ -237,6 +237,14 @@ pub enum Msg {
 /// Bytes novos que fazem a fala em stream ser refeita (sem linha nova no meio).
 const STREAM_STEP: usize = 160;
 
+/// No stream, a fala ainda não é refeita: pouco texto novo e sem linha nova. O passo cresce com a fala (um
+/// oitavo dela), para uma resposta longa não ser refeita a cada linha. Puro.
+fn stream_wait(built: usize, text: &str) -> bool {
+    let fresh = &text[built..];
+    let step = STREAM_STEP.max(built / 8);
+    fresh.len() < step && (!fresh.contains('\n') || built > STREAM_STEP * 8)
+}
+
 /// Uma fala do Wooglet já pronta para selecionar (Markdown leve; refeita quando cresce), pelo id da fala.
 struct Md {
     len: usize,
@@ -278,7 +286,6 @@ pub struct Swamp {
     md: HashMap<u64, Md>,
     /// Falas do usuário selecionáveis, pelo índice no chat.
     users: HashMap<usize, crate::selectable::Sel>,
-    users_sig: (u64, usize, usize),
     /// O plano pendente em Markdown: (pedido, resumo de 8 linhas, inteiro).
     plan_md: Option<(String, markdown::Content, markdown::Content)>,
     /// Uma fala foi clicada: a ilha pede o teclado (para o Ctrl+C chegar).
@@ -362,7 +369,6 @@ impl Default for Swamp {
             chat: Chat::default(),
             md: HashMap::new(),
             users: HashMap::new(),
-            users_sig: (0, 0, 0),
             plan_md: None,
             sel_focus: false,
             composer: text_editor::Content::new(),
@@ -661,8 +667,9 @@ impl Swamp {
         }
     }
 
-    /// Falas novas ou que cresceram viram Markdown (só o pedaço novo). Só a última fala cresce: varre de
-    /// trás até achar uma já em dia.
+    /// Falas novas ou que cresceram são refeitas inteiras (no stream, a cada linha nova ou a cada `STREAM_STEP`
+    /// bytes, proporcional ao tamanho; no fim do turno, com tudo). Só a última fala cresce: varre de trás até
+    /// achar uma já em dia.
     fn sync_md(&mut self) {
         // O histórico podou: o Markdown fica só para as falas que a tela ainda pode mostrar (os últimos `SHOWN`).
         // Até a próxima poda ele volta a crescer um pouco (no máximo o que a poda tira, ~50 falas).
@@ -678,7 +685,7 @@ impl Swamp {
                 Some(m) if m.len == text.len() => break,
                 // Durante o stream, refaz a fala a cada linha nova ou a cada ~160 bytes (não a cada token); o fim
                 // do turno (busy desliga) refaz com tudo.
-                Some(m) if self.chat.busy && text.len() - m.len < STREAM_STEP && !text[m.len..].contains('\n') => break,
+                Some(m) if self.chat.busy && stream_wait(m.len, text) => break,
                 Some(m) => {
                     m.sel = crate::selectable::Sel::markdown(text);
                     m.len = text.len();
@@ -829,22 +836,17 @@ impl Swamp {
         self.md.get(&id).map(|m| &m.sel)
     }
 
-    pub(crate) fn user_sel(&self, i: usize) -> Option<&crate::selectable::Sel> {
-        self.users.get(&i)
+    /// A fala selecionável do índice `i`, só se ainda for a mesma fala (falha fechado: senão, texto simples).
+    pub(crate) fn user_sel(&self, i: usize, text: &str) -> Option<&crate::selectable::Sel> {
+        self.users.get(&i).filter(|s| s.same_source(text))
     }
 
     /// Falas do usuário na tela viram selecionáveis, pelo índice no chat. A que já está certa fica (a seleção
     /// não se perde); índice que mudou de fala (poda, fila, outra conversa) é refeito; o resto sai.
     fn sync_users(&mut self) {
-        // Chat igual ao da última vez (mesmo vetor, tamanho e poda): nada a fazer (roda depois de todo update).
-        let sig = (self.chat.pruned, self.chat.items.len(), self.chat.items.as_ptr() as usize);
-        if sig == self.users_sig {
-            return;
-        }
-        self.users_sig = sig;
         let skip = self.chat.items.len().saturating_sub(SHOWN);
         let items = &self.chat.items;
-        self.users.retain(|i, s| *i >= skip && matches!(items.get(*i), Some(Item::User { text, .. }) if s.is_plain(text)));
+        self.users.retain(|i, s| *i >= skip && matches!(items.get(*i), Some(Item::User { text, .. }) if s.same_source(text)));
         for (i, item) in items.iter().enumerate().skip(skip) {
             if let Item::User { text, .. } = item {
                 self.users.entry(i).or_insert_with(|| crate::selectable::Sel::plain(text));
@@ -1935,6 +1937,69 @@ mod tests {
 
     fn event(s: &mut super::Swamp, v: serde_json::Value) {
         let _ = s.update(super::Msg::Session(crate::session::Out::Event(crate::proto::parse(&v.to_string()))));
+    }
+
+    fn delta(t: &str) -> serde_json::Value {
+        serde_json::json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})
+    }
+
+    fn result() -> serde_json::Value {
+        serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "session_id": "", "total_cost_usd": 0.0, "result": ""})
+    }
+
+    #[test]
+    fn fala_em_stream_e_refeita_por_linha_e_inteira_no_fim() {
+        use super::{STREAM_STEP, Swamp, stream_wait};
+        assert!(stream_wait(0, "oi"), "pouco texto sem linha nova espera");
+        assert!(!stream_wait(0, "oi\n"), "linha nova refaz");
+        assert!(!stream_wait(0, &"x".repeat(STREAM_STEP)), "passo cheio refaz");
+        let long = "x".repeat(STREAM_STEP * 10);
+        assert!(stream_wait(long.len(), &format!("{long}\nmais")), "fala longa: a linha nova sozinha não refaz");
+        let mut s = Swamp::default();
+        s.chat.user("oi");
+        event(&mut s, delta("Olá"));
+        event(&mut s, delta(" **mundo**"));
+        let id = *s.md.keys().next().expect("a fala entrou");
+        assert_eq!(s.sel_of(id).unwrap().content.text().trim_end(), "Olá", "o pedaço sem linha nova espera");
+        event(&mut s, result());
+        assert_eq!(s.sel_of(id).unwrap().content.text().trim_end(), "Olá mundo", "o fim do turno refaz com tudo");
+    }
+
+    #[test]
+    fn fala_do_usuario_so_vale_se_o_texto_ainda_bate() {
+        use super::Swamp;
+        use crate::chat::Item;
+        let mut s = Swamp::default();
+        s.chat.user("A");
+        event(&mut s, delta("ok"));
+        event(&mut s, result());
+        let i = s.chat.items.iter().position(|it| matches!(it, Item::User { .. })).unwrap();
+        assert!(s.user_sel(i, "A").is_some());
+        // O índice passou a ser outra fala (ex.: recusa com texto + fila): a antiga nunca aparece no lugar dela.
+        if let Some(Item::User { text, .. }) = s.chat.items.get_mut(i) {
+            *text = "B".into();
+        }
+        assert!(s.user_sel(i, "B").is_none(), "falha fechado até sincronizar");
+        s.sync_users();
+        assert!(s.user_sel(i, "B").is_some_and(|sel| sel.same_source("B")));
+    }
+
+    #[test]
+    fn fala_clicada_pede_o_teclado_e_solta_no_clique_fora() {
+        use super::{Msg, SelKey, Swamp};
+        use crate::chat::Item;
+        let mut s = Swamp::default();
+        s.chat.user("copia isso");
+        event(&mut s, result());
+        let i = s.chat.items.iter().position(|it| matches!(it, Item::User { .. })).unwrap();
+        assert!(!s.keyboard_wanted());
+        let _ = s.update(Msg::Select(SelKey::User(i), iced::widget::text_editor::Action::SelectAll));
+        assert!(s.keyboard_wanted(), "o Ctrl+C precisa do teclado na ilha");
+        let _ = s.keyboard_lost();
+        assert!(!s.keyboard_wanted());
+        // Edição não existe numa fala.
+        let _ = s.update(Msg::Select(SelKey::User(i), iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('x'))));
+        assert_eq!(s.user_sel(i, "copia isso").unwrap().content.text().trim_end(), "copia isso");
     }
 
     #[test]

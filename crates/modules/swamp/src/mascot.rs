@@ -153,6 +153,11 @@ const LISTEN_HOLD: u64 = 4_000;
 const LONG_TURN: u64 = 20_000;
 /// Ocioso: raras só depois disto sem atividade…
 const RARE_AFTER: u64 = 20_000;
+/// Ocioso (ms, mín. e máx. sorteados): piscar, olhar de lado, a 1ª rara (depois de `RARE_AFTER`) e as seguintes.
+const BLINK_EVERY: (u64, u64) = (2_500, 6_000);
+const LOOK_EVERY: (u64, u64) = (10_000, 25_000);
+const RARE_FIRST: (u64, u64) = (15_000, 45_000);
+const RARE_EVERY: (u64, u64) = (35_000, 90_000);
 /// …olhar de lado só antes disto…
 const LOOK_UNTIL: u64 = 6 * 60_000;
 /// …e parado de vez depois disto.
@@ -244,8 +249,8 @@ impl Mascot {
             hold_end: None,
             pending: None,
         };
-        m.next_look = now + m.between(10_000, 25_000);
-        m.next_rare = now + RARE_AFTER + m.between(15_000, 45_000);
+        m.next_look = now + m.between(LOOK_EVERY.0, LOOK_EVERY.1);
+        m.next_rare = now + RARE_AFTER + m.between(RARE_FIRST.0, RARE_FIRST.1);
         m.enter_idle(now);
         m
     }
@@ -610,7 +615,7 @@ impl Mascot {
             self.play = Playing { anim: "sonolento", frame: 0, until: None };
             return;
         }
-        let wait = self.between(2_500, 6_000);
+        let wait = self.between(BLINK_EVERY.0, BLINK_EVERY.1);
         self.play.until = Some(now + wait);
     }
 
@@ -628,10 +633,10 @@ impl Mascot {
                         pick = RARES[(RARES.iter().position(|r| *r == pick).unwrap_or(0) + 1) % RARES.len()];
                     }
                     self.last_rare = Some(pick);
-                    self.next_rare = now + self.between(35_000, 90_000);
+                    self.next_rare = now + self.between(RARE_EVERY.0, RARE_EVERY.1);
                     self.run(pick, now, tl);
                 } else if quiet < LOOK_UNTIL && now >= self.next_look {
-                    self.next_look = now + self.between(10_000, 25_000);
+                    self.next_look = now + self.between(LOOK_EVERY.0, LOOK_EVERY.1);
                     self.idle = Idle::Look;
                     let hold = self.between(700, 1_600);
                     self.play = Playing { anim: "eye-left", frame: 0, until: Some(now + hold) };

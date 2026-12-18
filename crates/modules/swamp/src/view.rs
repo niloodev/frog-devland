@@ -18,7 +18,7 @@ const BUBBLE_FRAC: f32 = 0.86;
 const NARROW: f32 = 460.0;
 /// O plano aberto rola dentro do cartão acima disto.
 const PLAN_MAX: f32 = 320.0;
-const MONO: iced::Font = iced::Font::with_name("Cascadia Mono");
+const MONO: iced::Font = crate::selectable::MONO;
 
 fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Element<'a, Msg> {
     bubble_in(l, w, mine, false, content)
@@ -393,7 +393,7 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
     for (i, item) in s.chat.items.iter().enumerate().skip(skip) {
         let e: Element<'a, Msg> = match item {
             Item::User { text, queued, .. } => {
-                let body: Element<'a, Msg> = match s.user_sel(i) {
+                let body: Element<'a, Msg> = match s.user_sel(i, text) {
                     Some(sel) => selectable(s, l, sel, SelKey::User(i), l.text()),
                     None => ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph).into(),
                 };

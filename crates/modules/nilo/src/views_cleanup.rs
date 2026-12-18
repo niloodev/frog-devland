@@ -181,7 +181,7 @@ impl Nilo {
         if !no_docker {
             v.push(docker);
         }
-        if !self.android.env.as_ref().is_some_and(crate::android::Env::absent) {
+        if !self.no_android() {
             v.push(emus);
         }
         v.push(claude);

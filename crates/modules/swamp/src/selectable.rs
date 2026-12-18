@@ -10,6 +10,9 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 use std::sync::Arc;
 
+/// Fonte de código (falas e plano).
+pub const MONO: Font = Font::with_name("Cascadia Mono");
+
 /// Estilo de um trecho.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
@@ -26,6 +29,8 @@ pub type LineMarks = Vec<(Range<usize>, Mark)>;
 #[derive(Debug, Clone, Default)]
 pub struct Marks(Arc<Vec<LineMarks>>);
 
+// Identidade, não conteúdo: o iced compara as settings do `Highlighter` a cada layout; uma `Sel` nova traz um
+// `Arc` novo (repinta), a mesma não repinta (comparar o conteúdo custaria a cada quadro).
 impl PartialEq for Marks {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -52,8 +57,8 @@ impl Sel {
         Self { content: Content::with_text(flat), marks: Marks::default(), natural, src: text.to_owned() }
     }
 
-    /// É a fala de usuário com este texto (para não refazer a que já está certa).
-    pub fn is_plain(&self, text: &str) -> bool {
+    /// Foi feita deste texto de usuário (para não refazer a que já está certa). Falas do Wooglet não têm origem.
+    pub fn same_source(&self, text: &str) -> bool {
         self.src == text
     }
 
@@ -151,6 +156,9 @@ pub fn flatten(md: &str) -> (String, Marks) {
     let mut code_block = false;
     // Tabela: a 1ª célula da linha não leva o separador.
     let mut first_cell = true;
+    // Links abertos: (início do texto, destino). O destino vai entre parênteses depois do texto (o clique não
+    // abre nada numa fala selecionável; assim o endereço aparece e vai junto no Ctrl+C).
+    let mut links: Vec<(usize, String)> = Vec::new();
     let block_gap = |out: &mut String| {
         if !out.is_empty() && !out.ends_with("\n\n") {
             if !out.ends_with('\n') {
@@ -175,8 +183,21 @@ pub fn flatten(md: &str) -> (String, Marks) {
             Event::End(TagEnd::Strong) => close(&mut open, &mut spans, out.len(), Mark::Bold),
             Event::Start(Tag::Emphasis) => open.push((out.len(), Mark::Italic)),
             Event::End(TagEnd::Emphasis) => close(&mut open, &mut spans, out.len(), Mark::Italic),
-            Event::Start(Tag::Link { .. }) => open.push((out.len(), Mark::Link)),
-            Event::End(TagEnd::Link) => close(&mut open, &mut spans, out.len(), Mark::Link),
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                links.push((out.len(), dest_url.into_string()));
+                open.push((out.len(), Mark::Link));
+            }
+            Event::End(TagEnd::Link) => {
+                close(&mut open, &mut spans, out.len(), Mark::Link);
+                if let Some((s, dest)) = links.pop()
+                    && !dest.is_empty()
+                    && out[s..] != *dest
+                {
+                    out.push_str(" (");
+                    out.push_str(&dest);
+                    out.push(')');
+                }
+            }
             Event::Start(Tag::CodeBlock(_)) => {
                 block_gap(&mut out);
                 code_block = true;
@@ -358,7 +379,7 @@ pub fn font_of(m: Option<Mark>) -> Font {
     match m {
         Some(Mark::Bold) => frog_devland_ui::FONT_STRONG,
         Some(Mark::Italic) => Font { style: iced::font::Style::Italic, ..frog_devland_ui::FONT },
-        Some(Mark::Mono) => Font::with_name("Cascadia Mono"),
+        Some(Mark::Mono) => MONO,
         Some(Mark::Link) | None => frog_devland_ui::FONT,
     }
 }
@@ -419,6 +440,13 @@ mod tests {
         p.change_line(0);
         assert_eq!(p.current_line(), 0);
         assert_eq!(p.highlight_line("a").count(), 1);
+    }
+
+    #[test]
+    fn links_keep_their_address() {
+        let (t, m) = marks_of("Veja [a doc](https://x.dev/a) e <https://y.dev>.");
+        assert_eq!(t, "Veja a doc (https://x.dev/a) e https://y.dev.");
+        assert_eq!(m[0][0], (5..10, Mark::Link), "só o texto do link fica colorido");
     }
 
     #[test]
