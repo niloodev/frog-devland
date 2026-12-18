@@ -98,18 +98,20 @@ pub struct Swamp {
 }
 
 /// `[mcp]`: servidor MCP local (HTTP em `127.0.0.1:<port>/mcp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Mcp {
     /// Liga o servidor.
     pub enabled: bool,
     /// Porta TCP (só loopback), 1024..=65535.
     pub port: u16,
+    /// Token exigido no `Authorization: Bearer` (vazio = sem token; instalação nova nasce com um).
+    pub token: String,
 }
 
 impl Default for Mcp {
     fn default() -> Self {
-        Self { enabled: true, port: 7457 }
+        Self { enabled: true, port: 7457, token: String::new() }
     }
 }
 
@@ -142,7 +144,7 @@ const LEGACY_DIR: &str = "ferros";
 /// Cria `config.toml`/`theme.toml` padrão se ausentes; antes, copia os da pasta antiga (`%APPDATA%\ferros`,
 /// irmã de `dir`; só para a pasta `frog-devland`) se existirem (migração do nome do projeto). `mcp_port`: a
 /// porta do MCP na config nova (a instância de teste não disputa a da padrão).
-pub fn ensure_defaults(dir: &Path, mcp_port: u16) -> std::io::Result<()> {
+pub fn ensure_defaults(dir: &Path, mcp_port: u16, token: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let main_dir = dir.file_name().is_some_and(|n| n == "frog-devland");
     if let Some(old) = dir.parent().map(|p| p.join(LEGACY_DIR)).filter(|o| main_dir && o.is_dir()) {
@@ -153,7 +155,7 @@ pub fn ensure_defaults(dir: &Path, mcp_port: u16) -> std::io::Result<()> {
             }
         }
     }
-    let config = DEFAULT_CONFIG.replace("port = 7457", &format!("port = {mcp_port}"));
+    let config = DEFAULT_CONFIG.replace("port = 7457", &format!("port = {mcp_port}")).replace("token = \"\"", &format!("token = \"{token}\""));
     for (name, body) in [("config.toml", config.as_str()), ("theme.toml", DEFAULT_THEME)] {
         let p = dir.join(name);
         if !p.exists() {
@@ -257,7 +259,7 @@ const KNOWN: &[(&str, &[&str])] = &[
     ),
     ("agents", &["codex", "wooglet"]),
     ("swamp", &["home"]),
-    ("mcp", &["enabled", "port"]),
+    ("mcp", &["enabled", "port", "token"]),
 ];
 const KNOWN_THEME: &[(&str, &[&str])] = &[("", &["mode", "backdrop", "renderer", "accent", "tint", "space"]), ("space", &["edge"])];
 
@@ -341,11 +343,12 @@ mod tests {
         std::fs::write(base.join(r"ferros\config.toml"), "# antiga").unwrap();
         // Instância de teste: porta própria e nada copiado da pasta antiga.
         let dev = base.join("frog-devland-dev");
-        ensure_defaults(&dev, 7458).unwrap();
-        assert_eq!(load(&dev).expect("config nova válida").config.mcp.port, 7458, "o exemplo precisa ter `port = 7457` literal");
+        ensure_defaults(&dev, 7458, "abc123").unwrap();
+        let fresh = load(&dev).expect("config nova válida").config;
+        assert_eq!((fresh.mcp.port, fresh.mcp.token.as_str()), (7458, "abc123"), "o exemplo precisa ter `port = 7457` e `token = \"\"` literais");
         // Pasta principal: a antiga é copiada (migração do nome do projeto).
         let main = base.join("frog-devland");
-        ensure_defaults(&main, 7457).unwrap();
+        ensure_defaults(&main, 7457, "").unwrap();
         assert_eq!(std::fs::read_to_string(main.join("config.toml")).unwrap(), "# antiga");
         let _ = std::fs::remove_dir_all(&base);
     }

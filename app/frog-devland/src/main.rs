@@ -711,7 +711,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
         if tasks { app.tasks.subscription().map(Msg::Tasks) } else { Subscription::none() },
         if claude { app.claude.subscription().map(Msg::Claude) } else { Subscription::none() },
         if swamp { app.swamp.subscription().map(Msg::Swamp) } else { Subscription::none() },
-        if app.loaded.config.mcp.enabled && live_data { Subscription::run_with(app.loaded.config.mcp.port, mcp::events) } else { Subscription::none() },
+        if app.loaded.config.mcp.enabled && live_data { Subscription::run_with((app.loaded.config.mcp.port, app.loaded.config.mcp.token.clone()), mcp::events) } else { Subscription::none() },
         if any { Subscription::run(area_events) } else { Subscription::none() },
     ])
 }
@@ -791,7 +791,9 @@ fn desktop_events() -> impl iced::futures::Stream<Item = Msg> {
 fn initial(dir: &Path) -> Loaded {
     // MCP da config nova: 7457 na padrão, 7458 nas de teste (nunca a mesma porta da do usuário).
     let port = if frog_devland_win::app::is_default() { 7457 } else { 7458 };
-    if let Err(e) = frog_devland_config::ensure_defaults(dir, port) {
+    // Instalação nova nasce com token no MCP (ADR 0007); quem já tem config não muda.
+    let token = frog_devland_win::system::random_hex(24).unwrap_or_default();
+    if let Err(e) = frog_devland_config::ensure_defaults(dir, port, &token) {
         applog::write("erro", &format!("não foi possível criar a config padrão: {e}"));
     }
     let mut loaded = frog_devland_config::load(dir).unwrap_or_else(|errs| {

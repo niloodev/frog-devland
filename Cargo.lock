@@ -9,6 +9,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agents"
+version = "0.7.2"
+dependencies = [
+ "frog-devland-win",
+ "toml_edit",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -216,6 +224,7 @@ name = "claude"
 version = "0.7.2"
 dependencies = [
  "claude-status",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
@@ -686,6 +695,14 @@ name = "frog-devland-win"
 version = "0.7.2"
 dependencies = [
  "windows 0.62.2",
+]
+
+[[package]]
+name = "frog-mcp-bridge"
+version = "0.7.2"
+dependencies = [
+ "frog-devland-config",
+ "frog-devland-win",
 ]
 
 [[package]]
@@ -1636,6 +1653,7 @@ name = "nilo"
 version = "0.7.2"
 dependencies = [
  "frog-devland-config",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
@@ -2398,6 +2416,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "setup"
+version = "0.7.2"
+dependencies = [
+ "agents",
+ "frog-devland-config",
+ "frog-devland-env",
+ "frog-devland-i18n",
+ "frog-devland-ui",
+ "frog-devland-win",
+ "iced",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2530,6 +2561,7 @@ version = "0.7.2"
 dependencies = [
  "base64",
  "claude-status",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",
@@ -2586,6 +2618,7 @@ name = "tasks"
 version = "0.7.2"
 dependencies = [
  "frog-devland-config",
+ "frog-devland-i18n",
  "frog-devland-ui",
  "frog-devland-win",
  "iced",

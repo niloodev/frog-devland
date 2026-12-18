@@ -1,0 +1,15 @@
+[package]
+name = "agents"
+description = "Agentes de IA de terminal (Claude Code, Codex CLI): MCP, skills, instruções e retomar sessão, por agente."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+frog-devland-win.workspace = true
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+
+[lints]
+workspace = true

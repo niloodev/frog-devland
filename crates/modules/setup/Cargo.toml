@@ -1,0 +1,20 @@
+[package]
+name = "setup"
+description = "Assistente de configuração do Frog Devland (1ª execução e \"Revisar configuração\")."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+iced.workspace = true
+frog-devland-win.workspace = true
+frog-devland-config.workspace = true
+frog-devland-ui.workspace = true
+frog-devland-env.workspace = true
+frog-devland-i18n.workspace = true
+agents.workspace = true
+
+[lints]
+workspace = true

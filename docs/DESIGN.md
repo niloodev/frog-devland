@@ -100,3 +100,17 @@ O mascote é uma exceção pedida pelo usuário. A marca pessoal dele usa o sapo
 | `/` e `@` | `/`: lista **flutuante** (flyout: `flyout()`, contorno e sombra levantada; linhas de `ROW_H_1`) logo acima da caixa enquanto digita a 1ª palavra, sem empurrar o sapo; setas marcam (`subtle_fill[1]`), Tab completa, Enter usa o marcado. `@` e anexos *ainda não* |
 | Teclado | Esc fecha popup ou menu > recusa o cartão pendente > interrompe; Enter envia (com turno em andamento, põe na fila; com pergunta, responde; com plano e texto, pede ajuste); 1 a 9 escolhem na pergunta (caixa vazia); cartão de ferramenta sem perigo com a caixa vazia: 1 aprova, 2 "sempre" (se houver regra), Esc recusa, e a tecla aparece no botão (decisão do usuário, 2026-12-17); perigoso só segurando; Shift+Enter quebra linha; Shift+Tab alterna o modo |
 | Destrutivo no ⋯ | *Ainda não*: "Desfazer N arquivos editados" (segurar 0,9 s, com o rótulo dizendo o que volta) |
+
+## Configuração (assistente de 1ª execução e "Revisar configuração")
+Brief do `impeccable shape` (modo Operate), 2026-12-17, sem entrevista (decidido com o plano da v1.0; validar em `docs/VALIDAR.md`). Quem chega: alguém que acabou de baixar o zip, ainda sem saber o que o app faz na máquina dele; quer ver as ilhas funcionando em minutos. Sucesso: ao fechar, as ilhas aparecem certas para o ambiente dele (sem WSL, sem Docker, com Codex…) e nada foi gravado fora do app sem ele ver.
+
+| Peça | Padrão |
+|---|---|
+| Janela | Janela normal do Windows (com barra de título, na barra de tarefas), **não é ilha**: ~720 × 600 DIP, centrada no monitor principal, fundo sólido do tema, mesmos tokens da Dev. Fecha sozinha ao concluir |
+| Estrutura | Cabeçalho fixo (título do passo em `subtitle` + legenda "Passo 2 de 6"), conteúdo em cartões (`kit::panel`) que rola, rodapé fixo: "Pular configuração" à esquerda (link), "Voltar" e o primário ("Próximo" / "Aplicar") à direita |
+| Passos | 1 Idioma e boas-vindas (uma frase do que o app faz) · 2 Ambiente (WSL e distro, Docker, terminal: tudo já detectado, cada linha com estado e um segmentado `auto`/escolha) · 3 Projetos (pasta no Windows e/ou no WSL; "uma basta") · 4 Agentes de IA (Claude Code, Codex: encontrado/não; caixas "Registrar o MCP", "Instalar a skill /tarefas", e no Claude "Status line" com o aviso de encadear a atual) · 5 Ilhas (caixas por ilha + monitor) · 6 Resumo: lista do que será gravado e onde (config do app; `~/.claude`, `~/.codex`, HKCU), botão "Aplicar" |
+| Detectado | Linha de lista padrão: ícone, nome, legenda com o que achou ("Ubuntu · WSL 2", "não encontrado"); nada some sem explicar |
+| Sem nada a escolher | O passo mostra o estado ("Sem WSL nesta máquina") e o "Próximo" já serve; não há passo vazio |
+| Revisar | O mesmo fluxo, aberto pelas Opções (e pelo convite após a migração), já preenchido com a config atual, mais um passo final "Manutenção": Reparar integrações, Remover integrações (segurar 0,9 s; lista o que sai), Exportar diagnóstico |
+| Teclado | Sem campos de texto (pastas pelo seletor do Windows); Enter = primário, Esc = fechar sem gravar |
+| Proibido | Gravar antes do "Aplicar"; ligar o WSL; esconder o que vai mudar fora da pasta do app |

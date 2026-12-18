@@ -109,6 +109,15 @@ pub fn local_time(secs: i64) -> Option<LocalTime> {
     Some(LocalTime { year: local.wYear, month: local.wMonth as u8, day: local.wDay as u8, hour: local.wHour as u8, minute: local.wMinute as u8 })
 }
 
+/// `n` bytes aleatórios do gerador do sistema (`BCryptGenRandom`), em hexadecimal (token do MCP).
+pub fn random_hex(n: usize) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+    let mut buf = vec![0u8; n.clamp(1, 64)];
+    // SAFETY: `buf` é local e gravável no tamanho do slice; sem handle de algoritmo (o preferido do sistema).
+    let ok = unsafe { BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok();
+    ok.then(|| buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// Idioma da interface do Windows do usuário (ex.: `pt-BR`, `en-US`), não o formato regional:
 /// `GetUserDefaultUILanguage` + `LCIDToLocaleName`. Calculado uma vez.
 pub fn locale_name() -> Option<&'static str> {

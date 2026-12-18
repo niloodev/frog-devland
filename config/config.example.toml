@@ -50,3 +50,4 @@ home = ''                    # lar do Wooglet; vazio = %USERPROFILE%\.frog-devla
 [mcp]
 enabled = true
 port = 7457
+token = ""                   # exigido no Authorization: Bearer (vazio = sem token; a instalação nova nasce com um)

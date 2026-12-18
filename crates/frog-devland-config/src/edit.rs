@@ -25,6 +25,38 @@ pub enum Change {
     McpEnabled(bool),
     /// `theme.toml`: chave de texto na raiz (`mode`, `backdrop`).
     Theme(&'static str, &'static str),
+    /// O assistente de configuração (`SetupPlan`).
+    Setup(Box<SetupPlan>),
+    /// `[mcp] token` (vazio = sem token).
+    McpToken(String),
+}
+
+/// Uma ilha do assistente: `(id, module no arquivo, área, monitor)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandSpec {
+    /// Id da ilha.
+    pub id: String,
+    /// `module` como vai no arquivo (`dev`, `tasks`, `agents`, `swamp`).
+    pub module: String,
+    /// `[col, linha, largura, altura]`.
+    pub area: [u8; 4],
+    /// `primary` | `secondary` | `all`.
+    pub monitor: String,
+}
+
+/// O que o assistente de configuração grava de uma vez (validado junto no `apply`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SetupPlan {
+    /// `language`.
+    pub language: Option<String>,
+    /// Chaves de texto da `[dev]` (`distro`, `wsl`, `docker`, `terminal`, `projects`, `projects_wsl`…).
+    pub dev: Vec<(String, String)>,
+    /// Troca todas as `[[island]]` (só quando o conjunto de ilhas mudou).
+    pub islands: Option<Vec<IslandSpec>>,
+    /// `[mcp] token`.
+    pub mcp_token: Option<String>,
+    /// `setup` (versão do assistente concluída).
+    pub setup: Option<u32>,
 }
 
 /// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI).
@@ -72,6 +104,8 @@ pub fn edit(cfg: &str, theme: &str, c: &Change) -> Result<(String, String), Stri
         }
         Change::McpEnabled(v) => keep_comment(table(&mut doc, "mcp").entry("enabled").or_insert(Item::None), Value::from(*v)),
         Change::Theme(k, v) => keep_comment(&mut tdoc[*k], Value::from(*v)),
+        Change::Setup(p) => setup(&mut doc, p),
+        Change::McpToken(t) => keep_comment(table(&mut doc, "mcp").entry("token").or_insert(Item::None), Value::from(t.as_str())),
     }
     Ok((doc.to_string(), tdoc.to_string()))
 }
@@ -179,6 +213,40 @@ fn keep_comment(item: &mut Item, mut v: Value) {
     *item = Item::Value(v);
 }
 
+/// Aplica o plano do assistente: chaves da raiz, da `[dev]` (ou `[nilo]` não migrada), do `[mcp]` e,
+/// se pedido, troca as `[[island]]` (comentários das chaves tocadas ficam).
+fn setup(doc: &mut DocumentMut, p: &SetupPlan) {
+    if let Some(l) = &p.language {
+        keep_comment(doc.entry("language").or_insert(Item::None), Value::from(l.as_str()));
+    }
+    if let Some(s) = p.setup {
+        keep_comment(doc.entry("setup").or_insert(Item::None), Value::from(i64::from(s)));
+    }
+    let dev = dev_table(doc);
+    for (k, v) in &p.dev {
+        keep_comment(table(doc, dev).entry(k).or_insert(Item::None), Value::from(v.as_str()));
+    }
+    if let Some(t) = &p.mcp_token {
+        keep_comment(table(doc, "mcp").entry("token").or_insert(Item::None), Value::from(t.as_str()));
+    }
+    if let Some(islands) = &p.islands {
+        let mut a = toml_edit::ArrayOfTables::new();
+        for s in islands {
+            let mut t = toml_edit::Table::new();
+            t["id"] = value(s.id.as_str());
+            let mut arr = toml_edit::Array::new();
+            for v in s.area {
+                arr.push(i64::from(v));
+            }
+            t["area"] = value(arr);
+            t["monitor"] = value(s.monitor.as_str());
+            t["module"] = value(s.module.as_str());
+            a.push(t);
+        }
+        doc.insert("island", Item::ArrayOfTables(a));
+    }
+}
+
 /// Tabela da ilha Dev no arquivo: `[dev]` (v2) ou, numa config ainda não migrada, `[nilo]`.
 fn dev_table(doc: &DocumentMut) -> &'static str {
     if doc.contains_table("nilo") && !doc.contains_table("dev") { "nilo" } else { "dev" }
@@ -247,6 +315,27 @@ mod tests {
         // Opções gravam na tabela que existir.
         let (d, _) = edit(&c, THEME, &Change::NiloText("distro", "Debian".into())).unwrap();
         assert!(d.contains("distro = \"Debian\"") && !d.contains("[nilo]"), "{d}");
+    }
+
+    #[test]
+    fn setup_plan_writes_everything_at_once() {
+        let plan = SetupPlan {
+            language: Some("en".into()),
+            dev: vec![("wsl".into(), "off".into()), ("docker".into(), "windows".into())],
+            islands: Some(vec![
+                IslandSpec { id: "dev".into(), module: "dev".into(), area: [9, 0, 3, 8], monitor: "primary".into() },
+                IslandSpec { id: "agents".into(), module: "agents".into(), area: [0, 0, 9, 8], monitor: "primary".into() },
+            ]),
+            mcp_token: Some("abc".into()),
+            setup: Some(1),
+        };
+        let (c, _) = edit(crate::DEFAULT_CONFIG, THEME, &Change::Setup(Box::new(plan))).unwrap();
+        let l = crate::parse(&c, THEME).unwrap();
+        assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        let k = &l.config;
+        assert_eq!((k.language.as_str(), k.setup, k.nilo.wsl.as_str(), k.nilo.docker.as_str(), k.mcp.token.as_str()), ("en", 1, "off", "windows", "abc"));
+        assert_eq!(k.islands.iter().map(|i| i.module.as_str()).collect::<Vec<_>>(), ["nilo", "claude"]);
+        assert!(c.contains("# auto (o idioma do Windows)"), "comentário da chave fica: {c}");
     }
 
     #[test]

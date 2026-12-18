@@ -1,0 +1,12 @@
+[package]
+name = "frog-mcp-bridge"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+frog-devland-win.workspace = true
+frog-devland-config.workspace = true
+
+[lints]
+workspace = true
