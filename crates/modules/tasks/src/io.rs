@@ -199,6 +199,45 @@ fn write_new(p: &Path, bytes: &[u8]) -> Result<(), String> {
     f.write_all(bytes).map_err(|e| e.to_string())
 }
 
+/// Pasta das tarefas arquivadas (`<tasks>\arquivadas`).
+pub fn archive_dir(dir: &Path) -> PathBuf {
+    dir.join(crate::archive::DIR)
+}
+
+/// Grava cada arquivada como um `.md` novo (nunca por cima: nome repetido vira `… (2).md`). Um resultado por
+/// arquivo, na ordem: quem falhou continua no quadro.
+pub fn write_archive(dir: &Path, files: &[crate::archive::Archived]) -> Vec<Result<PathBuf, String>> {
+    let out = archive_dir(dir);
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        return files.iter().map(|_| Err(e.to_string())).collect();
+    }
+    files
+        .iter()
+        .map(|a| {
+            // Só um nome `.md` solto (sem pasta nem `..`): o nome já vem limpo do `archive`, isto é a 2ª trava.
+            let Some(stem) = a.file.strip_suffix(".md").filter(|_| Path::new(&a.file).file_name().is_some_and(|n| n == a.file.as_str())) else {
+                return Err(fmt(t!("nome de arquivo inválido: {}", "invalid file name: {}"), &[&a.file]));
+            };
+            for n in 1..=99 {
+                let p = out.join(if n == 1 { a.file.clone() } else { format!("{stem} ({n}).md") });
+                let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+                    Ok(f) => f,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e.to_string()),
+                };
+                if let Err(e) = f.write_all(a.text.as_bytes()) {
+                    // Criou e falhou ao escrever: não deixa meio arquivo.
+                    drop(f);
+                    let _ = std::fs::remove_file(&p);
+                    return Err(e.to_string());
+                }
+                return Ok(p);
+            }
+            Err(fmt(t!("já existem 99 arquivos chamados {}", "99 files named {} already exist"), &[&a.file]))
+        })
+        .collect()
+}
+
 /// Imagem da área de transferência → arquivo. `Ok(None)` = não havia imagem.
 pub fn paste(dir: &Path) -> Result<Option<String>, String> {
     let Some(img) = frog_devland_win::clipboard::image() else { return Ok(None) };
@@ -273,6 +312,22 @@ mod tests {
         std::fs::write(dir.join("tasks.json"), "lixo").unwrap();
         let l = load(&dir);
         assert!(l.warn.is_some() && l.writable && !dir.join("tasks.json").exists(), "inválido é guardado, não sobrescrito");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arquivadas_nunca_por_cima() {
+        let dir = std::env::temp_dir().join(format!("devland-tasks-archive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let a = crate::archive::Archived { id: 1, key: "F-1".into(), file: "F-1 Login.md".into(), text: "# F-1".into() };
+        let r = write_archive(&dir, &[a.clone(), a]);
+        let names: Vec<String> = r.iter().map(|p| p.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["F-1 Login.md", "F-1 Login (2).md"]);
+        assert_eq!(std::fs::read_to_string(archive_dir(&dir).join("F-1 Login.md")).unwrap(), "# F-1");
+        for bad in [r"..\fora.md", r"sub\F-1.md", "F-1.txt"] {
+            let a = crate::archive::Archived { id: 1, key: "F-1".into(), file: bad.into(), text: String::new() };
+            assert!(write_archive(&dir, &[a])[0].is_err(), "{bad}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

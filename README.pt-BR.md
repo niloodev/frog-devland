@@ -9,7 +9,7 @@
 ## O que é
 
 - **Ilha Dev**: Geral (CPU, GPU, memória, portas), Desenvolvimento (WSL e Windows), Docker (no Windows ou dentro do WSL), Projetos (uma ou duas pastas), Processos, Limpeza e Opções.
-- **Task Land**: quadros kanban com Markdown, imagens coladas, etiquetas, prioridade, entrega e checklist.
+- **Task Land**: quadros kanban com Markdown, imagens coladas, etiquetas, prioridade, entrega e checklist; cada tarefa tem uma chave curta (`F-12`) e as concluídas podem ser arquivadas em arquivos Markdown.
 - **Agent Land**: limites de uso e sessões dos seus agentes de IA (Claude Code e Codex), com "Retomar" no terminal.
 - **Swamp Land**: o Wooglet, um sapinho de pixel que conversa com um Claude Code headless.
 - **Assistente de configuração** na primeira execução (idioma, o que existe na máquina, pastas, agentes e ilhas). Nada é gravado antes do "Aplicar".

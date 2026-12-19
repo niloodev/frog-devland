@@ -43,6 +43,8 @@ impl Tasks {
         items.push(act(1, t!("Novo quadro", "New board")));
         items.push(act(2, t!("Renomear quadro", "Rename board")));
         items.push(Item::Sub { label: t!("Ícone", "Icon").into(), items: EMOJIS.iter().enumerate().map(|(i, e)| act(2000 + i as u32, *e)).collect() });
+        items.push(Item::Separator);
+        items.push(act(4, t!("Abrir arquivadas", "Open archived")));
         if s.boards.len() > 1 {
             let n = s.active_board().map_or(0, crate::store::Board::task_count);
             items.push(Item::Separator);
@@ -84,6 +86,11 @@ impl Tasks {
             Item::Action { id: 3, label: t!("Mover para a direita", "Move right").into(), enabled: c + 1 < n_cols },
             Item::Separator,
         ];
+        // Concluídas saem do quadro para a pasta de arquivadas (um `.md` cada).
+        if s.boards[b].columns[c].is_done() && n > 0 {
+            items.push(act(7, fmt(t!("Arquivar todas ({})", "Archive all ({})"), &[&n])));
+            items.push(Item::Separator);
+        }
         if n == 0 {
             items.push(act(4, t!("Excluir coluna", "Delete column")));
         } else {
@@ -155,6 +162,7 @@ impl Tasks {
                 return self.update(Msg::StartEdit(Edit::BoardName(name)));
             }
             (Menu::Board(_), 3) => Some(Op::DeleteBoard { board: bid }),
+            (Menu::Board(_), 4) => return self.update(Msg::OpenArchive),
             (Menu::Board(_), i @ 1000..2000) => s.boards.get((i - 1000) as usize).map(|b| Op::SetActive { board: b.id }),
             (Menu::Board(_), i @ 2000..3000) => EMOJIS.get((i - 2000) as usize).map(|e| Op::UpdateBoard { board: bid, name: None, emoji: Some((*e).into()) }),
             (Menu::Filter, 3) => {
@@ -184,6 +192,10 @@ impl Tasks {
             (Menu::Column(c), 5) => return self.update(Msg::StartEdit(Edit::NewTask(c, String::new()))),
             (Menu::Column(c), 2 | 3) => s.column_pos(c).map(|(_, i)| Op::MoveColumn { column: c, index: if id == 2 { i.saturating_sub(1) } else { i + 1 } }),
             (Menu::Column(c), 4) => Some(Op::DeleteColumn { column: c }),
+            (Menu::Column(c), 7) => {
+                let ids = s.column_pos(c).map(|(b, i)| s.boards[b].columns[i].tasks.iter().map(|t| t.id).collect()).unwrap_or_default();
+                return self.update(Msg::Archive(ids));
+            }
             (Menu::Column(c), 6) => s.column_pos(c).map(|(b, i)| Op::UpdateColumn { column: c, name: None, tone: None, done: Some(!s.boards[b].columns[i].is_done()) }),
             (Menu::Column(c), i @ 100..109) => Some(Op::UpdateColumn { column: c, name: None, tone: Tone::ALL.get((i - 100) as usize).copied(), done: None }),
             (Menu::Status, i @ 1000..2000) => match (open, cols.get((i - 1000) as usize)) {

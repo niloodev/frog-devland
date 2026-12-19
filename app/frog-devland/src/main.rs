@@ -421,6 +421,14 @@ impl App {
                 let (r, t) = tasks::mcp::append_image(&mut self.tasks, *task, name);
                 (r, t.map(Msg::Tasks))
             }
+            mcp::Req::ArchiveRender(args) => (
+                tasks::mcp::archive_render(&self.tasks, args).map(|(dir, a)| json!({ "dir": dir.to_string_lossy(), "id": a.id, "key": a.key, "file": a.file, "text": a.text })),
+                Task::none(),
+            ),
+            mcp::Req::ArchiveApply(id) => {
+                let (r, t) = tasks::mcp::archive_apply(&mut self.tasks, *id);
+                (r.map(|id| json!({ "ok": true, "id": id })), t.map(Msg::Tasks))
+            }
             mcp::Req::Dev(which) => (self.nilo.mcp_snapshot(which).ok_or_else(|| format!("seção desconhecida: {which}")), Task::none()),
             mcp::Req::Layout => (
                 Ok(json!({

@@ -36,7 +36,7 @@ pub mod paths {
 /// Claude Code do WSL: só com a distro rodando. A distro é consultada (`wsl --list --running`, que não liga
 /// nada) logo antes de cada acesso, sem cache: com ela parada, nada toca o `\\wsl.localhost` (religaria).
 pub mod wsl {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::Mutex;
 
     /// Nome de distro aceito (vira caminho UNC e argumento).
@@ -81,12 +81,7 @@ pub mod wsl {
         (ok && running(distro)).then(|| PathBuf::from(format!(r"\\wsl.localhost\{distro}{}", linux.replace('/', "\\"))))
     }
 
-    /// `C:\x\y.exe` → `/mnt/c/x/y.exe` (montagem padrão do WSL). `None` fora de uma unidade local.
-    pub fn mnt_path(p: &Path) -> Option<String> {
-        let s = p.to_string_lossy();
-        let b = s.as_bytes();
-        (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')).then(|| format!("/mnt/{}{}", (b[0] as char).to_ascii_lowercase(), s[2..].replace('\\', "/")))
-    }
+    pub use frog_devland_win::launch::mnt_path;
 }
 
 /// Segundos Unix agora.

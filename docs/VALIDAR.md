@@ -1,5 +1,22 @@
 # Validação visual (acumulada)
 
+## Wooglet pequenininho e corações `<3` (2026-12-18)
+Conferido por captura (`scripts/visual-check.ps1`, cenário base; o passo 00 da Swamp mostra uma amostra de corações): só as telas da Swamp Land mudaram. Com o app rodando:
+- [ ] **Tamanho**: o sapo na metade do tamanho de antes, nítido (sem fresta entre pixels) a 100%, 125% e 150%, no escuro e no claro.
+- [ ] **Spam de carinho**: clicando sem parar, os `<3` sobem em diagonal ao lado da cabeça, um acima do outro, sem emendar ("<3<3") e sem corte na borda direita; esmaecem antes de sumir.
+- [ ] **Clique**: a área do carinho continua em cima do sapo menor (cursor de mão só nele); dormindo, o símbolo na água acorda clicando em qualquer parte dele, também a 125%.
+- [ ] **Água e lago**: o `<3` mais novo nasce acima da 1ª fileira da água; no claro, o esmaecido ainda aparece; o lago fica mais leve para a direita.
+
+## Task Land: chave F-n e arquivar (2026-12-18)
+Conferido por captura (cenário base): `F-n` nos cartões e no cabeçalho do painel, escuro e claro. Com o app rodando (`scripts/run-dev.ps1`):
+- [ ] **Chave**: as tarefas que já existiam ganham F-1…F-n na ordem em que foram criadas; tarefa nova pega o próximo número; clicar no `F-n` do painel copia (cole num chat) e ele fica "Copiada" com ✓ por um instante; no cartão, `F-2 · API` se lê como chave e cliente.
+- [ ] **Pesquisa**: digitar `F-3` (ou `f-3`) na pesquisa acha a tarefa.
+- [ ] **Arquivar pelo painel**: numa tarefa em Feito, o botão de caixinha (dica "Arquivar") tira a tarefa do quadro e fecha o painel; fora de Feito, o botão não aparece.
+- [ ] **Arquivar todas**: no menu da coluna Feito, "Arquivar todas (N)" esvazia a coluna.
+- [ ] **Aviso**: depois de arquivar aparece "F-n arquivada" (ou "N tarefas arquivadas") com "Abrir arquivadas", e some sozinho; com o painel estreito, o "Feito ⌄" não perde o ⌄.
+- [ ] **Abrir arquivadas**: no menu do quadro, abre `tasks\arquivadas` no Explorer com um `F-n Título.md` por tarefa (checklist, descrição e as imagens aparecendo num visualizador de Markdown).
+- [ ] **MCP**: uma IA consegue `tasks_get_task` com `"F-1"`, arquivar com `tasks_archive_task` e ler a pasta `archive_dir` (no WSL, `archive_dir_wsl`).
+
 ## #212: Wooglet fantoche (2026-12-18)
 Conferido por captura (`scripts/visual-check.ps1`, cenário base): só as telas da Swamp Land mudaram. As rodadas de desenho (R6 a R8) estão em `target/swamp/r6.html`, `r7.html` e `r8.html`. Com o app rodando:
 - [ ] **Claro e escuro**: o fantoche atrás da vitória-régia rosa, o lago (traços do wallpaper) até a borda da ilha; no claro, o corpo e a água bem contrastados e o lago não pesando mais que o chat.
@@ -9,7 +26,7 @@ Conferido por captura (`scripts/visual-check.ps1`, cenário base): só as telas 
 - [ ] **Dormir e acordar**: ele afunda atrás do palco e vira o símbolo da logo na água, com o Z; clicar no símbolo acorda: ele volta de trás do palco e se espreguiça.
 - [ ] **Respirar**: parado por uns 30 s, ele respira e pisca sem parecer um tique; sem nada a fazer por 10 min, fica sonolento e parado.
 - [ ] **Animações do Windows desligadas**: poses paradas, sem corações nem respiração.
-- [ ] **Ilha pequena** (2 colunas ou 2-3 linhas da grade, e 125%/150%): estreita, o sapo fica menor (pixel de 4) e nada corta à direita; baixa, a cena fica compacta (sem o céu do alto) e o chat aparece.
+- [ ] **Ilha pequena** (2 colunas ou 2-3 linhas da grade, e 125%/150%): estreita, o sapo fica menor (pixel de 2) e nada corta à direita; baixa, a cena fica compacta (sem o céu do alto) e o chat aparece.
 - [ ] **Lago**: depois do sapo, ele esmaece até a borda e repete a faixa de reflexo, sem costura; no claro, não pesa mais que o chat.
 - [ ] **Folha**: toda rosinha e achatada (nada de tutu).
 - [ ] **Parado**: respira uns 2 min e depois fica numa pose parada; raras de vez em quando; sonolento aos 10 min.
