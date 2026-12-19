@@ -317,6 +317,9 @@ pub struct Swamp {
     card_since: Option<Instant>,
     /// Foco da caixa no passo atual do roteiro de capturas (`debug_step`).
     debug_focus: Option<bool>,
+    /// Corações parados no passo atual do roteiro de capturas (o da conversa vazia), para a foto mostrá-los.
+    #[cfg(feature = "fixture")]
+    debug_hearts: bool,
     /// Dados fixos das capturas: ações e sessão desligadas.
     fixed: bool,
     /// Recarregar a sessão no fim do turno (depois de um Desfazer).
@@ -409,6 +412,8 @@ impl Default for Swamp {
             last_seen: t0,
             bar: 0.0,
             debug_focus: None,
+            #[cfg(feature = "fixture")]
+            debug_hearts: false,
             fixed: false,
             saved_id: String::new(),
         }
@@ -1568,11 +1573,18 @@ impl Swamp {
         self.problem = None;
         self.hold = None;
         self.refresh_scene();
+        if self.debug_hearts {
+            self.hearts = crate::mascot::Mascot::hearts_sample();
+        }
     }
 
     /// Captura (`debug-shot`), tela `n`: cada uma monta um estado sintético da conversa, sem processo.
     pub fn debug_step(&mut self, n: usize) -> Task<Msg> {
         self.debug_focus = Some(n % 7 == 1);
+        #[cfg(feature = "fixture")]
+        {
+            self.debug_hearts = n.is_multiple_of(7);
+        }
         use serde_json::json;
         let ev = |v: serde_json::Value| proto::parse(&v.to_string());
         let say = |t: &str| ev(json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}}));

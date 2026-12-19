@@ -6,8 +6,8 @@ use crate::sprite::{Frame, Role};
 use iced::widget::canvas::{self, Cache, Geometry};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, mouse};
 
-/// Tamanho do pixel da cena (inteiro; DESIGN: 6).
-pub const PX: f32 = 6.0;
+/// Tamanho do pixel da cena (inteiro; DESIGN: 3; a sprite não muda).
+pub const PX: f32 = 3.0;
 /// Margem esquerda da cena (o recuo da ilha).
 pub(crate) const LEFT: f32 = 12.0;
 
@@ -22,9 +22,17 @@ const POND: [(usize, &str); 7] = [
     (27, "WWWWWWWW.....WWWWWW......WWWWWWWWW..."),
     (29, "...WWWWWWWWW......WWWWWWW.....WWWWWWWWWW......"),
 ];
-/// Coração do carinho (partícula): grande e, perto de sumir, o pequeno.
-const HEART: [&str; 3] = ["C.C", "CCC", ".C."];
-const HEART_SMALL: [&str; 2] = ["C.C", ".C."];
+/// Coração do carinho (partícula): o texto `<3` em Cascadia Mono negrito; perto de sumir, esmaecido.
+const HEART: &str = "<3";
+const HEART_FONT: iced::Font = iced::Font { weight: iced::font::Weight::Bold, ..crate::selectable::MONO };
+/// Opacidade do coração sumindo: (escuro, claro). No claro o rosa sobre o fundo claro já tem pouco contraste.
+const HEART_FADING: (f32, f32) = (0.5, 0.65);
+
+/// Tamanho do `<3` em DIP para a célula `cell` (largura real em DIP, já arredondada: `cell_w`): 10 no pixel 3
+/// a 100%, cerca de 4 células de largura, menos que o vão entre as trilhas de `mascot::HEART_TRAILS`.
+fn heart_size(cell: f32) -> f32 {
+    3.0 * cell + 1.0
+}
 
 /// Cores de cada papel no tema atual: um campo por `sprite::Role`, com o mesmo nome em snake_case. O corpo é
 /// sempre verde (nunca o destaque: DESIGN, Cor).
@@ -137,7 +145,7 @@ impl Palette {
     }
 }
 
-/// Como a cena cabe na ilha: o tamanho do pixel (6, ou 4 numa ilha estreita) e quantas linhas de texto do
+/// Como a cena cabe na ilha: o tamanho do pixel (3, ou 2 numa ilha estreita) e quantas linhas de texto do
 /// alto (o céu vazio) ficam de fora numa ilha baixa (cena compacta).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
@@ -146,9 +154,9 @@ pub struct Fit {
 }
 
 impl Fit {
-    /// Altura da cena em DIP (as linhas que sobram + respiro).
-    pub fn height(self) -> f32 {
-        (30.0 - 2.0 * self.skip as f32) * self.px + 8.0
+    /// Altura da cena em DIP (as linhas que sobram + respiro), com o arredondamento do desenho na `scale`.
+    pub fn height(self, scale: f32) -> f32 {
+        top(scale) + (15.0 - self.skip as f32) * row_h(self.px, scale) + 4.0
     }
 }
 
@@ -161,8 +169,10 @@ pub struct Scene<'a> {
     /// Escala do monitor: as bordas das células caem em pixel físico inteiro (sem 7/8 px alternados).
     pub scale: f32,
     pub fit: Fit,
-    /// Corações do carinho no ar: (x, y) em pixel da cena e se é o pequeno.
+    /// Corações do carinho no ar: (x, y) do canto de cima à esquerda em pixel da cena e se já está sumindo.
     pub hearts: &'a [(u16, u16, bool)],
+    /// Tema escuro (o coração sumindo esmaece menos no claro).
+    pub dark: bool,
 }
 
 /// O lago depois do sprite (colunas `from..`), até a borda da ilha, esmaecendo para a direita e com a faixa
@@ -178,7 +188,7 @@ pub struct Pond<'a> {
 }
 
 /// Esmaecimento do lago estendido: opacidade na emenda e na borda direita.
-const POND_FADE: (f32, f32) = (1.0, 0.35);
+const POND_FADE: (f32, f32) = (1.0, 0.2);
 /// A faixa de reflexo do lago estendido: a cada `GLINT_EVERY` colunas, `GLINT_W` colunas mais claras.
 const GLINT_EVERY: usize = 37;
 const GLINT_W: usize = 4;
@@ -186,6 +196,16 @@ const GLINT_W: usize = 4;
 /// Largura de uma célula em DIP depois do arredondamento em pixel físico (a cena e a área de clique usam a mesma).
 pub fn cell_w(px: f32, scale: f32) -> f32 {
     (px * scale).round().max(1.0) / scale
+}
+
+/// Altura em DIP de uma linha da cena (2 pixels da cena), com o mesmo arredondamento do desenho.
+pub fn row_h(px: f32, scale: f32) -> f32 {
+    (px * 2.0 * scale).round().max(2.0) / scale
+}
+
+/// Respiro no alto da cena (DIP), em pixel físico inteiro como o desenho.
+pub fn top(scale: f32) -> f32 {
+    (4.0 * scale).round() / scale
 }
 
 /// Largura em DIP do canvas do sapo com `cols` colunas (a margem e as células em pixel físico inteiro).
@@ -244,18 +264,15 @@ impl<M> canvas::Program<M> for Scene<'_> {
                     }
                 }
             }
-            // Os corações do carinho, por cima de tudo.
-            for &(hx, hy, small) in self.hearts {
-                let shape: &[&str] = if small { &HEART_SMALL } else { &HEART };
-                for (dy, row) in shape.iter().enumerate() {
-                    for (dx, c) in row.bytes().enumerate() {
-                        if c == b'C'
-                            && let Some((pt, sz)) = pixel(LEFT, usize::from(hx) + dx, usize::from(hy) + dy, fit, self.scale)
-                        {
-                            f.fill_rectangle(pt, sz, p.cheek);
-                        }
-                    }
-                }
+            // Os corações do carinho, por cima de tudo (fora do corte da cena compacta, não aparecem).
+            for &(hx, hy, fading) in self.hearts {
+                let Some((pt, _)) = pixel(LEFT, usize::from(hx), usize::from(hy), fit, self.scale) else { continue };
+                let fade = if self.dark { HEART_FADING.0 } else { HEART_FADING.1 };
+                let color = if fading { Color { a: p.cheek.a * fade, ..p.cheek } } else { p.cheek };
+                // Entrelinha 1,0 e um pixel da cena acima: senão o glifo desce e encosta na 1ª fileira da água.
+                let size = heart_size(cell_w(fit.px, self.scale));
+                let pt = Point::new(pt.x, pt.y - row_h(fit.px, self.scale) / 2.0);
+                f.fill_text(canvas::Text { content: HEART.into(), position: pt, color, size: size.into(), line_height: iced::widget::text::LineHeight::Relative(1.0), font: HEART_FONT, ..canvas::Text::default() });
             }
         })]
     }

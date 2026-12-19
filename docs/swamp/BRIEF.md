@@ -1,6 +1,6 @@
 # Swamp Land: brief de design (Impeccable `shape`)
 
-> Atualização: o resultado virou pixel art em meio bloco (6 px por pixel), não ASCII em Cascadia 14 px; ver a `BIBLIA.md`. Caminhos `career-kb/...` estão fora do repo (só referência).
+> Atualização: o resultado virou pixel art em meio bloco (pixel inteiro, ver a BIBLIA), não ASCII em Cascadia 14 px; ver a `BIBLIA.md`. Caminhos `career-kb/...` estão fora do repo (só referência).
 
 ## Redesenho de 2026-12-18 (R6 em diante): fantoche
 Vale este bloco onde ele divergir do brief original abaixo.

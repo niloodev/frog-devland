@@ -179,10 +179,15 @@ const HEART_STEP: u64 = 180;
 const HEART_STEPS: u64 = 5;
 const HEARTS_PER_PET: u64 = 3;
 const HEART_CAP: usize = 15;
-/// Onde cada trilha de coração nasce (pixel da cena, à direita da cabeça do Palco: `art/r8/v3/gen.pl`) e o vão
-/// entre os corações de um clique.
-const HEART_TRAILS: [(u16, u16); 3] = [(34, 10), (37, 9), (40, 10)];
-const HEART_GAP: u64 = 180;
+/// Onde cada trilha de coração nasce (pixel da cena, ao lado da cabeça do Palco: `art/r8/v3/gen.pl`): a 4 px
+/// uma da outra (o `<3` tem ~4 px: `scene::heart_size`), descendo 1 px cada; a última cabe no sprite (44).
+// Com a subida de `HEART_RISE`, dois corações vivos ficam 4 px um acima do outro ou a 8 px de lado, nunca
+// emendados ("<3<3"): a conta está no teste `os_coracoes_nao_se_encostam`.
+const HEART_TRAILS: [(u16, u16); 3] = [(32, 12), (36, 13), (40, 14)];
+/// Quanto um coração sobe a cada passo (pixel da cena).
+const HEART_RISE: u16 = 3;
+/// Vão entre os corações de um clique: um passo, um coração por instante da grade.
+const HEART_GAP: u64 = HEART_STEP;
 
 /// Pose parada de cada animação no movimento reduzido (índice do quadro).
 fn still_frame(anim: &str) -> usize {
@@ -237,10 +242,22 @@ struct Heart {
 }
 
 impl Heart {
+    /// O coração que nasce em `born` (um instante da grade): a trilha roda com o instante.
+    fn at(born: u64) -> Self {
+        Self { born, trail: (born / HEART_STEP % HEART_TRAILS.len() as u64) as u8 }
+    }
+
     /// Passo de vida em `now` (`None` antes de nascer ou depois de sumir).
     fn step(self, now: u64) -> Option<u64> {
         let s = now.checked_sub(self.born)? / HEART_STEP;
         (s < HEART_STEPS).then_some(s)
+    }
+
+    /// Onde está em `now`: (x, y) na cena, subindo `HEART_RISE` por passo, e se já está sumindo (os 2 últimos passos).
+    fn place(self, now: u64) -> Option<(u16, u16, bool)> {
+        let s = self.step(now)?;
+        let (x, y) = HEART_TRAILS[usize::from(self.trail) % HEART_TRAILS.len()];
+        Some((x, y.saturating_sub(HEART_RISE * s as u16), s >= 3))
     }
 
     /// Próxima mudança depois de `now` (nascer ou subir/sumir).
@@ -284,7 +301,6 @@ pub struct Mascot {
     /// Corações do carinho no ar (partículas por cima da cena) e a próxima vez que um deles muda.
     hearts: Vec<Heart>,
     hearts_next: Option<u64>,
-    hearts_spawned: u64,
     /// Recém-criado: o ocioso começa de verdade no 1º prazo (só então o sprite é lido; sem a ilha no
     /// layout, nunca: o boot não paga o parse).
     boot: bool,
@@ -315,7 +331,6 @@ impl Mascot {
             settle_at: None,
             hearts: Vec::new(),
             hearts_next: None,
-            hearts_spawned: 0,
             boot: true,
             idle_still: false,
         };
@@ -328,16 +343,16 @@ impl Mascot {
         (self.play.anim, self.play.frame)
     }
 
-    /// Corações do carinho no ar em `now`: (x, y) do pixel de cima à esquerda na cena e se já é o pequeno.
+    /// Corações do carinho no ar em `now`: (x, y) do pixel de cima à esquerda na cena e se já está sumindo.
     pub fn hearts(&self, now: u64) -> Vec<(u16, u16, bool)> {
-        self.hearts
-            .iter()
-            .filter_map(|h| {
-                let s = h.step(now)?;
-                let (x, y) = HEART_TRAILS[usize::from(h.trail) % HEART_TRAILS.len()];
-                Some((x, y.saturating_sub(2 * s as u16), s >= 3))
-            })
-            .collect()
+        self.hearts.iter().filter_map(|h| h.place(now)).collect()
+    }
+
+    /// Capturas: os corações de um carinho spammado sem parar (um por passo, nas trilhas em rodízio), parados.
+    #[cfg(feature = "fixture")]
+    pub fn hearts_sample() -> Vec<(u16, u16, bool)> {
+        let now = (HEART_STEPS - 1) * HEART_STEP + HEART_STEP / 2;
+        (0..HEART_STEPS).filter_map(|i| Heart::at(i * HEART_STEP).place(now)).collect()
     }
 
     /// Quando acordar de novo (`None` = nada a fazer até o próximo evento).
@@ -823,11 +838,14 @@ impl Mascot {
         self.hearts.retain(|h| h.next(now).is_some());
         // Os nascimentos caem numa grade de `HEART_STEP`: cliques em qualquer ritmo dividem os mesmos prazos.
         let t0 = now.next_multiple_of(HEART_STEP);
+        // Um coração por instante da grade (o spam não empilha dois no mesmo lugar); a trilha vem do instante,
+        // então corações seguidos sempre caem em trilhas vizinhas.
         for i in 0..HEARTS_PER_PET {
-            let trail = ((self.hearts_spawned + i) % HEART_TRAILS.len() as u64) as u8;
-            self.hearts.push(Heart { born: t0 + i * HEART_GAP, trail });
+            let born = t0 + i * HEART_GAP;
+            if !self.hearts.iter().any(|h| h.born == born) {
+                self.hearts.push(Heart::at(born));
+            }
         }
-        self.hearts_spawned += HEARTS_PER_PET;
         let extra = self.hearts.len().saturating_sub(HEART_CAP);
         self.hearts.drain(..extra);
         self.hearts_next = self.hearts.iter().filter_map(|h| h.next(now)).min();
@@ -1098,6 +1116,34 @@ mod tests {
         // Os corações sobem e somem sozinhos.
         run_until(&mut m, &t, 1_250, 5_000);
         assert!(m.hearts(5_000).is_empty());
+    }
+
+    #[test]
+    fn os_coracoes_nao_se_encostam() {
+        // O `<3` tem ~4 px de cena de largura: trilhas vizinhas a pelo menos isso, a última dentro do sprite (44).
+        for w in HEART_TRAILS.windows(2) {
+            assert!(w[1].0 - w[0].0 >= 4, "trilhas vizinhas se encostariam: {w:?}");
+        }
+        assert!(HEART_TRAILS.iter().all(|&(x, _)| x + 4 <= 44), "o coração sairia do sprite");
+        assert!(HEART_TRAILS.iter().all(|&(_, y)| y >= HEART_RISE * (HEART_STEPS as u16 - 1)), "o coração bateria no teto da cena");
+        // Spam de 2 s (um clique a cada 100 ms): em todo instante, nenhum par de corações no ar se encosta.
+        let t = tl();
+        let mut m = Mascot::new(0, 5);
+        let mut most = 0;
+        for now in (1_000u64..4_000).step_by(10) {
+            if now < 3_000 && now.is_multiple_of(100) {
+                m.pet(now, &t);
+            }
+            let hs = m.hearts(now);
+            most = most.max(hs.len());
+            for (i, a) in hs.iter().enumerate() {
+                for b in &hs[i + 1..] {
+                    // Na mesma altura, dois `<3` a 4 px viram "<3<3": lado a lado, só com uma trilha de folga.
+                    assert!(a.0.abs_diff(b.0) >= 8 || a.1.abs_diff(b.1) >= 4, "corações emendados em {now}: {a:?} {b:?}");
+                }
+            }
+        }
+        assert!(most >= 4, "o spam segura vários corações no ar");
     }
 
     #[test]
