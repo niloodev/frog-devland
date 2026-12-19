@@ -327,7 +327,15 @@ impl Drop for Job {
 
 #[cfg(test)]
 mod tests {
-    use super::quote_arg;
+    use super::{mnt_path, quote_arg};
+    use std::path::Path;
+
+    #[test]
+    fn wsl_mount_path() {
+        assert_eq!(mnt_path(Path::new(r"C:\Users\eu\frog-statusline.exe")).as_deref(), Some("/mnt/c/Users/eu/frog-statusline.exe"));
+        assert_eq!(mnt_path(Path::new(r"D:/x")).as_deref(), Some("/mnt/d/x"));
+        assert!(mnt_path(Path::new(r"\\srv\x.exe")).is_none());
+    }
 
     #[test]
     fn quoting_matches_commandlinetoargvw_rules() {

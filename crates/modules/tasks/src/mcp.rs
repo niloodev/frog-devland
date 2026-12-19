@@ -205,9 +205,18 @@ pub fn call(t: &mut Tasks, tool: &str, args: &Value) -> (Result<Value, String>, 
     (r.map(|id| json!({ "ok": true, "id": id, "key": key(id) })), task)
 }
 
+/// O que a UI entrega à thread do MCP para gravar uma arquivada (vai e volta por JSON no canal MCP↔UI).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ArchiveJob {
+    /// Pasta da Task Land (a das arquivadas fica dentro: [`crate::archive_dir`]).
+    pub dir: std::path::PathBuf,
+    /// O `.md` da tarefa.
+    pub archived: crate::archive::Archived,
+}
+
 /// `tasks_archive_task`, 1º passo (UI): a pasta da Task Land e o `.md` da tarefa (`task` = id ou chave), que a
 /// thread do MCP grava com [`crate::write_archive`] antes de [`archive_apply`].
-pub fn archive_render(t: &Tasks, args: &Value) -> Result<(std::path::PathBuf, crate::archive::Archived), String> {
+pub fn archive_render(t: &Tasks, args: &Value) -> Result<ArchiveJob, String> {
     let s = t.store.as_ref().ok_or("Task Land ainda carregando; tente de novo")?;
     // Só leitura (ou capturas): o `.md` seria gravado e a tarefa voltaria ao reabrir.
     if !t.writable || t.fixed {
@@ -218,7 +227,7 @@ pub fn archive_render(t: &Tasks, args: &Value) -> Result<(std::path::PathBuf, cr
     if t.archiving.contains(&id) {
         return Err("a tarefa já está sendo arquivada pela ilha".into());
     }
-    Ok((dir, crate::archive::render(s, id, t.today(), crate::local_date)?))
+    Ok(ArchiveJob { dir, archived: crate::archive::render(s, id, t.today(), crate::local_date)? })
 }
 
 /// `tasks_archive_task`, último passo (UI): o `.md` já está no disco; a tarefa sai do quadro.
@@ -264,7 +273,10 @@ mod tests {
         let id = created["id"].as_u64().unwrap();
         assert_eq!(call(&mut t, "tasks_get_task", &json!({ "task": id.to_string() })).0.unwrap()["key"], "F-1", "id em texto também vale");
         assert!(call(&mut t, "tasks_archive_task", &json!({ "task": "F-1" })).0.is_err(), "arquivar só pelo fluxo que grava o arquivo");
-        let (dir, a) = archive_render(&t, &json!({ "task": "F-1" })).unwrap();
-        assert_eq!((dir, a.file.as_str()), (std::path::PathBuf::from(r"C:\dados\tasks"), "F-1 Login.md"));
+        let job = archive_render(&t, &json!({ "task": "F-1" })).unwrap();
+        assert_eq!((job.dir.as_path(), job.archived.file.as_str()), (std::path::Path::new(r"C:\dados\tasks"), "F-1 Login.md"));
+        // O trabalho atravessa o canal MCP↔UI como JSON: volta igual.
+        let back: ArchiveJob = serde_json::from_value(serde_json::to_value(&job).unwrap()).unwrap();
+        assert_eq!(back, job);
     }
 }

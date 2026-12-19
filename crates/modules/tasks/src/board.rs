@@ -473,7 +473,7 @@ pub fn overlay<'a>(t: &'a Tasks, l: &Look, b: &'a Board, content: Element<'a, Ms
         layers.push(ui::follow::follow(ghost, grab, pos).into());
     }
     if let Some((e, at)) = &t.error
-        && at.elapsed() < std::time::Duration::from_secs(6)
+        && at.elapsed() < crate::TOAST_FOR
     {
         let (bg, stroke, shadow) = (l.flyout(), l.stroke(), l.shadow(true));
         let toast = container(Row::new().push(icons::icon(icons::WARNING, ui::ICON, l.critical())).push(ui::body(l, e.as_str())).spacing(ui::GAP).align_y(Alignment::Center))
@@ -481,7 +481,7 @@ pub fn overlay<'a>(t: &'a Tasks, l: &Look, b: &'a Board, content: Element<'a, Ms
             .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, shadow, ..Default::default() });
         layers.push(container(iced::widget::opaque(toast)).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).align_y(Alignment::End).padding(16).into());
     } else if let Some((n, at)) = &t.notice
-        && at.elapsed() < std::time::Duration::from_secs(6)
+        && at.elapsed() < crate::TOAST_FOR
     {
         // Sucesso (arquivou): neutro, com o caminho até a pasta (ela não aparece no quadro).
         let (bg, stroke, shadow) = (l.flyout(), l.stroke(), l.shadow(true));

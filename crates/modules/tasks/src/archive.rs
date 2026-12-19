@@ -2,6 +2,7 @@
 //! do quadro por `Op::ArchiveTask`. Aqui só o texto e o nome do arquivo. Puro: sem I/O.
 use crate::store::{Date, Store};
 use frog_devland_i18n::t;
+use serde::{Deserialize, Serialize};
 
 /// Subpasta das arquivadas dentro da pasta da Task Land.
 pub const DIR: &str = "arquivadas";
@@ -9,8 +10,8 @@ pub const DIR: &str = "arquivadas";
 /// 260 do `MAX_PATH` que o Explorer e o Bloco de Notas ainda respeitam.
 const NAME_MAX: usize = 64;
 
-/// Uma tarefa pronta para ir ao disco.
-#[derive(Debug, Clone, PartialEq)]
+/// Uma tarefa pronta para ir ao disco (serde: atravessa o canal entre a UI e a thread do MCP).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Archived {
     /// Id da tarefa no store.
     pub id: u64,
@@ -25,11 +26,8 @@ pub struct Archived {
 /// O arquivo da tarefa `id` arquivada em `today` (`day` dá o dia de um instante Unix: local na ilha). Erro se
 /// não existe ou não está numa coluna de concluídas.
 pub fn render(s: &Store, id: u64, today: Date, day: fn(u64) -> Date) -> Result<Archived, String> {
-    let (b, c, i) = s.task_pos(id).ok_or(t!("tarefa não encontrada", "task not found"))?;
+    let (b, c, i) = s.archivable(id)?;
     let (board, col) = (&s.boards[b], &s.boards[b].columns[c]);
-    if !col.is_done() {
-        return Err(t!("só tarefas concluídas podem ser arquivadas", "only done tasks can be archived").into());
-    }
     let x = &col.tasks[i];
     let key = x.key();
     let mut md = format!("# {key} · {}\n\n", x.title);

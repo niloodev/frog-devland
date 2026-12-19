@@ -34,8 +34,8 @@ const WIN_TOOLS: [(&str, &str); 13] = [
 ];
 /// Variáveis de ambiente mostradas (as que existirem), além do PATH.
 const ENV_KEYS: [&str; 8] = ["JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME", "NVM_HOME", "PYTHONPATH"];
-/// "Copiado" some depois disso.
-pub const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
+/// "Copiado" some depois disso (o mesmo tempo em todas as ilhas).
+pub use frog_devland_ui::COPIED_FOR;
 
 /// Sub-aba.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

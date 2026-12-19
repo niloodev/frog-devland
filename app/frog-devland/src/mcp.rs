@@ -215,18 +215,15 @@ impl Provider for App {
             }
             "tasks_archive_task" => {
                 // A UI monta o `.md`; o disco é aqui (fora da UI); só depois de gravado a tarefa sai do quadro.
-                let r = self.ask(Req::ArchiveRender(args.clone()))?;
-                let field = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("arquivar: falta `{k}`"));
-                let id = r.get("id").and_then(Value::as_u64).ok_or("arquivar: falta `id`")?;
-                let a = tasks::archive::Archived { id, key: field("key")?, file: field("file")?, text: field("text")? };
-                let dir = field("dir")?;
-                let path = tasks::write_archive(std::path::Path::new(&dir), std::slice::from_ref(&a)).pop().ok_or("arquivar: nada gravado")??;
+                let job: tasks::mcp::ArchiveJob = serde_json::from_value(self.ask(Req::ArchiveRender(args.clone()))?).map_err(|e| format!("arquivar: {e}"))?;
+                let (id, a) = (job.archived.id, &job.archived);
+                let path = tasks::write_archive(&job.dir, std::slice::from_ref(a)).pop().ok_or("arquivar: nada gravado")??;
                 // Gravou mas não saiu do quadro (mudou de coluna no meio, já arquivada): o `.md` não fica órfão.
                 if let Err(e) = self.ask(Req::ArchiveApply(id)) {
                     let _ = std::fs::remove_file(&path);
                     return Err(e);
                 }
-                json!({ "ok": true, "id": id, "key": a.key, "file": path.to_string_lossy(), "file_wsl": frog_devland_win::launch::mnt_path(&path) })
+                json!({ "ok": true, "id": id, "key": a.key.as_str(), "file": path.to_string_lossy(), "file_wsl": frog_devland_win::launch::mnt_path(&path) })
             }
             n if tasks::mcp::owns(n) => self.ask(Req::Tasks(n.into(), args.clone()))?,
             _ => return Err(format!("ferramenta desconhecida: {name}")),

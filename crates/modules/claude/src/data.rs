@@ -505,7 +505,6 @@ pub fn utc_time(secs: i64) -> Option<LocalTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn utc_clock() {
@@ -531,8 +530,6 @@ mod tests {
 
     #[test]
     fn wsl_paths() {
-        assert_eq!(wsl::mnt_path(Path::new(r"C:\Users\eu\frog-statusline.exe")).as_deref(), Some("/mnt/c/Users/eu/frog-statusline.exe"));
-        assert!(wsl::mnt_path(Path::new(r"\\srv\x.exe")).is_none());
         assert!(wsl::distro_ok("Ubuntu-24.04"));
         // Caminhos estranhos são recusados antes de consultar a distro (a distro "x-nao-existe" não roda).
         for bad in ["/home/eu/.claude/projects/../../etc/x.jsonl", "/etc/passwd", "relativo/.claude/projects/a.jsonl", "/home/eu/.claude/projects/a.txt"] {

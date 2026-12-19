@@ -23,10 +23,10 @@ pub use io::{archive_dir, delete_images, read_png, store_png, write_archive};
 
 /// Espera depois da última mudança antes de gravar.
 const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
-/// Quanto tempo um aviso de erro fica na tela.
-const ERROR_FOR: std::time::Duration = std::time::Duration::from_secs(5);
-/// Quanto tempo a chave fica como "Copiada" depois do clique (o mesmo do "Copiado" da Dev).
-pub(crate) const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
+/// Quanto tempo um aviso (erro ou sucesso) fica na tela.
+pub(crate) const TOAST_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+// A chave fica "Copiada" o mesmo tempo do "Copiado" da Dev.
+use frog_devland_ui::COPIED_FOR;
 /// Segurar para excluir.
 const HOLD: std::time::Duration = std::time::Duration::from_millis(900);
 /// Ids dos campos de texto (foco).
@@ -140,8 +140,9 @@ impl Filter {
 pub enum Msg {
     /// Store lido do disco (+ aviso, pode gravar).
     Loaded(Box<Store>, Option<String>, bool),
-    /// Fim do aviso de erro.
-    ErrorExpired,
+    /// Um aviso (erro ou sucesso) pode ter vencido: tira os vencidos. Também é o retorno de tarefas de fundo
+    /// que não têm o que contar (apagar um `.md` órfão).
+    Expired,
     /// Hora de gravar (fim da espera).
     SaveDue,
     /// Resultado da gravação.
@@ -444,8 +445,8 @@ impl Tasks {
     fn fail(&mut self, e: String) -> Task<Msg> {
         self.error = Some((e, std::time::Instant::now()));
         bg("devland-wait", || {
-            std::thread::sleep(ERROR_FOR);
-            Msg::ErrorExpired
+            std::thread::sleep(TOAST_FOR);
+            Msg::Expired
         })
     }
 
@@ -453,8 +454,8 @@ impl Tasks {
     fn notify(&mut self, s: String) -> Task<Msg> {
         self.notice = Some((s, std::time::Instant::now()));
         bg("devland-wait", || {
-            std::thread::sleep(ERROR_FOR);
-            Msg::ErrorExpired
+            std::thread::sleep(TOAST_FOR);
+            Msg::Expired
         })
     }
 
@@ -680,11 +681,11 @@ impl Tasks {
                 }
             }
             Msg::Error(e) => return self.fail(e),
-            Msg::ErrorExpired => {
-                if self.error.as_ref().is_some_and(|(_, at)| at.elapsed() >= ERROR_FOR) {
+            Msg::Expired => {
+                if self.error.as_ref().is_some_and(|(_, at)| at.elapsed() >= TOAST_FOR) {
                     self.error = None;
                 }
-                if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() >= ERROR_FOR) {
+                if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() >= TOAST_FOR) {
                     self.notice = None;
                 }
             }
@@ -890,7 +891,7 @@ impl Tasks {
                         for p in orphans {
                             let _ = std::fs::remove_file(p);
                         }
-                        Msg::ErrorExpired
+                        Msg::Expired
                     }));
                 }
                 if failed > 0 {
@@ -1197,6 +1198,29 @@ mod tests {
         let _ = t.update(Msg::Archived(vec![(id, Ok(PathBuf::from(r"C:\x\tasks\arquivadas\F-1 a (2).md")))]));
         assert!(t.store.as_ref().unwrap().task(id).is_none());
         assert_eq!(t.notice.as_ref().map(|n| n.0.as_str()), Some("F-1 arquivada"));
+    }
+
+    #[test]
+    fn chave_copiada_e_avisos_no_plural() {
+        let (mut t, col) = tasks();
+        let (a, b) = (new_task(&mut t, col, "a", ""), new_task(&mut t, col, "b", ""));
+        let _ = t.update(Msg::CopyKey(a));
+        assert_eq!(t.copied.map(|c| c.0), Some(a));
+        let _ = t.update(Msg::CopiedExpired);
+        assert!(t.copied.is_some(), "antes do tempo continua \"Copiada\"");
+        t.copied = std::time::Instant::now().checked_sub(COPIED_FOR).map(|at| (a, at));
+        let _ = t.update(Msg::CopiedExpired);
+        assert!(t.copied.is_none());
+        let _ = t.update(Msg::CopyKey(9999));
+        assert!(t.copied.is_none(), "tarefa que não existe: nada a copiar");
+        let done = t.store.as_ref().unwrap().active_board().unwrap().columns[2].id;
+        for id in [a, b] {
+            t.apply(Op::MoveTask { task: id, column: done, index: 0 }).0.unwrap();
+        }
+        let _ = t.update(Msg::Archived(vec![(a, Ok(PathBuf::from("a.md"))), (b, Ok(PathBuf::from("b.md")))]));
+        assert_eq!(t.notice.as_ref().map(|n| n.0.as_str()), Some("2 tarefas arquivadas"));
+        let _ = t.update(Msg::Archived(vec![(a, Err("disco cheio".into())), (b, Err("disco cheio".into()))]));
+        assert_eq!(t.error.as_ref().map(|e| e.0.as_str()), Some("Não deu para arquivar 2 tarefas (disco cheio); elas continuam no quadro"));
     }
 
     fn type_body(t: &mut Tasks, s: &str) {

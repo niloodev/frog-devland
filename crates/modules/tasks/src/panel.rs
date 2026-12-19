@@ -275,7 +275,7 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, id: u64, w: f32) -> Elemen
     let where_ = button(Row::new().push(status(l, col.tone, col.name.as_str())).push(chevron).spacing(ui::GAP).align_y(Alignment::Center)).padding([ui::SPACE_XS, ui::GAP]).on_press(Msg::StatusMenu).style(kit::row_style(l));
     let close = kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::Back)), t!("Fechar", "Close"));
     // A chave (F-12): clicar copia, para colar no pedido à IA; por um instante fica "Copiada" (destaque + ✓).
-    let copied = t.copied.is_some_and(|(c, at)| c == id && at.elapsed() < crate::COPIED_FOR);
+    let copied = t.copied.is_some_and(|(c, at)| c == id && at.elapsed() < ui::COPIED_FOR);
     let face = Row::new().push(ui::caption(l, task.key()).color(if copied { l.accent } else { l.text_secondary() }).wrapping(text::Wrapping::None)).spacing(ui::SPACE_XS).align_y(Alignment::Center);
     let face = if copied { face.push(icons::icon(icons::CHECK, ui::ICON_SM, l.accent)) } else { face };
     let tip = if copied { t!("Copiada", "Copied") } else { t!("Copiar a chave", "Copy key") };

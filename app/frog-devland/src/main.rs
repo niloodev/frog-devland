@@ -422,7 +422,7 @@ impl App {
                 (r, t.map(Msg::Tasks))
             }
             mcp::Req::ArchiveRender(args) => (
-                tasks::mcp::archive_render(&self.tasks, args).map(|(dir, a)| json!({ "dir": dir.to_string_lossy(), "id": a.id, "key": a.key, "file": a.file, "text": a.text })),
+                tasks::mcp::archive_render(&self.tasks, args).and_then(|job| serde_json::to_value(job).map_err(|e| e.to_string())),
                 Task::none(),
             ),
             mcp::Req::ArchiveApply(id) => {

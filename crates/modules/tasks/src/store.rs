@@ -555,6 +555,16 @@ impl Store {
         None
     }
 
+    /// Onde está a tarefa `id`, se ela pode ser arquivada: só numa coluna de concluídas (a regra do arquivo e
+    /// do `Op::ArchiveTask`).
+    pub fn archivable(&self, id: u64) -> Result<TaskPos, String> {
+        let (b, c, i) = self.task_pos(id).ok_or(t!("tarefa não encontrada", "task not found"))?;
+        if !self.boards[b].columns[c].is_done() {
+            return Err(t!("só tarefas concluídas podem ser arquivadas", "only done tasks can be archived").into());
+        }
+        Ok((b, c, i))
+    }
+
     /// Tarefa por id.
     pub fn task(&self, id: u64) -> Option<&Task> {
         self.task_pos(id).map(|(b, c, t)| &self.boards[b].columns[c].tasks[t])
@@ -785,10 +795,7 @@ impl Store {
                 Ok(task)
             }
             Op::ArchiveTask { task } => {
-                let (b, c, i) = self.task_pos(task).ok_or(t!("tarefa não encontrada", "task not found"))?;
-                if !self.boards[b].columns[c].is_done() {
-                    return Err(t!("só tarefas concluídas podem ser arquivadas", "only done tasks can be archived").into());
-                }
+                let (b, c, i) = self.archivable(task)?;
                 self.boards[b].columns[c].tasks.remove(i);
                 Ok(task)
             }
