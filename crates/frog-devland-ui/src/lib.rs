@@ -368,6 +368,8 @@ pub const RADIUS_CARD: f32 = 8.0;
 pub const RADIUS_CONTROL: f32 = 4.0;
 /// Espaço da grade (Fluent: múltiplos de 4).
 pub const GAP: f32 = 8.0;
+/// Quanto tempo um "Copiado" (✓ no destaque) fica depois de copiar, em todas as ilhas.
+pub const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
 /// Margem interna de cartão; espaço entre a caixa da linha e o texto.
 pub const PAD: f32 = 12.0;
 

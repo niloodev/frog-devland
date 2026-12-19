@@ -119,7 +119,7 @@ pub fn contains_ci(hay: &str, needle: &str) -> bool {
 /// Tarefa da coluna `c` visível com a pesquisa/filtro atuais.
 pub fn visible(t: &Tasks, c: &Column, task: &Task, today: crate::store::Date) -> bool {
     let q = t.query_lc.as_str();
-    if !q.is_empty() && !contains_ci(&task.title, q) && !contains_ci(&task.body, q) {
+    if !q.is_empty() && !task.key_is(q) && !contains_ci(&task.title, q) && !contains_ci(&task.body, q) {
         return false;
     }
     let f = &t.filter;
@@ -165,10 +165,13 @@ fn card<'a>(t: &'a Tasks, l: &Look, b: &'a Board, task: &'a Task, w: f32, st: Ca
     // "Cliente - Tarefa": o cliente vira legenda (só exibição) e a tarefa fica com o peso.
     let (client, title) = split_title(&task.title);
     let title = if st.done { ui::body(l, title).color(l.text_secondary()) } else { ui::strong(l, title) }.wrapping(text::Wrapping::WordOrGlyph);
-    body = body.push(match client {
-        Some(c) => Col::new().push(ui::caption(l, c)).push(title).into(),
-        None => Element::from(title),
-    });
+    // A chave (F-12) em legenda discreta no alto, antes do cliente: é o que se cita para as IAs.
+    let mut top = Row::new().spacing(ui::SPACE_XS).push(ui::caption(l, task.key()).color(l.text_tertiary()).wrapping(text::Wrapping::None));
+    if let Some(c) = client {
+        // "F-2 · API": o ponto separa a chave do cliente (em legenda, os dois cinzas quase não se distinguem).
+        top = top.push(ui::caption(l, "·").color(l.text_tertiary())).push(ui::caption(l, c));
+    }
+    body = body.push(Col::new().push(top).push(title));
     let mut props: Vec<Element<'a, Msg>> = Vec::new();
     for lid in &task.labels {
         if let Some(lb) = b.label(*lid) {
@@ -470,11 +473,22 @@ pub fn overlay<'a>(t: &'a Tasks, l: &Look, b: &'a Board, content: Element<'a, Ms
         layers.push(ui::follow::follow(ghost, grab, pos).into());
     }
     if let Some((e, at)) = &t.error
-        && at.elapsed() < std::time::Duration::from_secs(6)
+        && at.elapsed() < crate::TOAST_FOR
     {
         let (bg, stroke, shadow) = (l.flyout(), l.stroke(), l.shadow(true));
         let toast = container(Row::new().push(icons::icon(icons::WARNING, ui::ICON, l.critical())).push(ui::body(l, e.as_str())).spacing(ui::GAP).align_y(Alignment::Center))
             .padding([8, 12])
+            .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, shadow, ..Default::default() });
+        layers.push(container(iced::widget::opaque(toast)).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).align_y(Alignment::End).padding(16).into());
+    } else if let Some((n, at)) = &t.notice
+        && at.elapsed() < crate::TOAST_FOR
+    {
+        // Sucesso (arquivou): neutro, com o caminho até a pasta (ela não aparece no quadro).
+        let (bg, stroke, shadow) = (l.flyout(), l.stroke(), l.shadow(true));
+        let open = kit::link(l, icons::FOLDER_OPEN, t!("Abrir arquivadas", "Open archived"), ui::ROW_H_1, Msg::OpenArchive);
+        let row = Row::new().push(icons::icon(icons::PACKAGE, ui::ICON, l.text_secondary())).push(ui::body(l, n.as_str())).push(open).spacing(ui::GAP).align_y(Alignment::Center);
+        let toast = container(row)
+            .padding([ui::GAP, 12.0])
             .style(move |_| container::Style { background: Some(Background::Color(bg)), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: stroke }, shadow, ..Default::default() });
         layers.push(container(iced::widget::opaque(toast)).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).align_y(Alignment::End).padding(16).into());
     }

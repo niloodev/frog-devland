@@ -19,6 +19,10 @@ pub enum Req {
     DataDir,
     /// Acrescentar `![](img/<nome>)` à tarefa.
     AppendImage(u64, String),
+    /// Arquivar: o `.md` da tarefa (`task` = id ou chave F-n) e a pasta, para gravar fora da UI.
+    ArchiveRender(Value),
+    /// Arquivar: o `.md` já gravado; tirar a tarefa do quadro.
+    ArchiveApply(u64),
     /// Seção da ilha Dev.
     Dev(String),
     /// Ilhas e áreas.
@@ -86,6 +90,13 @@ impl App {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         self.ui.unbounded_send(Pending { req, reply: Arc::new(Mutex::new(Some(tx))) }).map_err(|_| "Frog Devland encerrando".to_owned())?;
         rx.recv_timeout(std::time::Duration::from_secs(10)).map_err(|_| "a interface não respondeu a tempo".to_owned())?
+    }
+
+    /// Id numérico do `task` dos argumentos (id ou chave `F-12`), checando que a tarefa existe.
+    fn task_id(&self, args: &Value) -> Result<u64, String> {
+        let task = args.get("task").ok_or("falta `task`")?;
+        let v = self.ask(Req::Tasks("tasks_get_task".into(), json!({ "task": task })))?;
+        v.get("id").and_then(Value::as_u64).ok_or_else(|| "tarefa não encontrada".into())
     }
 }
 
@@ -180,15 +191,15 @@ impl Provider for App {
             "devland_list_ports" => ports(),
             "devland_get_layout" => self.ask(Req::Layout)?,
             "tasks_get_task_image" => {
-                let r = self.ask(Req::TaskImage(arg("task").ok_or("falta `task`")?, arg("index").unwrap_or(0) as usize))?;
+                let task = self.task_id(args)?;
+                let r = self.ask(Req::TaskImage(task, arg("index").unwrap_or(0) as usize))?;
                 let (Some(dir), Some(file)) = (r.get("dir").and_then(Value::as_str), r.get("name").and_then(Value::as_str)) else { return Err("imagem não encontrada".into()) };
                 return tasks::read_png(std::path::Path::new(dir), file).map(Content::Png).ok_or_else(|| "imagem não encontrada no disco".into());
             }
             "tasks_add_task_image" => {
-                let task = arg("task").ok_or("falta `task`")?;
                 let b64 = args.get("png_base64").and_then(Value::as_str).ok_or("falta `png_base64`")?;
                 // Tarefa existe antes de gravar (sem PNG órfão).
-                self.ask(Req::Tasks("tasks_get_task".into(), json!({ "task": task })))?;
+                let task = self.task_id(args)?;
                 let bytes = frog_devland_mcp::b64_decode(b64)?;
                 let dir = self.ask(Req::DataDir)?;
                 let dir = dir.as_str().ok_or("Task Land sem pasta")?;
@@ -201,6 +212,18 @@ impl Provider for App {
                         return Err(e);
                     }
                 }
+            }
+            "tasks_archive_task" => {
+                // A UI monta o `.md`; o disco é aqui (fora da UI); só depois de gravado a tarefa sai do quadro.
+                let job: tasks::mcp::ArchiveJob = serde_json::from_value(self.ask(Req::ArchiveRender(args.clone()))?).map_err(|e| format!("arquivar: {e}"))?;
+                let (id, a) = (job.archived.id, &job.archived);
+                let path = tasks::write_archive(&job.dir, std::slice::from_ref(a)).pop().ok_or("arquivar: nada gravado")??;
+                // Gravou mas não saiu do quadro (mudou de coluna no meio, já arquivada): o `.md` não fica órfão.
+                if let Err(e) = self.ask(Req::ArchiveApply(id)) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e);
+                }
+                json!({ "ok": true, "id": id, "key": a.key.as_str(), "file": path.to_string_lossy(), "file_wsl": frog_devland_win::launch::mnt_path(&path) })
             }
             n if tasks::mcp::owns(n) => self.ask(Req::Tasks(n.into(), args.clone()))?,
             _ => return Err(format!("ferramenta desconhecida: {name}")),

@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agents"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "frog-devland-env",
  "frog-devland-i18n",
@@ -223,7 +223,7 @@ checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "claude"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "agents",
  "claude-status",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "claude-status"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -639,7 +639,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "frog-devland"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "claude",
  "embed-resource",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "frog-devland-config"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "notify",
  "serde",
@@ -668,18 +668,18 @@ dependencies = [
 
 [[package]]
 name = "frog-devland-env"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "frog-devland-win",
 ]
 
 [[package]]
 name = "frog-devland-i18n"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "frog-devland-mcp"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64",
  "serde_json",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "frog-devland-ui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "frog-devland-config",
  "iced",
@@ -696,14 +696,14 @@ dependencies = [
 
 [[package]]
 name = "frog-devland-win"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "frog-mcp-bridge"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "frog-devland-config",
  "frog-devland-mcp",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "frog-statusline"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "claude-status",
  "frog-devland-win",
@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "frog-swamp-hook"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "frog-devland-win",
 ]
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "nilo"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "agents",
  "frog-devland-config",
@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "agents",
  "claude",
@@ -2564,7 +2564,7 @@ checksum = "0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb"
 
 [[package]]
 name = "swamp"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64",
  "claude-status",
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "tasks"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "frog-devland-config",
  "frog-devland-i18n",
@@ -2878,7 +2878,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "visual-diff"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "vswhom"

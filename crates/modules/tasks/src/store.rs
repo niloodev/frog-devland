@@ -259,6 +259,10 @@ pub struct Check {
 pub struct Task {
     /// Id.
     pub id: u64,
+    /// Número da chave `F-<n>` ([`Task::key`]): sequencial no store, nunca reaproveitado (0 = arquivo antigo,
+    /// numerado por [`Store::fix_ids`]).
+    #[serde(default)]
+    pub number: u64,
     /// Título.
     pub title: String,
     /// Descrição em Markdown (imagens: `![](img/<nome>.png)`).
@@ -285,6 +289,17 @@ pub struct Task {
 }
 
 impl Task {
+    /// A chave curta para falar da tarefa (com as IAs, no MCP): `"F-12"`.
+    pub fn key(&self) -> String {
+        format!("{KEY_PREFIX}{}", self.number)
+    }
+
+    /// `q` é a chave desta tarefa (`"F-12"`, `"f-12"`), sem alocar.
+    pub fn key_is(&self, q: &str) -> bool {
+        let q = q.trim();
+        q.get(..KEY_PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(KEY_PREFIX)) && q[KEY_PREFIX.len()..].parse::<u64>().is_ok_and(|n| n == self.number && n > 0)
+    }
+
     /// Itens feitos / total.
     pub fn progress(&self) -> (usize, usize) {
         (self.checklist.iter().filter(|c| c.done).count(), self.checklist.len())
@@ -360,6 +375,9 @@ pub struct Store {
     /// Próximo id livre.
     #[serde(default)]
     pub next_id: u64,
+    /// Próximo número de chave (`F-<n>`) livre.
+    #[serde(default)]
+    pub next_number: u64,
     /// Quadro aberto.
     #[serde(default)]
     pub active: u64,
@@ -425,6 +443,9 @@ pub enum Op {
     MoveTask { task: u64, column: u64, index: usize },
     /// Excluir tarefa.
     DeleteTask { task: u64 },
+    /// Tirar do quadro uma tarefa concluída **já gravada** na pasta de arquivadas (as imagens ficam). Só pelo
+    /// fluxo de arquivar da ilha e do MCP, depois de gravar o arquivo (`crate::archive`).
+    ArchiveTask { task: u64 },
     /// Nova etiqueta.
     CreateLabel { board: u64, name: String, #[serde(default)] tone: Option<Tone> },
     /// Renomear/cor.
@@ -468,6 +489,9 @@ fn emoji(s: &str) -> String {
     s.trim().chars().filter(|c| !c.is_control()).take(4).collect()
 }
 
+/// Prefixo da chave das tarefas (`F-12`).
+pub const KEY_PREFIX: &str = "F-";
+
 /// Onde está uma tarefa: (quadro, coluna, posição).
 pub type TaskPos = (usize, usize, usize);
 
@@ -480,9 +504,21 @@ impl Default for Store {
 impl Store {
     /// Store novo com "Meu quadro" (A fazer / Fazendo / Feito), no idioma de agora.
     pub fn new() -> Self {
-        let mut s = Self { version: 1, next_id: 1, active: 0, boards: Vec::new() };
+        let mut s = Self { version: 1, next_id: 1, next_number: 1, active: 0, boards: Vec::new() };
         let _ = s.apply(Op::CreateBoard { name: t!("Meu quadro", "My board").into(), emoji: Some("📋".into()) }, 0);
         s
+    }
+
+    fn number(&mut self) -> u64 {
+        self.next_number = self.next_number.max(1);
+        let n = self.next_number;
+        self.next_number += 1;
+        n
+    }
+
+    /// Id da tarefa pela chave (`"F-12"`, sem diferença de maiúscula).
+    pub fn task_by_key(&self, key: &str) -> Option<u64> {
+        self.boards.iter().flat_map(|b| b.columns.iter()).flat_map(|c| c.tasks.iter()).find(|t| t.key_is(key)).map(|t| t.id)
     }
 
     fn id(&mut self) -> u64 {
@@ -519,6 +555,16 @@ impl Store {
         None
     }
 
+    /// Onde está a tarefa `id`, se ela pode ser arquivada: só numa coluna de concluídas (a regra do arquivo e
+    /// do `Op::ArchiveTask`).
+    pub fn archivable(&self, id: u64) -> Result<TaskPos, String> {
+        let (b, c, i) = self.task_pos(id).ok_or(t!("tarefa não encontrada", "task not found"))?;
+        if !self.boards[b].columns[c].is_done() {
+            return Err(t!("só tarefas concluídas podem ser arquivadas", "only done tasks can be archived").into());
+        }
+        Ok((b, c, i))
+    }
+
     /// Tarefa por id.
     pub fn task(&self, id: u64) -> Option<&Task> {
         self.task_pos(id).map(|(b, c, t)| &self.boards[b].columns[c].tasks[t])
@@ -552,12 +598,40 @@ impl Store {
             return Err(t!("ids grandes demais", "ids too large").into());
         }
         self.next_id = self.next_id.max(max + 1);
+        self.fix_numbers();
         if self.boards.is_empty() {
             *self = Self::new();
         } else if self.board_index(self.active).is_none() {
             self.active = self.boards[0].id;
         }
         Ok(())
+    }
+
+    /// Tarefas sem número (arquivo de antes da chave) ou com número repetido ganham números novos, na ordem em
+    /// que foram criadas; `next_number` fica acima de todos (só sobe: o número de uma arquivada não volta).
+    fn fix_numbers(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        let mut redo: Vec<(u64, u64)> = Vec::new();
+        let mut max = 0;
+        for t in self.boards.iter().flat_map(|b| b.columns.iter()).flat_map(|c| c.tasks.iter()) {
+            if t.number == 0 || t.number >= limits::MAX_ID || !seen.insert(t.number) {
+                redo.push((t.created, t.id));
+            } else {
+                max = max.max(t.number);
+            }
+        }
+        self.next_number = self.next_number.clamp(max + 1, limits::MAX_ID);
+        if redo.is_empty() {
+            return;
+        }
+        redo.sort_unstable();
+        // Um passe só sobre as tarefas (sem procurar cada id de novo): migrar 5000 tarefas fica linear.
+        let numbers: std::collections::HashMap<u64, u64> = redo.into_iter().map(|(_, id)| (id, self.number())).collect();
+        for t in self.boards.iter_mut().flat_map(|b| b.columns.iter_mut()).flat_map(|c| c.tasks.iter_mut()) {
+            if let Some(n) = numbers.get(&t.id) {
+                t.number = *n;
+            }
+        }
     }
 
     fn totals(&self) -> (usize, usize) {
@@ -666,9 +740,10 @@ impl Store {
                 }
                 let labels: Vec<u64> = labels.unwrap_or_default().into_iter().filter(|l| self.boards[b].label(*l).is_some()).collect();
                 let id = self.id();
+                let number = self.number();
                 let tasks = &mut self.boards[b].columns[c].tasks;
                 let at = index.unwrap_or(tasks.len()).min(tasks.len());
-                tasks.insert(at, Task { id, title, body: bd, labels, priority, due, checklist: Vec::new(), created: now, updated: now });
+                tasks.insert(at, Task { id, number, title, body: bd, labels, priority, due, checklist: Vec::new(), created: now, updated: now });
                 Ok(id)
             }
             Op::UpdateTask { task, title, body: bd, labels, priority, due } => {
@@ -716,6 +791,11 @@ impl Store {
             }
             Op::DeleteTask { task } => {
                 let (b, c, i) = self.task_pos(task).ok_or(t!("tarefa não encontrada", "task not found"))?;
+                self.boards[b].columns[c].tasks.remove(i);
+                Ok(task)
+            }
+            Op::ArchiveTask { task } => {
+                let (b, c, i) = self.archivable(task)?;
                 self.boards[b].columns[c].tasks.remove(i);
                 Ok(task)
             }
@@ -913,6 +993,47 @@ mod tests {
         // Arquivo de antes do campo.
         let c: Column = serde_json::from_str(r#"{"id":1,"name":"FEITO","tone":"green","tasks":[]}"#).unwrap();
         assert!(c.done.is_none() && c.is_done());
+    }
+
+    #[test]
+    fn chave_f_n() {
+        let mut s = Store::new();
+        let cols: Vec<u64> = s.active_board().unwrap().columns.iter().map(|c| c.id).collect();
+        let new = |s: &mut Store, title: &str, at: u64| s.apply(Op::CreateTask { column: cols[0], title: title.into(), body: None, index: None, labels: None, priority: None, due: None }, at).unwrap();
+        let (a, b) = (new(&mut s, "a", 1), new(&mut s, "b", 2));
+        assert_eq!((s.task(a).unwrap().key(), s.task(b).unwrap().key()), ("F-1".into(), "F-2".into()));
+        assert_eq!((s.task_by_key("F-2"), s.task_by_key(" f-1 ")), (Some(b), Some(a)));
+        for bad in ["F-", "F-0", "F-9", "G-1", "F-1x", "1", ""] {
+            assert_eq!(s.task_by_key(bad), None, "{bad:?}");
+        }
+        // Arquivar: só de concluídas, e o número não volta.
+        assert!(s.apply(Op::ArchiveTask { task: b }, 0).is_err(), "fora de concluídas");
+        s.apply(Op::MoveTask { task: b, column: cols[2], index: 0 }, 0).unwrap();
+        s.apply(Op::ArchiveTask { task: b }, 0).unwrap();
+        assert!(s.task(b).is_none());
+        let c = new(&mut s, "c", 3);
+        assert_eq!(s.task(c).unwrap().key(), "F-3");
+        s.fix_ids().unwrap();
+        assert_eq!(s.next_number, 4, "reler não reaproveita o número da arquivada");
+    }
+
+    #[test]
+    fn chave_em_arquivo_antigo() {
+        // Antes da chave: sem `number` nem `next_number`; numera na ordem de criação, não na do quadro.
+        let json = r#"{"version":1,"next_id":9,"active":1,"boards":[{"id":1,"name":"Q","columns":[{"id":2,"name":"A fazer","tasks":[
+            {"id":5,"title":"nova","created":300},{"id":6,"title":"velha","created":100},{"id":7,"title":"meio","created":200,"number":2}]}]}]}"#;
+        let mut s: Store = serde_json::from_str(json).unwrap();
+        s.fix_ids().unwrap();
+        let key = |id| s.task(id).unwrap().key();
+        assert_eq!((key(6), key(7), key(5)), ("F-3".into(), "F-2".into(), "F-4".into()), "a que já tinha número fica");
+        assert_eq!(s.next_number, 5);
+        // Número repetido (arquivo editado à mão): o 2º ganha outro.
+        let dup = json.replace(r#""created":100}"#, r#""created":100,"number":2}"#);
+        let mut s: Store = serde_json::from_str(&dup).unwrap();
+        s.fix_ids().unwrap();
+        let mut n: Vec<u64> = s.boards[0].columns[0].tasks.iter().map(|t| t.number).collect();
+        n.sort_unstable();
+        assert_eq!(n, [2, 3, 4]);
     }
 
     #[test]

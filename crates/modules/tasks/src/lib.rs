@@ -1,6 +1,7 @@
 //! Ilha Task Land (`module = "tasks"`): quadros kanban (visual Fluent, como a Dev), tarefa aberta num painel
 //! lateral. Sem timer: só reage a eventos.
 //! Dono do [`store::Store`] (a UI e o MCP mudam tudo por [`store::Op`]); disco e imagens em `devland-io`.
+pub mod archive;
 mod board;
 mod drag;
 mod io;
@@ -18,12 +19,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use store::{Date, Op, Priority, Store};
 
-pub use io::{delete_images, read_png, store_png};
+pub use io::{archive_dir, delete_images, read_png, store_png, write_archive};
 
 /// Espera depois da última mudança antes de gravar.
 const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
-/// Quanto tempo um aviso de erro fica na tela.
-const ERROR_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+/// Quanto tempo um aviso (erro ou sucesso) fica na tela.
+pub(crate) const TOAST_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+// A chave fica "Copiada" o mesmo tempo do "Copiado" da Dev.
+use frog_devland_ui::COPIED_FOR;
 /// Segurar para excluir.
 const HOLD: std::time::Duration = std::time::Duration::from_millis(900);
 /// Ids dos campos de texto (foco).
@@ -40,6 +43,11 @@ fn now() -> u64 {
 fn today() -> Date {
     let (y, m, d) = frog_devland_win::system::today();
     Date::new(y, m, d).unwrap_or(Date { y: 1970, m: 1, d: 1 })
+}
+
+/// Dia local (fuso e horário de verão do Windows) de um instante Unix; sem conversão, o dia em UTC.
+pub(crate) fn local_date(secs: u64) -> Date {
+    frog_devland_win::system::local_time(secs as i64).and_then(|t| Date::new(t.year, t.month, t.day)).unwrap_or_else(|| Date::from_days((secs / 86_400) as i64))
 }
 
 /// Roda `f` numa thread curta e entrega a mensagem.
@@ -132,8 +140,9 @@ impl Filter {
 pub enum Msg {
     /// Store lido do disco (+ aviso, pode gravar).
     Loaded(Box<Store>, Option<String>, bool),
-    /// Fim do aviso de erro.
-    ErrorExpired,
+    /// Um aviso (erro ou sucesso) pode ter vencido: tira os vencidos. Também é o retorno de tarefas de fundo
+    /// que não têm o que contar (apagar um `.md` órfão).
+    Expired,
     /// Hora de gravar (fim da espera).
     SaveDue,
     /// Resultado da gravação.
@@ -200,6 +209,18 @@ pub enum Msg {
     ImageLoaded(String, Option<image::Handle>),
     /// Link clicado na descrição.
     Link(String),
+    /// Arquivar tarefas concluídas: grava os `.md` (fora da UI) e só então tira do quadro.
+    Archive(Vec<u64>),
+    /// Ver [`Msg::Archive`]: o arquivo gravado (ou o erro) de cada tarefa.
+    Archived(Vec<(u64, Result<PathBuf, String>)>),
+    /// Abrir a pasta das arquivadas no Explorer (criada se faltar).
+    OpenArchive,
+    /// Ver [`Msg::OpenArchive`]: falhou (pasta sem permissão, Explorer) = aviso.
+    OpenedArchive(Result<(), String>),
+    /// Copiar a chave (`F-12`) da tarefa `id`; ela fica "Copiada" por um instante.
+    CopyKey(u64),
+    /// Fim do "Copiada".
+    CopiedExpired,
     /// Segurar excluir: começa / solta / quadro.
     HoldStart,
     /// Ver [`Msg::HoldStart`].
@@ -280,6 +301,12 @@ pub struct Tasks {
     query_lc: String,
     hold: Option<std::time::Instant>,
     error: Option<(String, std::time::Instant)>,
+    /// Aviso de sucesso (arquivou), com "Abrir arquivadas"; some como o de erro, que tem a vez se houver os dois.
+    notice: Option<(String, std::time::Instant)>,
+    /// Chave copiada há pouco (tarefa, quando): o painel mostra "Copiada".
+    copied: Option<(u64, std::time::Instant)>,
+    /// Tarefas com o `.md` sendo gravado (entre `Msg::Archive` e `Msg::Archived`).
+    archiving: HashSet<u64>,
     today: Option<Date>,
     /// Coberta ou tela apagada (sem animação). Começa `false`: a ilha nasce visível.
     hidden: bool,
@@ -380,7 +407,7 @@ impl Tasks {
         // Imagens só da tarefa excluída (ou das tarefas da coluna/quadro excluídos) saem do disco depois.
         let before = deleted_images(s, &op);
         // Só o que mexe em descrição, quadro aberto ou exclui algo muda capas/imagens.
-        let images = matches!(op, Op::UpdateTask { body: Some(_), .. } | Op::CreateTask { body: Some(_), .. } | Op::SetActive { .. } | Op::DeleteBoard { .. } | Op::DeleteColumn { .. } | Op::DeleteTask { .. } | Op::CreateBoard { .. });
+        let images = matches!(op, Op::UpdateTask { body: Some(_), .. } | Op::CreateTask { body: Some(_), .. } | Op::SetActive { .. } | Op::DeleteBoard { .. } | Op::DeleteColumn { .. } | Op::DeleteTask { .. } | Op::ArchiveTask { .. } | Op::CreateBoard { .. });
         let body_of = match &op {
             Op::UpdateTask { task, body: Some(_), .. } => Some(*task),
             _ => None,
@@ -418,8 +445,17 @@ impl Tasks {
     fn fail(&mut self, e: String) -> Task<Msg> {
         self.error = Some((e, std::time::Instant::now()));
         bg("devland-wait", || {
-            std::thread::sleep(ERROR_FOR);
-            Msg::ErrorExpired
+            std::thread::sleep(TOAST_FOR);
+            Msg::Expired
+        })
+    }
+
+    /// Mostra um aviso de sucesso (com "Abrir arquivadas") e agenda o fim dele (o mesmo tempo do erro).
+    fn notify(&mut self, s: String) -> Task<Msg> {
+        self.notice = Some((s, std::time::Instant::now()));
+        bg("devland-wait", || {
+            std::thread::sleep(TOAST_FOR);
+            Msg::Expired
         })
     }
 
@@ -485,6 +521,38 @@ impl Tasks {
             .map(|(w, h, px)| image::Handle::from_rgba(w, h, px));
             Msg::ImageLoaded(key, h)
         })
+    }
+
+    /// Arquiva `ids` (só as de colunas de concluídas): fecha campo e descrição abertos (o arquivo leva a última
+    /// versão), monta os `.md` aqui e grava em `devland-io`; a tarefa só sai do quadro em `Msg::Archived`.
+    fn archive(&mut self, ids: Vec<u64>) -> Task<Msg> {
+        let pre = Task::batch([self.commit_edit(false), self.finish_body()]);
+        if self.fixed {
+            return pre;
+        }
+        // Só leitura: o `.md` seria gravado e a tarefa voltaria ao reabrir (e um 2º arquivar faria um "(2)").
+        if !self.writable {
+            return Task::batch([pre, self.fail(t!("Tarefas em modo só leitura: nada foi arquivado", "Tasks are read-only: nothing was archived").into())]);
+        }
+        // Clique duplo (ou a coluna inteira com uma já a caminho): cada tarefa vai uma vez só.
+        let ids: Vec<u64> = ids.into_iter().filter(|id| !self.archiving.contains(id)).collect();
+        let (Some(dir), Some(s)) = (self.dir.clone(), self.store.as_ref()) else { return pre };
+        let today = self.today();
+        let (files, errs): (Vec<_>, Vec<_>) = ids.into_iter().map(|id| archive::render(s, id, today, local_date)).partition(Result::is_ok);
+        let files: Vec<archive::Archived> = files.into_iter().filter_map(Result::ok).collect();
+        let warn = match errs.into_iter().find_map(Result::err) {
+            Some(e) => self.fail(e),
+            None => Task::none(),
+        };
+        if files.is_empty() {
+            return Task::batch([pre, warn]);
+        }
+        self.archiving.extend(files.iter().map(|a| a.id));
+        let write = bg("devland-io", move || {
+            let r = io::write_archive(&dir, &files);
+            Msg::Archived(files.iter().map(|a| a.id).zip(r).collect())
+        });
+        Task::batch([pre, warn, write])
     }
 
     /// Refaz o Markdown renderizado da tarefa `id`.
@@ -613,9 +681,12 @@ impl Tasks {
                 }
             }
             Msg::Error(e) => return self.fail(e),
-            Msg::ErrorExpired => {
-                if self.error.as_ref().is_some_and(|(_, at)| at.elapsed() >= ERROR_FOR) {
+            Msg::Expired => {
+                if self.error.as_ref().is_some_and(|(_, at)| at.elapsed() >= TOAST_FOR) {
                     self.error = None;
+                }
+                if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() >= TOAST_FOR) {
+                    self.notice = None;
                 }
             }
             Msg::Apply(op) => return self.apply(op).1,
@@ -793,6 +864,77 @@ impl Tasks {
                 }
                 // Uma por vez: pede a próxima.
                 return self.sync_images();
+            }
+            Msg::Archive(ids) => return self.archive(ids),
+            Msg::Archived(done) => {
+                let mut tasks = Vec::new();
+                let (mut keys, mut failed, mut last, mut orphans) = (Vec::new(), 0usize, String::new(), Vec::new());
+                for (id, r) in done {
+                    self.archiving.remove(&id);
+                    let key = self.store.as_ref().and_then(|s| s.task(id)).map(store::Task::key);
+                    let r = r.and_then(|path| {
+                        let (r, t) = self.apply(Op::ArchiveTask { task: id });
+                        tasks.push(t);
+                        // Gravou mas não saiu do quadro (saiu de Feito no meio): o `.md` não fica órfão.
+                        r.inspect_err(|_| orphans.push(path))
+                    });
+                    match r {
+                        Ok(_) => keys.extend(key),
+                        Err(e) => {
+                            failed += 1;
+                            last = e;
+                        }
+                    }
+                }
+                if !orphans.is_empty() {
+                    tasks.push(bg("devland-io", move || {
+                        for p in orphans {
+                            let _ = std::fs::remove_file(p);
+                        }
+                        Msg::Expired
+                    }));
+                }
+                if failed > 0 {
+                    let msg = if failed == 1 {
+                        fmt(t!("Não deu para arquivar 1 tarefa ({}); ela continua no quadro", "Couldn't archive 1 task ({}); it stays on the board"), &[&last])
+                    } else {
+                        fmt(t!("Não deu para arquivar {} tarefas ({}); elas continuam no quadro", "Couldn't archive {} tasks ({}); they stay on the board"), &[&failed, &last])
+                    };
+                    tasks.push(self.fail(msg));
+                } else if !keys.is_empty() {
+                    let msg = if keys.len() == 1 { fmt(t!("{} arquivada", "{} archived"), &[&keys[0]]) } else { fmt(t!("{} tarefas arquivadas", "{} tasks archived"), &[&keys.len()]) };
+                    tasks.push(self.notify(msg));
+                }
+                return Task::batch(tasks);
+            }
+            Msg::OpenArchive => {
+                if let Some(dir) = self.dir.clone().filter(|_| !self.fixed) {
+                    return bg("devland-launch", move || {
+                        let p = io::archive_dir(&dir);
+                        let _com = frog_devland_win::launch::com_sta();
+                        let r = std::fs::create_dir_all(&p).map_err(|e| e.to_string());
+                        Msg::OpenedArchive(r.and_then(|()| frog_devland_win::launch::launch(&frog_devland_win::launch::Target::Folder(p)).map_err(|e| e.to_string())))
+                    });
+                }
+            }
+            Msg::OpenedArchive(r) => {
+                if let Err(e) = r {
+                    return self.fail(fmt(t!("Não deu para abrir as arquivadas ({})", "Couldn't open archived tasks ({})"), &[&e]));
+                }
+            }
+            Msg::CopyKey(id) => {
+                let Some(key) = self.store.as_ref().and_then(|s| s.task(id)).map(store::Task::key) else { return Task::none() };
+                self.copied = Some((id, std::time::Instant::now()));
+                let expire = bg("devland-wait", || {
+                    std::thread::sleep(COPIED_FOR);
+                    Msg::CopiedExpired
+                });
+                return Task::batch([iced::clipboard::write(key), expire]);
+            }
+            Msg::CopiedExpired => {
+                if self.copied.is_some_and(|(_, at)| at.elapsed() >= COPIED_FOR) {
+                    self.copied = None;
+                }
             }
             Msg::Link(url) => {
                 // Só http(s): abre no navegador padrão (sem shell).
@@ -1032,6 +1174,53 @@ mod tests {
 
     fn new_task(t: &mut Tasks, col: u64, title: &str, b: &str) -> u64 {
         t.apply(Op::CreateTask { column: col, title: title.into(), body: Some(b.into()), index: None, labels: None, priority: None, due: None }).0.unwrap()
+    }
+
+    #[test]
+    fn arquivar_so_com_disco_e_uma_vez() {
+        let (mut t, col) = tasks();
+        let id = new_task(&mut t, col, "a", "");
+        let done = t.store.as_ref().unwrap().active_board().unwrap().columns[2].id;
+        let move_to = |t: &mut Tasks, column| t.apply(Op::MoveTask { task: id, column, index: 0 }).0.unwrap();
+        move_to(&mut t, done);
+        t.dir = Some(PathBuf::from(r"C:\x\tasks"));
+        let _ = t.update(Msg::Archive(vec![id]));
+        assert!(t.archiving.is_empty() && t.error.is_some(), "só leitura: nada é gravado");
+        (t.writable, t.error) = (true, None);
+        let _ = t.update(Msg::Archive(vec![id]));
+        let _ = t.update(Msg::Archive(vec![id]));
+        assert_eq!(t.archiving.len(), 1, "clique duplo: uma gravação só");
+        // O arquivo voltou gravado, mas a tarefa saiu de Feito no meio: fica no quadro, com aviso.
+        move_to(&mut t, col);
+        let _ = t.update(Msg::Archived(vec![(id, Ok(PathBuf::from(r"C:\x\tasks\arquivadas\F-1 a.md")))]));
+        assert!(t.store.as_ref().unwrap().task(id).is_some() && t.error.is_some() && t.archiving.is_empty());
+        move_to(&mut t, done);
+        let _ = t.update(Msg::Archived(vec![(id, Ok(PathBuf::from(r"C:\x\tasks\arquivadas\F-1 a (2).md")))]));
+        assert!(t.store.as_ref().unwrap().task(id).is_none());
+        assert_eq!(t.notice.as_ref().map(|n| n.0.as_str()), Some("F-1 arquivada"));
+    }
+
+    #[test]
+    fn chave_copiada_e_avisos_no_plural() {
+        let (mut t, col) = tasks();
+        let (a, b) = (new_task(&mut t, col, "a", ""), new_task(&mut t, col, "b", ""));
+        let _ = t.update(Msg::CopyKey(a));
+        assert_eq!(t.copied.map(|c| c.0), Some(a));
+        let _ = t.update(Msg::CopiedExpired);
+        assert!(t.copied.is_some(), "antes do tempo continua \"Copiada\"");
+        t.copied = std::time::Instant::now().checked_sub(COPIED_FOR).map(|at| (a, at));
+        let _ = t.update(Msg::CopiedExpired);
+        assert!(t.copied.is_none());
+        let _ = t.update(Msg::CopyKey(9999));
+        assert!(t.copied.is_none(), "tarefa que não existe: nada a copiar");
+        let done = t.store.as_ref().unwrap().active_board().unwrap().columns[2].id;
+        for id in [a, b] {
+            t.apply(Op::MoveTask { task: id, column: done, index: 0 }).0.unwrap();
+        }
+        let _ = t.update(Msg::Archived(vec![(a, Ok(PathBuf::from("a.md"))), (b, Ok(PathBuf::from("b.md")))]));
+        assert_eq!(t.notice.as_ref().map(|n| n.0.as_str()), Some("2 tarefas arquivadas"));
+        let _ = t.update(Msg::Archived(vec![(a, Err("disco cheio".into())), (b, Err("disco cheio".into()))]));
+        assert_eq!(t.error.as_ref().map(|e| e.0.as_str()), Some("Não deu para arquivar 2 tarefas (disco cheio); elas continuam no quadro"));
     }
 
     fn type_body(t: &mut Tasks, s: &str) {

@@ -44,6 +44,13 @@ pub fn web_url_ok(u: &str) -> bool {
     (lower.starts_with("https://") || lower.starts_with("http://")) && u.len() <= 2048 && !u.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
 }
 
+/// `C:\x\y.exe` → `/mnt/c/x/y.exe` (montagem padrão do WSL). `None` fora de uma unidade local. Puro.
+pub fn mnt_path(p: &Path) -> Option<String> {
+    let s = p.to_string_lossy();
+    let b = s.as_bytes();
+    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')).then(|| format!("/mnt/{}{}", (b[0] as char).to_ascii_lowercase(), s[2..].replace('\\', "/")))
+}
+
 /// Cita um argumento para que `CommandLineToArgvW` devolva exatamente `a`.
 pub fn quote_arg(a: &str) -> String {
     if !a.is_empty() && !a.contains([' ', '\t', '\n', '\x0B', '"']) {
@@ -320,7 +327,15 @@ impl Drop for Job {
 
 #[cfg(test)]
 mod tests {
-    use super::quote_arg;
+    use super::{mnt_path, quote_arg};
+    use std::path::Path;
+
+    #[test]
+    fn wsl_mount_path() {
+        assert_eq!(mnt_path(Path::new(r"C:\Users\eu\frog-statusline.exe")).as_deref(), Some("/mnt/c/Users/eu/frog-statusline.exe"));
+        assert_eq!(mnt_path(Path::new(r"D:/x")).as_deref(), Some("/mnt/d/x"));
+        assert!(mnt_path(Path::new(r"\\srv\x.exe")).is_none());
+    }
 
     #[test]
     fn quoting_matches_commandlinetoargvw_rules() {

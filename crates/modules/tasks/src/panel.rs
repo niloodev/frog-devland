@@ -16,8 +16,8 @@ const LABEL_W: f32 = 136.0;
 const PAD_X: f32 = 24.0;
 /// Largura de um dia no calendário.
 const DAY_W: f32 = 36.0;
-/// Abaixo desta largura o "segure para excluir" vira só o ícone.
-const HEAD_NARROW: f32 = 400.0;
+/// Abaixo desta largura o "segure para excluir" vira só o ícone (conta a chave F-n; o Arquivar soma em `view`).
+const HEAD_NARROW: f32 = 440.0;
 /// Id da rolagem do painel.
 pub const ID_PANEL: &str = "tasks-panel";
 
@@ -154,7 +154,7 @@ fn props<'a>(t: &'a Tasks, l: &Look, b: &'a Board, ci: usize, task: &'a Task) ->
     rows = rows.push(prop(l, icons::CALENDAR, t!("Entrega", "Due date"), due, Some(Msg::DueToggle)));
     rows = rows.push(calendar(t, l, task));
     if task.created > 0 {
-        let d = Date::from_days((task.created / 86_400) as i64);
+        let d = crate::local_date(task.created);
         rows = rows.push(prop(l, icons::INFO, t!("Criada", "Created"), ui::body(l, long(d)).color(l.text_secondary()).into(), None));
     }
     rows.into()
@@ -272,12 +272,26 @@ pub fn view<'a>(t: &'a Tasks, l: &Look, s: &'a Store, id: u64, w: f32) -> Elemen
     let col = &b.columns[ci];
     // Cabeçalho fixo: onde a tarefa está (abre o menu de status), excluir e fechar.
     let chevron = icons::icon(icons::CHEVRON_DOWN, ui::ICON_SM, l.text_secondary());
-    let where_ = button(Row::new().push(status(l, col.tone, col.name.as_str())).push(chevron).spacing(ui::GAP).align_y(Alignment::Center)).padding([4, 8]).on_press(Msg::StatusMenu).style(kit::row_style(l));
+    let where_ = button(Row::new().push(status(l, col.tone, col.name.as_str())).push(chevron).spacing(ui::GAP).align_y(Alignment::Center)).padding([ui::SPACE_XS, ui::GAP]).on_press(Msg::StatusMenu).style(kit::row_style(l));
     let close = kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::Back)), t!("Fechar", "Close"));
-    let head = Row::new()
+    // A chave (F-12): clicar copia, para colar no pedido à IA; por um instante fica "Copiada" (destaque + ✓).
+    let copied = t.copied.is_some_and(|(c, at)| c == id && at.elapsed() < ui::COPIED_FOR);
+    let face = Row::new().push(ui::caption(l, task.key()).color(if copied { l.accent } else { l.text_secondary() }).wrapping(text::Wrapping::None)).spacing(ui::SPACE_XS).align_y(Alignment::Center);
+    let face = if copied { face.push(icons::icon(icons::CHECK, ui::ICON_SM, l.accent)) } else { face };
+    let tip = if copied { t!("Copiada", "Copied") } else { t!("Copiar a chave", "Copy key") };
+    let key = kit::tip(l, button(face).padding([ui::SPACE_XS, ui::GAP]).on_press(Msg::CopyKey(id)).style(kit::row_style(l)), tip);
+    let mut head = Row::new()
+        .push(key)
         // Nome de coluna longo corta; excluir e fechar nunca saem da tela.
-        .push(container(where_).width(Length::Fill).clip(true))
-        .push(hold_delete(t, l, w < HEAD_NARROW))
+        .push(container(where_).width(Length::Fill).clip(true));
+    // Só concluídas se arquivam (saem do quadro para um `.md` na pasta de arquivadas).
+    if col.is_done() {
+        head = head.push(kit::tip(l, kit::icon_button(l, icons::PACKAGE, l.text_secondary(), Some(Msg::Archive(vec![id]))), t!("Arquivar", "Archive")));
+    }
+    // A chave e o Arquivar também pegam largura: o "segure para excluir" vira ícone antes, para o status com ⌄ caber.
+    let narrow = HEAD_NARROW + if col.is_done() { ui::CONTROL_H + ui::GAP } else { 0.0 };
+    let head = head
+        .push(hold_delete(t, l, w < narrow))
         .push(close)
         .spacing(ui::GAP)
         .align_y(Alignment::Center)

@@ -18,15 +18,15 @@ const BUBBLE_FRAC: f32 = 0.86;
 const NARROW: f32 = 460.0;
 /// O plano aberto rola dentro do cartão acima disto.
 const PLAN_MAX: f32 = 320.0;
-/// Ilha estreita: se a cena inteira (mais um respiro de lago) não cabe, o pixel cai de 6 para 4 (inteiro, nítido).
-const NARROW_PX: f32 = 4.0;
+/// Ilha estreita: se a cena inteira (mais um respiro de lago) não cabe, o pixel cai de 3 para 2 (inteiro, nítido).
+const NARROW_PX: f32 = 2.0;
 const NARROW_SLACK: f32 = 24.0;
 /// Ilha baixa: abaixo desta altura a cena fica compacta (sem as linhas de texto do céu vazio do alto), para o
 /// chat não sumir.
 const COMPACT_BELOW: f32 = 480.0;
 const COMPACT_SKIP: usize = 3;
 
-/// Como a cena cabe na ilha (`size`) com um sprite de `cols` colunas: numa ilha estreita, pixel de 4 (tudo
+/// Como a cena cabe na ilha (`size`) com um sprite de `cols` colunas: numa ilha estreita, pixel de 2 (tudo
 /// aparece, menor); numa ilha baixa, sem o céu vazio do alto (cena compacta), para o chat não sumir.
 fn fit_for(size: iced::Size, cols: usize, scale: f32) -> scene::Fit {
     scene::Fit {
@@ -755,16 +755,20 @@ pub fn view<'a>(s: &'a Swamp, l: &Look) -> Element<'a, Msg> {
                 let (x0, x1, y0, y1) = if s.sleeping { (31.0, 44.0, 16.0, 24.0) } else { (5.0, 40.0, 6.0, 30.0) };
                 let y0 = (y0 - 2.0 * fit.skip as f32).max(0.0);
                 let y1 = y1 - 2.0 * fit.skip as f32;
+                // Mesmo arredondamento do desenho (a 125%, a linha tem 6,4 DIP, não 6): o clique cai em cima do sapo.
                 let cw = scene::cell_w(fit.px, s.scale);
-                let hit = iced::widget::mouse_area(Space::new().width((x1 - x0) * cw).height((y1 - y0) * fit.px)).on_press(Msg::Pet).interaction(iced::mouse::Interaction::Pointer);
-                let over = Column::new().push(Space::new().height(4.0 + y0 * fit.px)).push(Row::new().push(Space::new().width(scene::LEFT + x0 * cw)).push(hit));
+                let ph = scene::row_h(fit.px, s.scale) / 2.0;
+                let left = scene::sprite_width(0, fit.px, s.scale);
+                let hit = iced::widget::mouse_area(Space::new().width((x1 - x0) * cw).height((y1 - y0) * ph)).on_press(Msg::Pet).interaction(iced::mouse::Interaction::Pointer);
+                let over = Column::new().push(Space::new().height(scene::top(s.scale) + y0 * ph)).push(Row::new().push(Space::new().width(left + x0 * cw)).push(hit));
                 // Dois canvas: o sapo (refeito a cada quadro) e o lago até a borda (só com tema, escala e tamanho).
                 let pal = Palette::new(s.dark, l.accent);
-                let frog = canvas(Scene { frame: f, palette: pal, cache: &s.scene, scale: s.scale, fit, hearts: &s.hearts }).width(scene::sprite_width(cols, fit.px, s.scale)).height(fit.height());
-                let pond = canvas(scene::Pond { cache: &s.pond, water: pal.water, glint: pal.glint, scale: s.scale, fit, from: cols }).width(Length::Fill).height(fit.height());
+                let h = fit.height(s.scale);
+                let frog = canvas(Scene { frame: f, palette: pal, cache: &s.scene, scale: s.scale, fit, hearts: &s.hearts, dark: s.dark }).width(scene::sprite_width(cols, fit.px, s.scale)).height(h);
+                let pond = canvas(scene::Pond { cache: &s.pond, water: pal.water, glint: pal.glint, scale: s.scale, fit, from: cols }).width(Length::Fill).height(h);
                 iced::widget::stack![Row::new().push(frog).push(pond), over].into()
             }
-            None => Space::new().height(fit.height()).into(),
+            None => Space::new().height(fit.height(s.scale)).into(),
         };
         let mut col = Column::new().push(header(s, &l, w)).push(chat_area(s, &l, w, has_text));
         // Sempre na mesma posição (vazia = 0 px): se a caixa mudasse de lugar na coluna, o iced a recriaria e o
@@ -799,7 +803,11 @@ mod tests {
         assert_eq!(fit_for(Size::new(800.0, COMPACT_BELOW - 1.0), 44, 1.0).skip, COMPACT_SKIP, "baixa: sem o céu do alto");
         assert_eq!(fit_for(Size::new(800.0, COMPACT_BELOW), 44, 1.0).skip, 0);
         let compact = Fit { px: scene::PX, skip: COMPACT_SKIP };
-        assert!(compact.height() < Fit { px: scene::PX, skip: 0 }.height(), "a compacta é mais baixa");
+        assert!(compact.height(1.0) < Fit { px: scene::PX, skip: 0 }.height(1.0), "a compacta é mais baixa");
+        // A 125% a altura acompanha as linhas arredondadas do desenho (8 px físicos por linha de 2 pixels).
+        let full = Fit { px: 3.0, skip: 0 };
+        assert_eq!(full.height(1.0), 98.0);
+        assert!((full.height(1.25) - (4.0 + 15.0 * 6.4 + 4.0)).abs() < 1e-3, "a última fileira cabe no canvas");
     }
 
     #[test]

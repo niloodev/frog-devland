@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+A tiny Wooglet, and Task Land tasks you can call by name.
+
+### Wooglet
+- **The Wooglet is tiny now**: the scene draws at half the size (3 DIP per pixel, 2 on narrow islands); the sprite itself is unchanged.
+- **Petting hearts are `<3` text** in the cheek pink, on trails that no longer run into each other when you spam pets.
+- The pond fades out more toward the island edge, so it doesn't outweigh the smaller frog.
+
+### Task Land
+- **Task keys**: every task gets a short key (`F-1`, `F-2`…) shown on the card and in the panel header (click to copy). Existing tasks are numbered in the order they were created. MCP tools accept the key wherever they take a task, and return it.
+- **Archive done tasks**: from the panel or with "Archive all" on the done column. Each one becomes a Markdown file in `tasks\arquivadas` (open it from the board menu, "Open archived"); MCP: `tasks_archive_task` and `archive_dir`.
+
 ## 1.1.0
 
 The Wooglet becomes a hand puppet.
