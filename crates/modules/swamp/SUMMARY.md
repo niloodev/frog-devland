@@ -16,7 +16,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 | `view`, `scene`, `edges` | A tela, a cena em dois canvas (o sapo, 44 × 30 px em pixel de 3, com os corações em texto `<3`: cache por quadro; o lago até a borda: cache por tema, escala e tamanho; `Fit`: pixel 2 na ilha estreita, sem o céu na ilha baixa) e as bordas do chat que esmaecem (leem a rolagem no redesenho, sem mensagem) |
 
 ### `island`
-- Falas selecionáveis: `Msg::Select(SelKey, Action)` (só seleção; a fala clicada pede o teclado e `keyboard_lost` solta o foco); falas do Wooglet refeitas por linha no stream (`stream_wait`), as do usuário por índice só se o texto ainda bate. Sessão sob demanda (`want`), a do dia (`sessao.json`), identificada só pela geração; `claude.exe` achado no `devland-io`. Deltas juntados por lote.
+- Falas selecionáveis: `Msg::Select(SelKey, Action)` (só seleção; a fala clicada pede o teclado e `keyboard_lost` solta o foco); a fala do Wooglet sendo escrita é refeita por linha (`stream_wait`) e, ao acabar, inteira na hora (o turno pode seguir), as do usuário por índice só se o texto ainda bate. Sessão sob demanda (`want`), a do dia (`sessao.json`), identificada só pela geração; `claude.exe` achado no `devland-io`. Deltas juntados por lote.
 - Relógio `devland-swamp-clock` dorme até o prazo (prazo igual não é reenviado); barra no passo próprio (ADR 0004); oculta, só o prazo do sono (20 min, com o diário antes).
 - Fim de turno: sai a fila, o plano "com edições automáticas" volta ao Padrão, a recarga pedida por um Desfazer acontece.
 - Comandos de tela nativos (`NATIVE`: `/model`, `/mcp`, `/status`…; `TERMINAL_ONLY` avisam); carinho (`Msg::Pet`); Desfazer (`Msg::UndoRules` → `remove_rules` no `settings.local.json` do lar + `reload_session`).

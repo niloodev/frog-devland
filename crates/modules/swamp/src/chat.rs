@@ -565,6 +565,14 @@ impl Chat {
         })
     }
 
+    /// O id da fala que ainda está sendo escrita.
+    pub fn writing_id(&self) -> Option<u64> {
+        match self.items.get(self.writing?) {
+            Some(Item::Woo { id, .. }) => Some(*id),
+            _ => None,
+        }
+    }
+
     /// Aviso de informação da ilha (resposta de um comando nativo, como o `/status`).
     pub fn info(&mut self, title: &str, text: &str) {
         self.notice(Tone::Info, title, text);

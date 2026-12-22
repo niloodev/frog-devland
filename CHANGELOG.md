@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+The Wooglet finishes its sentences.
+
+### Fixed
+- **Speech between commands is no longer cut**: what the Wooglet says before running a tool shows in full as soon as it is said, instead of stopping mid-word until the whole turn ended. The same goes for a sentence interrupted by the session closing.
+
 ## 1.2.1
 
 Closing the app no longer leaves its Docker watcher running, and a stuck WSL no longer holds up the Agent Land.

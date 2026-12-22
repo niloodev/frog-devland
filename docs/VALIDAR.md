@@ -1,5 +1,9 @@
 # Validação visual (acumulada)
 
+## 1.2.2: fala do Wooglet entre comandos (2026-12-22)
+Conferido por teste (sem mudança de layout). Com o app rodando:
+- [ ] **Fala no meio do turno**: num pedido com várias ferramentas, o que ele diz entre os comandos aparece inteiro antes de o turno acabar.
+
 ## 1.2.1: registrar agente e processos órfãos (2026-12-22)
 Conferido por captura (`docker-win` e `pseudo`, ilha normal e com 2 colunas). Com o app rodando:
 - [ ] **Registrar de novo** (Opções › Agentes): depois de registrar, o rótulo fica numa linha só, também com a ilha estreita; ali o "Registrado" vira um ✓ com dica.

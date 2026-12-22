@@ -686,8 +686,8 @@ impl Swamp {
     }
 
     /// Falas novas ou que cresceram são refeitas inteiras (no stream, a cada linha nova ou a cada `STREAM_STEP`
-    /// bytes, proporcional ao tamanho; no fim do turno, com tudo). Só a última fala cresce: varre de trás até
-    /// achar uma já em dia.
+    /// bytes, proporcional ao tamanho; quando a fala acaba, com tudo, mesmo com o turno seguindo). Só a última
+    /// fala cresce: varre de trás até achar uma já em dia.
     fn sync_md(&mut self) {
         // O histórico podou: o Markdown fica só para as falas que a tela ainda pode mostrar (os últimos `SHOWN`).
         // Até a próxima poda ele volta a crescer um pouco (no máximo o que a poda tira, ~50 falas).
@@ -697,13 +697,14 @@ impl Swamp {
                 self.md.retain(|id, _| *id >= first);
             }
         }
+        let writing = self.chat.writing_id();
         for item in self.chat.items.iter().rev() {
             let Item::Woo { id, text } = item else { continue };
             match self.md.get_mut(id) {
                 Some(m) if m.len == text.len() => break,
-                // Durante o stream, refaz a fala a cada linha nova ou a cada ~160 bytes (não a cada token); o fim
-                // do turno (busy desliga) refaz com tudo.
-                Some(m) if self.chat.busy && stream_wait(m.len, text) => break,
+                // Enquanto é escrita, refaz a fala a cada linha nova ou a cada ~160 bytes (não a cada token). Não
+                // para aqui: a anterior pode estar atrasada.
+                Some(m) if writing == Some(*id) && stream_wait(m.len, text) => {}
                 Some(m) => {
                     m.sel = crate::selectable::Sel::markdown(text);
                     m.len = text.len();
@@ -1115,6 +1116,8 @@ impl Swamp {
                 self.want = false;
                 self.bar_since = None;
                 self.chat.abort_running();
+                // A fala cortada pela queda aparece até onde chegou.
+                self.sync_md();
                 self.picks.clear();
                 if self.going_to_sleep {
                     self.fall_asleep();
@@ -1987,6 +1990,38 @@ mod tests {
         assert_eq!(s.sel_of(id).unwrap().content.text().trim_end(), "Olá", "o pedaço sem linha nova espera");
         event(&mut s, result());
         assert_eq!(s.sel_of(id).unwrap().content.text().trim_end(), "Olá mundo", "o fim do turno refaz com tudo");
+    }
+
+    #[test]
+    fn fala_entre_comandos_aparece_inteira_sem_esperar_o_fim_do_turno() {
+        use super::Swamp;
+        let tool = |id: &str| serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": "Read", "input": {}}]}});
+        let said = |t: &str| serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}});
+        let shown = |s: &Swamp| -> Vec<String> {
+            let ids = s.chat.items.iter().filter_map(|i| if let crate::chat::Item::Woo { id, .. } = i { Some(*id) } else { None });
+            ids.map(|id| s.sel_of(id).expect("fala na tela").content.text().trim_end().to_string()).collect()
+        };
+        let mut s = Swamp::default();
+        s.chat.user("lança");
+        event(&mut s, delta("Os dois rascunhos bat"));
+        event(&mut s, delta("em com o pedido."));
+        assert_eq!(shown(&s), ["Os dois rascunhos bat"], "ainda escrevendo: o pedaço espera");
+        event(&mut s, said("Os dois rascunhos batem com o pedido."));
+        event(&mut s, tool("t1"));
+        assert_eq!(shown(&s), ["Os dois rascunhos batem com o pedido."], "a fala acabou, o turno não");
+        // A fala seguinte, em dia, não esconde uma anterior atrasada.
+        s.md.values_mut().for_each(|m| (m.len, m.sel) = (2, crate::selectable::Sel::markdown("Os")));
+        event(&mut s, delta("Pronto"));
+        event(&mut s, delta("!"));
+        assert_eq!(shown(&s), ["Os dois rascunhos batem com o pedido.", "Pronto"]);
+        event(&mut s, result());
+        assert_eq!(shown(&s), ["Os dois rascunhos batem com o pedido.", "Pronto!"]);
+        // A sessão caiu no meio da fala: aparece até onde chegou.
+        s.chat.user("e agora?");
+        event(&mut s, delta("Vou "));
+        event(&mut s, delta("olhar"));
+        let _ = s.update(super::Msg::Session(crate::session::Out::Exited(None)));
+        assert_eq!(shown(&s).last().map(String::as_str), Some("Vou olhar"));
     }
 
     #[test]
