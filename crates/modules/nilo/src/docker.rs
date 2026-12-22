@@ -288,10 +288,15 @@ pub fn parse_line(line: &str) -> Option<Container> {
     Some(Container { id, name, image, state, status, ports, project })
 }
 
+/// Prazo do `docker ps` (WSL ou Docker travado).
+const LIST_LIMIT: Duration = Duration::from_secs(30);
+
 /// `docker ps -a`.
 fn list(cmd: &Cmd) -> Result<Vec<Container>, Error> {
     let argv = cmd.argv(&["ps", "-a", "--no-trunc", "--format", FORMAT]);
-    let (ok, out, err) = frog_devland_win::launch::output(&cmd.exe, &argv.iter().map(String::as_str).collect::<Vec<_>>(), OUT_MAX).map_err(|e| Error::Other(e.to_string()))?;
+    let (ok, out, err) = frog_devland_win::launch::output_timeout(&cmd.exe, &argv.iter().map(String::as_str).collect::<Vec<_>>(), OUT_MAX, Some(LIST_LIMIT)).map_err(|e| {
+        Error::Other(if e.kind() == std::io::ErrorKind::TimedOut { t!("o Docker não respondeu a tempo", "Docker didn't respond in time").into() } else { e.to_string() })
+    })?;
     if !ok {
         let msg = decode(&err);
         let msg = if msg.trim().is_empty() { decode(&out) } else { msg };
@@ -315,16 +320,21 @@ fn order(v: &mut [Container]) {
     });
 }
 
+/// O `docker events` e o job dele (se o app cair, o Windows fecha o job e encerra a árvore).
+type Running = (std::process::Child, Option<frog_devland_win::launch::Job>);
+
 /// Mata o `docker events` quando a assinatura cai (WSL desligou, ilha fechou, nova geração).
 struct Guard {
-    child: Arc<Mutex<Option<std::process::Child>>>,
+    child: Arc<Mutex<Option<Running>>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(mut c) = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        if let Some((mut c, job)) = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            // O `wsl.exe` abre outro `wsl.exe`: o job leva os dois.
+            drop(job);
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -351,7 +361,7 @@ fn watch(key: &(Cmd, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
                 "event=unpause", "--filter", "event=rename", "--filter", "event=destroy", "--format", "{{.Action}}",
             ]);
             let args: Vec<&str> = argv.iter().map(String::as_str).collect();
-            let mut child = match frog_devland_win::launch::spawn_piped(&cmd.exe, &args) {
+            let (mut child, job) = match frog_devland_win::launch::spawn_piped(&cmd.exe, &args) {
                 Ok(c) => c,
                 Err(e) => {
                     send(Msg::Listed(Err(Error::Other(e.to_string()))));
@@ -366,7 +376,7 @@ fn watch(key: &(Cmd, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
                     let _ = child.wait();
                     return;
                 }
-                *s = Some(child);
+                *s = Some((child, job));
             }
             // Leitor bloqueante → "sujo" (canal de 1); esta thread agrupa a rajada e relista.
             let (ltx, lrx) = std::sync::mpsc::sync_channel::<()>(1);
@@ -389,7 +399,7 @@ fn watch(key: &(Cmd, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
             if reader.is_err() {
                 return;
             }
-            let alive = || slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+            let alive = || slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut().is_some_and(|(c, _)| matches!(c.try_wait(), Ok(None)));
             while lrx.recv().is_ok() {
                 // Agrupa a rajada, mas não adia a lista mais que `DEBOUNCE_MAX` (crash-loop contínuo).
                 let first = Instant::now();

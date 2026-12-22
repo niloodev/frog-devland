@@ -198,7 +198,7 @@ impl Nilo {
             col = col.push(field(t!("Portas", "Ports"), chips.wrap().into()));
         }
         // Ações: logs (Windows Terminal) e reiniciar.
-        let act = |i: Icon, label: &'static str, a: docker::Action| action(l, i, label, Some(Msg::Docker(docker::Msg::Act(a, c.id.clone()))), false).width(kit::BUTTON_W + 16.0);
+        let act = |i: Icon, label: &'static str, a: docker::Action| action(l, i, label, Some(Msg::Docker(docker::Msg::Act(a, c.id.clone()))), false).width(kit::BUTTON_MID_W);
         let mut btns = Row::new().push(act(icons::DOC, "Logs", docker::Action::Logs)).spacing(ui::GAP);
         if c.running() {
             btns = btns.push(act(icons::RESTART, t!("Reiniciar", "Restart"), docker::Action::Restart));
@@ -282,7 +282,7 @@ impl Nilo {
         let (win, wsl) = (projects::has(&self.cfg, Side::Windows), projects::has(&self.cfg, Side::Wsl));
         if !win && !wsl {
             let head = kit::header(l, icons::LIBRARY, t!("Projetos", "Projects"), None, None);
-            return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, t!("Nenhuma pasta configurada", "No folders set"), ui::caption(l, t!("Escolha em Opções › Pastas.", "Choose them in Options › Folders.")).into(), Some(action(l, icons::SETTINGS, t!("Opções", "Options"), Some(Msg::Tab(crate::Tab::Options)), false).width(kit::BUTTON_W).into()))], self.stretch)];
+            return vec![kit::panel_ext(l, head, vec![kit::notice(l, icons::WARNING, t!("Nenhuma pasta configurada", "No folders set"), ui::caption(l, t!("Escolha em Opções › Pastas.", "Choose them in Options › Folders.")).into(), Some(action(l, icons::SETTINGS, t!("Opções", "Options"), Some(Msg::Tab(crate::Tab::Options)), false).width(kit::BUTTON_MID_W).into()))], self.stretch)];
         }
         let usable = !projects::needs_wsl(&self.cfg, p.side) || self.wsl_ready();
         let pm = |m: projects::Msg| Msg::Projects(m);

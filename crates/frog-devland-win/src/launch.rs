@@ -136,6 +136,8 @@ pub fn launch(t: &Target) -> windows::core::Result<()> {
         }
         _ => return Err(invalid()),
     };
+    // Navegador e Explorer também não herdam a pasta do app.
+    let dir = if dir.is_empty() { neutral_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default() } else { dir };
     // NUL interno cortaria a string no Win32 (ex.: "x.bat\0.exe" passaria pelo filtro).
     if [&file, &params, &dir].iter().any(|s| s.contains('\0')) {
         return Err(invalid());
@@ -148,7 +150,7 @@ pub fn launch(t: &Target) -> windows::core::Result<()> {
         lpVerb: verb,
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: opt(&params),
-        // Diretório de trabalho = pasta do exe (como o Explorer), não o do Frog Devland.
+        // Diretório de trabalho = pasta do exe (como o Explorer) ou a neutra, nunca o do Frog Devland.
         lpDirectory: opt(&dir),
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
@@ -158,8 +160,15 @@ pub fn launch(t: &Target) -> windows::core::Result<()> {
     unsafe { ShellExecuteExW(&mut info) }
 }
 
+/// Pasta de trabalho dos filhos (`%LOCALAPPDATA%\<app>\run`, criada vazia): a do app ficaria presa enquanto
+/// eles vivem, e no `%TEMP%` um `compose.yaml` ou `.mcp.json` perdido seria lido. Sem ela, a do usuário.
+fn neutral_dir() -> Option<PathBuf> {
+    let run = crate::app::local_dir().map(|d| d.join("run")).filter(|d| std::fs::create_dir_all(d).is_ok());
+    run.or_else(|| crate::system::user_profile().map(Path::to_path_buf))
+}
+
 /// Roda `exe args…` sem janela (console oculto, `CREATE_NO_WINDOW`) e não espera. Só `.exe` absoluto
-/// e local; argv citado por [`quote_arg`] (sem shell).
+/// e local; argv citado por [`quote_arg`] (sem shell). Fora de job, em [`neutral_dir`]: pode viver mais que o app.
 pub fn run_hidden(exe: &Path, args: &[&str]) -> windows::core::Result<()> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW};
@@ -173,6 +182,7 @@ pub fn run_hidden(exe: &Path, args: &[&str]) -> windows::core::Result<()> {
     }
     let app = wide(&exe_s);
     let mut line = wide(&cmd);
+    let dir = neutral_dir().map(|d| wide(&d.to_string_lossy()));
     let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
     let mut pi = PROCESS_INFORMATION::default();
     // SAFETY: strings UTF-16 terminadas em 0 vivas durante a chamada (a linha é mutável, como a API
@@ -186,7 +196,7 @@ pub fn run_hidden(exe: &Path, args: &[&str]) -> windows::core::Result<()> {
             false,
             CREATE_NO_WINDOW,
             None,
-            None,
+            dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
             &si,
             &mut pi,
         )?;
@@ -196,7 +206,7 @@ pub fn run_hidden(exe: &Path, args: &[&str]) -> windows::core::Result<()> {
     Ok(())
 }
 
-/// `Command` sem janela de console, stdin nulo; só `.exe` absoluto e local (argv sem shell).
+/// `Command` sem janela de console, stdin nulo, em [`neutral_dir`]; só `.exe` absoluto e local (argv sem shell).
 fn hidden_command(exe: &Path, args: &[&str]) -> std::io::Result<std::process::Command> {
     use std::os::windows::process::CommandExt;
     if !path_ok(exe) || args.iter().any(|a| a.contains('\0')) {
@@ -204,6 +214,9 @@ fn hidden_command(exe: &Path, args: &[&str]) -> std::io::Result<std::process::Co
     }
     let mut c = std::process::Command::new(exe);
     c.args(args).stdin(std::process::Stdio::null()).creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
+    if let Some(d) = neutral_dir() {
+        c.current_dir(d);
+    }
     Ok(c)
 }
 
@@ -213,23 +226,30 @@ pub fn output(exe: &Path, args: &[&str], max: usize) -> std::io::Result<(bool, V
     output_timeout(exe, args, max, None)
 }
 
-/// Como [`output`], mas mata o processo se passar de `limit` (erro `TimedOut`). Vigia numa thread que
-/// dorme até o prazo ou o fim (sem laço de espera).
+/// Como [`output`], mas encerra o processo e os filhos dele se passar de `limit` (erro `TimedOut`) ou se o
+/// app cair antes. Vigia numa thread que dorme até o prazo ou o fim (sem laço de espera).
 pub fn output_timeout(exe: &Path, args: &[&str], max: usize, limit: Option<std::time::Duration>) -> std::io::Result<(bool, Vec<u8>, Vec<u8>)> {
     use std::io::Read;
     use std::process::Stdio;
     use std::sync::{Arc, Mutex, atomic::AtomicBool, atomic::Ordering};
-    let mut child = hidden_command(exe, args)?.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut cmd = hidden_command(exe, args)?;
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Com prazo, num job: o `wsl.exe` abre outro `wsl.exe`, que seguraria o pipe se só o primeiro morresse.
+    let (mut child, job) = if limit.is_some() { spawn_contained(cmd)? } else { (cmd.spawn()?, None) };
+    let job = Arc::new(job);
     let err = child.stderr.take();
     let stdout = child.stdout.take();
     let child = Arc::new(Mutex::new(child));
     let expired = Arc::new(AtomicBool::new(false));
     let (done, wait) = std::sync::mpsc::channel::<()>();
     if let Some(limit) = limit {
-        let (c, x) = (Arc::clone(&child), Arc::clone(&expired));
+        let (c, x, j) = (Arc::clone(&child), Arc::clone(&expired), Arc::clone(&job));
         let _ = std::thread::Builder::new().name("devland-deadline".into()).stack_size(64 * 1024).spawn(move || {
             if wait.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                 x.store(true, Ordering::SeqCst);
+                if let Some(j) = j.as_ref() {
+                    j.terminate();
+                }
                 if let Ok(mut c) = c.lock() {
                     let _ = c.kill();
                 }
@@ -252,18 +272,63 @@ pub fn output_timeout(exe: &Path, args: &[&str], max: usize, limit: Option<std::
     }
     // stdout fechou: o processo está saindo; o vigia só mata se o prazo vencer antes disto.
     let status = child.lock().map_err(|_| std::io::Error::other("lock"))?.wait();
-    let _ = done.send(());
     let err = errt.ok().and_then(|t| t.join().ok()).unwrap_or_default();
+    let _ = done.send(());
     if expired.load(Ordering::SeqCst) {
         return Err(std::io::ErrorKind::TimedOut.into());
+    }
+    // Terminou no prazo: o que ele deixou rodando de propósito segue vivo.
+    if let Some(j) = job.as_ref() {
+        j.release();
     }
     Ok((status?.success(), out, err))
 }
 
 /// Inicia `exe args…` sem janela com stdout em pipe (stderr nulo), para fluxos longos (ex.:
-/// `docker events`). Quem chama mata o processo ao terminar.
-pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<std::process::Child> {
-    hidden_command(exe, args)?.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn()
+/// `docker events`), dentro de um [`Job`] próprio: soltar o `Job` (ou o app cair) encerra a árvore inteira.
+/// `None` = sem job: quem chama mata o filho.
+pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<(std::process::Child, Option<Job>)> {
+    let mut c = hidden_command(exe, args)?;
+    c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    spawn_contained(c)
+}
+
+/// Inicia `c` (sem janela) já dentro de um [`Job`]: nasce suspenso, entra no job e só então roda, para nenhum
+/// neto escapar. `None` = sem job (o Windows recusou): roda assim mesmo.
+fn spawn_contained(mut c: std::process::Command) -> std::io::Result<(std::process::Child, Option<Job>)> {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+    let mut child = c.creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0).spawn()?;
+    let job = Job::new().and_then(|j| j.assign(&child).map(|()| j)).inspect_err(|e| eprintln!("[frog-devland] job do filho: {e}")).ok();
+    if let Err(e) = resume(child.id()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e.into());
+    }
+    Ok((child, job))
+}
+
+/// Solta a thread de um processo recém-criado suspenso (o `std` não expõe o handle dela; só existe uma).
+fn resume(pid: u32) -> windows::core::Result<()> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next};
+    use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    let mut e = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+    // SAFETY: `e` local com `dwSize` correto; o snapshot e a thread são nossos e fechados aqui. O PID não é
+    // reciclado: quem chama mantém o `Child` (e o handle do processo) aberto.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?;
+        let mut more = Thread32First(snap, &mut e);
+        while more.is_ok() && e.th32OwnerProcessID != pid {
+            more = Thread32Next(snap, &mut e);
+        }
+        let _ = CloseHandle(snap);
+        more?;
+        let thread = OpenThread(THREAD_SUSPEND_RESUME, false, e.th32ThreadID)?;
+        let r = if ResumeThread(thread) == u32::MAX { Err(windows::core::Error::from_thread()) } else { Ok(()) };
+        let _ = CloseHandle(thread);
+        r
+    }
 }
 
 /// Filho sem janela, stdin/stdout em pipe, em `cwd` e sem as variáveis `remove_env`, dentro de um [`Job`]
@@ -275,11 +340,7 @@ pub fn spawn_duplex(exe: &Path, args: &[&str], cwd: &Path, remove_env: &[&str]) 
     for k in remove_env {
         c.env_remove(k);
     }
-    let child = c.spawn()?;
-    // Janela curta entre o spawn e a entrada no job (fechá-la pediria CREATE_SUSPENDED + o handle da
-    // thread principal, que o `std` não expõe); o claude só cria filhos depois de ler o stdin.
-    let job = Job::new().and_then(|j| j.assign(&child).map(|()| j)).ok();
-    Ok((child, job))
+    spawn_contained(c)
 }
 
 /// Job do Windows com `KILL_ON_JOB_CLOSE`: fechar o handle (soltar, ou o processo do app terminar, até por
@@ -289,16 +350,27 @@ pub struct Job(isize);
 
 impl Job {
     fn new() -> windows::core::Result<Job> {
-        use windows::Win32::System::JobObjects::{CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
+        use windows::Win32::System::JobObjects::{CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
         // SAFETY: cria um job sem nome e sem segurança especial; o handle é nosso (fechado no `Drop`).
         let h = unsafe { CreateJobObjectW(None, None) }?;
+        // Se falhar, `job` cai no `Drop` e o handle é fechado.
         let job = Job(h.0 as isize);
-        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: `info` é a struct certa para `JobObjectExtendedLimitInformation`, com o tamanho dela; se
-        // falhar, `job` cai no `Drop` e o handle é fechado.
-        unsafe { SetInformationJobObject(job.handle(), JobObjectExtendedLimitInformation, (&raw const info).cast(), std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32) }?;
+        job.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
         Ok(job)
+    }
+
+    fn limit(&self, flags: windows::Win32::System::JobObjects::JOB_OBJECT_LIMIT) -> windows::core::Result<()> {
+        use windows::Win32::System::JobObjects::{JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = flags;
+        // SAFETY: `info` é a struct certa para `JobObjectExtendedLimitInformation`, com o tamanho dela; o
+        // handle do job é nosso e vivo.
+        unsafe { SetInformationJobObject(self.handle(), JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32) }
+    }
+
+    /// Soltar o job deixa de encerrar os processos dele.
+    fn release(&self) {
+        let _ = self.limit(windows::Win32::System::JobObjects::JOB_OBJECT_LIMIT(0));
     }
 
     fn handle(&self) -> windows::Win32::Foundation::HANDLE {
@@ -327,8 +399,50 @@ impl Drop for Job {
 
 #[cfg(test)]
 mod tests {
-    use super::{mnt_path, quote_arg};
-    use std::path::Path;
+    use super::{mnt_path, neutral_dir, output, output_timeout, quote_arg, spawn_piped};
+    use std::io::Read;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    /// `cmd.exe` só nos testes: um pai que abre um neto (`ping`) com o mesmo stdout, como o `wsl.exe`.
+    fn cmd() -> PathBuf {
+        PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join(r"System32\cmd.exe")
+    }
+    const NETO: [&str; 3] = ["/d", "/c", "ping -n 30 127.0.0.1"];
+
+    #[test]
+    fn dropping_the_job_kills_the_grandchild() {
+        let (mut child, job) = spawn_piped(&cmd(), &NETO).expect("spawn");
+        let mut out = child.stdout.take().expect("stdout");
+        out.read_exact(&mut [0u8; 8]).expect("o neto escreveu");
+        let t = Instant::now();
+        drop(job.expect("job"));
+        // Fim do pipe = ninguém mais o segura, nem o neto.
+        out.read_to_end(&mut Vec::new()).expect("fim");
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn deadline_kills_the_grandchild() {
+        let t = Instant::now();
+        let e = output_timeout(&cmd(), &NETO, 4096, Some(Duration::from_secs(1))).expect_err("prazo");
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn children_run_outside_the_app_folder() {
+        for limit in [None, Some(Duration::from_secs(20))] {
+            // `/u`: UTF-16 no pipe (na página OEM, um usuário com acento sairia errado).
+            let args = ["/d", "/u", "/c", "cd"];
+            let (ok, out, _) = if limit.is_some() { output_timeout(&cmd(), &args, 4096, limit) } else { output(&cmd(), &args, 4096) }.expect("cd");
+            let wide: Vec<u16> = out.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+            let dir = PathBuf::from(String::from_utf16_lossy(&wide).trim());
+            assert!(ok);
+            assert_eq!(dir.canonicalize().ok(), neutral_dir().and_then(|d| d.canonicalize().ok()));
+        }
+    }
 
     #[test]
     fn wsl_mount_path() {

@@ -18,8 +18,8 @@ const VALUE_W: f32 = ui::METRIC_VALUE_W;
 const INDENT: f32 = ui::LIST_LEAD + ui::PAD;
 /// Altura de uma linha de legenda (`CAPTION`).
 const CAPTION_H: f32 = ui::CAPTION.1;
-/// Largura dos botões da confirmação (ícone + rótulo cabem sem apertar).
-const CONFIRM_W: f32 = kit::BUTTON_W + 16.0;
+/// Largura dos botões de ligar e da confirmação (ícone + "Turn on" cabem sem cortar).
+const CONFIRM_W: f32 = kit::BUTTON_MID_W;
 
 fn one_line<'a>(t: iced::widget::Text<'a>) -> Element<'a, Msg> {
     container(t.wrapping(Wrapping::None)).width(Length::Fill).clip(true).into()
@@ -164,7 +164,7 @@ fn turn_on_notice<'a>(c: &'a Claude, l: &Look, other: &'a Line, wsl_only: bool) 
         ),
         _ => (t!("Ligar a status line", "Turn on the status line"), t!("Os limites vêm da status line do Claude Code.", "Limits come from the Claude Code status line.")),
     };
-    kit::notice(l, icons::INFO, title, ui::caption(l, desc).into(), Some(kit::action(l, icons::PLAY, t!("Ligar", "Turn on"), Some(Msg::AskTurnOn), true).width(kit::BUTTON_W).into()))
+    kit::notice(l, icons::INFO, title, ui::caption(l, desc).into(), Some(kit::action(l, icons::PLAY, t!("Ligar", "Turn on"), Some(Msg::AskTurnOn), true).width(CONFIRM_W).into()))
 }
 
 fn limits_body<'a>(c: &'a Claude, l: &Look, now: i64) -> Vec<Element<'a, Msg>> {

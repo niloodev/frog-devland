@@ -1,5 +1,10 @@
 # Validação visual (acumulada)
 
+## 1.2.1: registrar agente e processos órfãos (2026-12-22)
+Conferido por captura (`docker-win` e `pseudo`, ilha normal e com 2 colunas). Com o app rodando:
+- [ ] **Registrar de novo** (Opções › Agentes): depois de registrar, o rótulo fica numa linha só, também com a ilha estreita; ali o "Registrado" vira um ✓ com dica.
+- [ ] **Fechar o app** (e também encerrar pelo Gerenciador de Tarefas): com a aba Docker em uso, nenhum `docker events` sobra e a pasta da versão pode ser apagada.
+
 ## Wooglet pequenininho e corações `<3` (2026-12-18)
 Conferido por captura (`scripts/visual-check.ps1`, cenário base; o passo 00 da Swamp mostra uma amostra de corações): só as telas da Swamp Land mudaram. Com o app rodando:
 - [ ] **Tamanho**: o sapo na metade do tamanho de antes, nítido (sem fresta entre pixels) a 100%, 125% e 150%, no escuro e no claro.

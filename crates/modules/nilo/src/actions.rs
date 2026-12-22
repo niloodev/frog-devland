@@ -44,15 +44,14 @@ pub fn wsl_exe() -> Option<PathBuf> {
     frog_devland_win::system::windows_dir().map(|d| d.join(r"System32\wsl.exe"))
 }
 
-/// A distro está rodando (`wsl --list --running --quiet`, que não liga nada). Bloqueia: fora da UI.
-pub fn distro_running(distro: &str) -> bool {
-    distro_running_checked(distro).unwrap_or(false)
-}
+/// Prazo das consultas curtas ao `wsl.exe`: com o WSL travado, quem espera (ex.: as sessões do Agent Land) segue.
+const WSL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Como [`distro_running`], mas `None` quando o `wsl` não respondeu (quem precisa de certeza trata como rodando).
+/// A distro está rodando (`wsl --list --running --quiet`, que não liga nada). `None` = o `wsl` não respondeu
+/// em [`WSL_LIMIT`]. Bloqueia: fora da UI.
 pub fn distro_running_checked(distro: &str) -> Option<bool> {
     let wsl = wsl_exe()?;
-    let (_, out, _) = launch::output(&wsl, &["--list", "--running", "--quiet"], 64 * 1024).ok()?;
+    let (_, out, _) = launch::output_timeout(&wsl, &["--list", "--running", "--quiet"], 64 * 1024, Some(WSL_LIMIT)).ok()?;
     Some(running_in(&crate::docker::decode(&out), distro))
 }
 
@@ -60,7 +59,7 @@ pub fn distro_running_checked(distro: &str) -> Option<bool> {
 /// rodando (o comando a ligaria). Bloqueia: fora da UI.
 pub fn wsl_home(distro: &str) -> Option<String> {
     let wsl = wsl_exe()?;
-    let (ok, out, _) = launch::output(&wsl, &["-d", distro, "--exec", "printenv", "HOME"], 4096).ok()?;
+    let (ok, out, _) = launch::output_timeout(&wsl, &["-d", distro, "--exec", "printenv", "HOME"], 4096, Some(WSL_LIMIT)).ok()?;
     let h = String::from_utf8(out).ok()?.trim().to_owned();
     let safe = h.starts_with('/') && h.len() <= 256 && !h.split('/').any(|p| p == "..") && h.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
     (ok && safe).then_some(h)
@@ -147,12 +146,12 @@ pub(crate) fn wt_args(r: &Run) -> Option<Vec<String>> {
 /// `CREATE_NEW_CONSOLE`: o filho ganha um console próprio (sem o Windows Terminal).
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
-/// Console novo rodando `exe args…` na pasta `dir`, sem shell (só monta; não executa). Puro.
+/// Console novo rodando `exe args…` na pasta `dir` (sem ela, a do usuário: a do app ficaria presa), sem shell (só monta; não executa). Puro.
 pub(crate) fn console_command(exe: &Path, args: &[String], dir: Option<&Path>) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     let mut c = std::process::Command::new(exe);
     c.args(args).creation_flags(CREATE_NEW_CONSOLE);
-    if let Some(d) = dir {
+    if let Some(d) = dir.or(frog_devland_win::system::user_profile()) {
         c.current_dir(d);
     }
     c
@@ -225,6 +224,9 @@ pub(crate) fn open_mintty(mintty: &Path) -> Result<(), String> {
     }
     let mut c = std::process::Command::new(mintty);
     c.args(["-t", "MSYS2", "/usr/bin/bash", "--login"]).env("MSYSTEM", "MSYS").env_remove("CHERE_INVOKING");
+    if let Some(d) = frog_devland_win::system::user_profile() {
+        c.current_dir(d);
+    }
     c.spawn().map(drop).map_err(|e| fmt(t!("Não deu para abrir {}: {}", "Couldn't open {}: {}"), &[&short(mintty), &e]))
 }
 
@@ -509,7 +511,7 @@ mod tests {
         assert_eq!(c.get_program(), r"C:\Windows\System32\wsl.exe");
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["-d", "Ubuntu", "a \"b\""], "argv como veio (sem shell)");
         assert_eq!(c.get_current_dir(), Some(Path::new(r"C:\p")));
-        assert!(console_command(Path::new(r"C:\x.exe"), &[], None).get_current_dir().is_none());
+        assert_eq!(console_command(Path::new(r"C:\x.exe"), &[], None).get_current_dir(), frog_devland_win::system::user_profile(), "nunca a pasta do app");
     }
 
     #[test]

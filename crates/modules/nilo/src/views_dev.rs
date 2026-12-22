@@ -23,6 +23,28 @@ const SELECT_W: f32 = 148.0;
 const USAGE_W: f32 = 108.0;
 /// Largura da janela (DIP) a partir da qual as grades têm 2 colunas.
 const GRID_2_COLS: f32 = 560.0;
+/// Botão de registrar um agente: cabe "Registrar de novo" com o ícone, numa linha.
+const REGISTER_W: f32 = 168.0;
+/// Largura da janela (DIP) a partir da qual o resultado do registro cabe por extenso ao lado do botão.
+const REGISTER_NOTE_MIN: f32 = 480.0;
+
+/// Quantos caracteres de legenda cabem ao lado do botão de registrar numa ilha de largura `w`. Puro.
+fn register_note_chars(w: f32) -> usize {
+    /// Trilho, margens, nome do agente, bolinha e respiros.
+    const TAKEN: f32 = 226.0;
+    const CHAR_W: f32 = 6.5;
+    if w <= 0.0 { 40 } else { ((w - TAKEN - REGISTER_W) / CHAR_W).max(8.0) as usize }
+}
+
+/// 1ª linha de `s` em até `max` caracteres, com "…" se algo ficou de fora. Puro.
+fn cut(s: &str, max: usize) -> String {
+    let line = s.lines().next().unwrap_or_default();
+    if line.len() == s.len() && s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let head: String = line.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", head.trim_end())
+}
 
 fn one_line<'a>(t: iced::widget::Text<'a>) -> Element<'a, Msg> {
     container(t.wrapping(Wrapping::None)).width(Length::Fill).clip(true).into()
@@ -271,25 +293,33 @@ impl Nilo {
             (None, _) if kind == agents::Kind::Codex => return None,
             (None, _) if o.loading => one_line(ui::caption(l, t!("Procurando o claude.exe…", "Looking for claude.exe…")).color(l.text_secondary())),
             (None, _) => one_line(ui::caption(l, t!("claude.exe não encontrado", "claude.exe not found")).color(l.text_secondary())),
-            (Some(_), Some(k)) if k == kind => ui::caption(l, t!("Registrando…", "Registering…")).color(l.text_secondary()).into(),
             (Some(exe), busy) => {
                 // Um registro por vez (os dois CLIs mexem em arquivos do usuário).
                 let press = busy.is_none().then(|| Msg::Options(options::Msg::RegisterMcp(kind, exe.clone(), port)));
                 let done = matches!(o.registered[options::kind_index(kind)], Some(Ok(())));
-                let label = if done { t!("Registrar de novo", "Register again") } else { t!("Registrar", "Register") };
-                // Neutro (não é a ação principal da tela); largura fixa nos dois rótulos (o botão não muda de tamanho).
-                let b = action(l, icons::ADD, label, press, false).width(kit::BUTTON_WIDE_W);
+                let label = if busy == Some(kind) {
+                    t!("Registrando…", "Registering…")
+                } else if done {
+                    t!("Registrar de novo", "Register again")
+                } else {
+                    t!("Registrar", "Register")
+                };
+                // Neutro (não é a ação principal da tela); largura fixa em todos os rótulos (o botão não muda de tamanho).
+                let b = action(l, icons::ADD, label, press, false).width(REGISTER_W);
+                // Ilha estreita: só o ícone do resultado, com o texto na dica (o botão nunca aperta).
+                let narrow = self.width > 0.0 && self.width < REGISTER_NOTE_MIN;
+                let icon = |i, c| container(icons::icon(i, ui::ICON, c)).center_x(kit::ICON_BUTTON).center_y(ui::CONTROL_H);
                 let note: Option<Element<'_, Msg>> = match &o.registered[options::kind_index(kind)] {
+                    Some(Ok(())) if narrow => Some(kit::tip(l, icon(icons::CHECK, l.accent), t!("Registrado", "Registered"))),
                     Some(Ok(())) => Some(kit::status(l, l.accent, t!("Registrado", "Registered"))),
+                    Some(Err(e)) if narrow => Some(kit::tip(l, icon(icons::WARNING, l.critical()), e.as_str())),
                     // Cortado na linha; o texto inteiro na dica.
-                    Some(Err(e)) => Some(kit::tip(l, kit::status(l, l.critical(), e.chars().take(40).collect::<String>()), e.as_str())),
+                    Some(Err(e)) => Some(kit::tip(l, kit::status(l, l.critical(), cut(e, register_note_chars(self.width))), e.as_str())),
                     None => None,
                 };
-                let mut row = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
-                if let Some(n) = note {
-                    row = row.push(n);
-                }
-                row.push(b).into()
+                // O resultado fica com o que sobra; botão com largura própria.
+                let note = container(note.unwrap_or_else(|| Space::new().into())).align_right(Length::Fill).clip(true);
+                return Some(option_row_fill(l, kind.name(), Row::new().push(note).push(b).spacing(ui::GAP).align_y(Alignment::Center).into()));
             }
         };
         Some(option_row(l, kind.name(), control))
@@ -425,3 +455,16 @@ impl Nilo {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_error_says_it_was_cut() {
+        assert_eq!(cut("curto", 10), "curto");
+        assert_eq!(cut("sem permissão de escrita", 14), "sem permissão…");
+        assert_eq!(cut("linha 1\nlinha 2", 40), "linha 1…", "o resto fica na dica");
+        assert!(register_note_chars(480.0) >= 8 && register_note_chars(480.0) < register_note_chars(900.0));
+        assert_eq!(register_note_chars(0.0), 40, "largura ainda desconhecida");
+    }
+}

@@ -42,3 +42,13 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | E9 | Agent Land: sessões e limites do Codex (rollouts), "Retomar" do Codex | fixture com sessões dos dois agentes | ✅ |
 | E10 | Wooglet: o cérebro atrás de `Brain` (Claude Code hoje; Codex na 1.1), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
 | E11–E13 | Inglês revisado, vestígios do PC do autor (distro vazia = padrão), docs, versão 1.0.0, QA por cenário | `docs/VALIDAR.md` (Windows Sandbox fica com o usuário) | 🟡 |
+
+## v1.3 (tarefa F-16 da Task Land)
+| # | Entrega | Critério | Status |
+|---|---|---|---|
+| 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | ⬜ |
+| 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | ⬜ |
+| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece | ⬜ |
+| 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | ⬜ |
+| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ⬜ |
+| 6 | winget e ARM64 | atualizar pelo winget não quebra status line, autostart nem MCP | ⬜ (falta decidir a assinatura) |

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+Closing the app no longer leaves its Docker watcher running, and a stuck WSL no longer holds up the Agent Land.
+
+### Fixed
+- **No more orphan `docker events`**: the Docker watcher (both `wsl.exe` processes) ends with the app, even when it is killed from Task Manager, so WSL is no longer kept awake and the old version's folder can be deleted.
+- Programs started by the app (emulators, consoles, background commands) no longer run inside the app folder, which also kept it locked.
+- **Register again** (Options › Agents) stays on one line; on narrow islands the result becomes an icon with a tooltip, and a long error no longer pushes the button out. "Turn on" in English no longer wraps either.
+- A stuck WSL no longer blocks the session list: the quick WSL queries give up after 5 seconds, and the container list after 30. Commands that hit their time limit now end with all their child processes.
+
 ## 1.2.0
 
 A tiny Wooglet, and Task Land tasks you can call by name.

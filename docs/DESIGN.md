@@ -34,6 +34,7 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 | Iniciar / abrir | botão de ícone (`kit::icon_button`) com dica, ▷ em secundário (o destaque é de quem já está rodando) |
 | Parar | `hold::icon` com `icons::STOP`: quadrado cheio de 10 (o glifo vazado parecia caixa de seleção) |
 | Falta algo na config | `kit::notice` com botão que leva à solução ("Abrir config" ou "Opções") |
+| Botão com resultado ao lado (registrar agente) | o botão nunca encolhe nem quebra o rótulo; o resultado usa o que sobra e, em ilha estreita, vira ícone (✓ ou alerta) com o texto na dica |
 | Selo no trilho | só bolinha (`Badge::Dot`); a contagem fica no cabeçalho da aba |
 | Ordem (serviços, projetos do Docker) | ativo primeiro, depois A–Z; containers avulsos por último |
 | Botão principal | diz a ação ("Abrir terminal"), não o nome do alvo |

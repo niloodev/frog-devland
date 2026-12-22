@@ -149,6 +149,8 @@ pub enum Msg {
     OpenSetup,
     /// A distro configurada está rodando?
     Distro(bool),
+    /// O `wsl` não respondeu a tempo: fica o que se sabia.
+    DistroUnknown,
     /// Altura medida dos painéis e o esticão daquele quadro (DIPs): o que sobrar na ilha vai para o último painel.
     Measured(f32, f32),
     /// Começou a segurar "desligar/parar".
@@ -655,7 +657,7 @@ impl Nilo {
         self.checking = true;
         self.distro_check = Some(now);
         let d = self.cfg.distro.clone();
-        actions::bg(move || Msg::Distro(actions::distro_running(&d)))
+        actions::bg(move || actions::distro_running_checked(&d).map_or(Msg::DistroUnknown, Msg::Distro))
     }
 
     /// Efeitos de virar "pronto" (Docker do WSL do zero, pastas do WSL) ou deixar de ser.
@@ -795,6 +797,7 @@ impl Nilo {
                 }
                 return self.ready_changed(was);
             }
+            Msg::DistroUnknown => self.checking = false,
             // Só com o ambiente lido (numa máquina sem WSL, o `wsl.exe` ofereceria instalar).
             Msg::StartWsl => {
                 if self.eff.wsl && self.env.is_some() && !self.wsl_ready() && self.wsl_op == WslOp::Idle {
@@ -1494,6 +1497,16 @@ mod tests {
         let _ = n.update(Msg::Frame(t + TAB_ANIM));
         assert_eq!(n.tab_pos(), tab_index(Tab::Dev) as f32);
         assert!(n.tab_at.is_none());
+    }
+
+    #[test]
+    fn wsl_without_an_answer_keeps_the_last_state() {
+        let mut n = Nilo { distro_up: true, checking: true, ..Nilo::default() };
+        n.eff.wsl = true;
+        n.eff.v1 = true;
+        let _ = n.update(Msg::DistroUnknown);
+        assert!(n.distro_up && n.wsl_ready(), "sem resposta não é \"parou\"");
+        assert!(!n.checking, "a próxima consulta pode sair");
     }
 
     #[test]

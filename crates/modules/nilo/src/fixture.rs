@@ -284,7 +284,8 @@ fn options_state(o: &mut options::Options, m: Machine) {
     o.claude = Some(path(r"C:\Users\dev\.local\bin\claude.exe"));
     o.codex = (m == Machine::DockerWin).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\codex.exe"));
     o.registering = None;
-    o.registered = [None, None];
+    // Já registrado (rótulo maior, "Registrar de novo"); com o Codex à vista, ele mostra o erro comprido.
+    o.registered = [Some(Ok(())), (m == Machine::DockerWin).then(|| Err("codex mcp add: config.toml sem permissão de escrita".into()))];
 }
 
 /// C: com 60% usado, caches, Docker e emuladores medidos, última limpeza há 3 dias (`no-docker`: sem o uso
