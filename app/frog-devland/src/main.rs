@@ -223,7 +223,7 @@ impl App {
         // As conversas do Wooglet (no lar dele) são efêmeras: não poluem as Sessões.
         let lar = swamp::home::effective_dir(&self.loaded.config.swamp.home);
         let skip = lar.as_deref().and_then(swamp::home::transcripts_dir).into_iter().collect();
-        let cc = claude::Cfg { claude: n.claude.clone(), codex: self.loaded.config.agents.codex.clone(), distro: self.nilo.distro().to_owned(), profile: n.terminal_profile.clone(), notify: n.notify, hide: lar.into_iter().collect(), skip };
+        let cc = claude::Cfg { claude: n.claude.clone(), codex: self.loaded.config.agents.codex.clone(), distro: self.nilo.distro().to_owned(), profile: n.terminal_profile.clone(), notify: n.notify, hide: lar.into_iter().collect(), skip, follow: follows_app() };
         let visible = !self.paused();
         self.claude.configure(cc, visible).map(Msg::Claude)
     }
@@ -912,6 +912,12 @@ fn initial(dir: &Path) -> Loaded {
     loaded
 }
 
+/// Este exe pode atualizar os caminhos que o app gravou fora dele (Run, status line)? Decidido uma vez.
+fn follows_app() -> bool {
+    static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *YES.get_or_init(|| !debug::active() && frog_devland_win::app::installed(claude::STATUSLINE_EXE))
+}
+
 /// Idioma da interface: `language` da config (`auto` = o do Windows).
 fn set_language(loaded: &Loaded) {
     frog_devland_i18n::set(frog_devland_i18n::resolve(&loaded.config.language, frog_devland_win::system::locale_name()));
@@ -1030,6 +1036,17 @@ fn main() -> iced::Result {
         applog::write("aviso", w);
     }
     set_language(&loaded);
+    // Versão nova noutra pasta: o iniciar com o Windows e a status line, se ligados, seguem o app.
+    if follows_app() {
+        let run = frog_devland_win::registry::autostart_follow_app().map_err(|e| e.message());
+        for (what, r) in [("iniciar com o Windows", run), ("status line", claude::statusline_follow_app())] {
+            match r {
+                Ok(true) => applog::write("info", &format!("{what}: atualizado para esta pasta")),
+                Ok(false) => {}
+                Err(e) => applog::write("erro", &format!("{what}: {e}")),
+            }
+        }
+    }
     // Aviso de versão nova: só se a pessoa ligou (e nunca nas capturas nem na instância de teste).
     if loaded.config.updates && frog_devland_win::app::is_default() && !debug::active() {
         update::check();

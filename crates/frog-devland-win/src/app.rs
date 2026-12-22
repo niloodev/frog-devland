@@ -28,6 +28,24 @@ pub fn is_default() -> bool {
     instance().is_none()
 }
 
+/// O exe de agora é uma instalação de verdade da instância padrão: só ela pode atualizar sozinha os caminhos que
+/// o app gravou fora dele (Run, status line). `helper` = um exe do pacote, que precisa estar ao lado (aberto de
+/// dentro do zip, o Explorer extrai só um). Bloqueia (disco).
+pub fn installed(helper: &str) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    // O caminho real de uma unidade de rede mapeada começa com `\\?\UNC\`.
+    let network = exe.canonicalize().map_or(true, |p| p.to_string_lossy().starts_with(r"\\?\UNC\"));
+    is_default() && !cfg!(debug_assertions) && !network && lasting_dir(&exe, &std::env::temp_dir()) && exe.with_file_name(helper).is_file()
+}
+
+/// A pasta do `exe` não é temporária nem a saída do cargo (`target\debug`, `target\release`). Puro.
+fn lasting_dir(exe: &Path, temp: &Path) -> bool {
+    let parts = |p: &Path| p.components().map(|c| c.as_os_str().to_ascii_lowercase()).collect::<Vec<_>>();
+    let (e, t) = (parts(exe), parts(temp));
+    let cargo = e.windows(2).any(|w| w[0] == "target" && (w[1] == "debug" || w[1] == "release"));
+    !cargo && !e.starts_with(&t)
+}
+
 /// Nome base do app (pasta da instância padrão; o `frog-devland-config` repete o literal, sem depender daqui).
 pub const BASE_NAME: &str = "frog-devland";
 
@@ -121,6 +139,18 @@ pub fn instance_arg(args: &[String]) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_lasting_folder_counts_as_installed() {
+        let temp = Path::new(r"C:\Users\eu\AppData\Local\Temp");
+        for ok in [r"C:\Users\eu\frog-devland-v2\frog-devland.exe", r"D:\target\frog-devland.exe"] {
+            assert!(lasting_dir(Path::new(ok), temp), "{ok}");
+        }
+        for bad in [r"C:\src\frog\target\release\frog-devland.exe", r"C:\src\Target\Debug\frog-devland.exe", r"c:\users\EU\appdata\local\temp\Temp1_frog.zip\frog-devland.exe"] {
+            assert!(!lasting_dir(Path::new(bad), temp), "{bad}");
+        }
+        assert!(!installed("nao-existe.exe"), "build de teste");
+    }
 
     #[test]
     fn names() {

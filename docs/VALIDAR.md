@@ -1,5 +1,9 @@
 # Validação visual (acumulada)
 
+## 1.2.3: troca de versão (2026-12-22)
+Conferido por teste. Com o app instalado:
+- [ ] **Versão nova noutra pasta**: abrir a nova, apagar a pasta da antiga e conferir que os limites seguem atualizando (Windows e WSL) e que o app inicia com o Windows.
+
 ## 1.2.2: fala do Wooglet entre comandos (2026-12-22)
 Conferido por teste (sem mudança de layout). Com o app rodando:
 - [ ] **Fala no meio do turno**: num pedido com várias ferramentas, o que ele diz entre os comandos aparece inteiro antes de o turno acabar.

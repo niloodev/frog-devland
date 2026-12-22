@@ -181,10 +181,17 @@ fn test_instance_guard() -> Result<(), String> {
     if frog_devland_win::app::is_default() { Ok(()) } else { Err(t!("a instância de teste não mexe na status line do Claude Code", "the test instance doesn't touch the Claude Code status line").into()) }
 }
 
+/// Uma troca do `settings.json` por vez neste processo.
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Liga: backup, guarda a anterior, grava. Já é a nossa noutro caminho (app movido): só troca o comando.
 /// `local` = `%LOCALAPPDATA%\<app>\claude`. Bloqueia (disco): fora da UI.
 pub fn turn_on(local: &Path, t: &Target) -> Result<Line, String> {
     test_instance_guard()?;
+    let _one = lock();
     let (mut v, original) = read(&t.settings)?;
     let was_ours = state(&v) == Line::Ours;
     if was_ours && current(&v) == Some(t.command.as_str()) {
@@ -204,9 +211,39 @@ pub fn turn_on(local: &Path, t: &Target) -> Result<Line, String> {
     Ok(Line::Ours)
 }
 
+/// O app mudou de pasta (versão nova): se a status line é a nossa, só o caminho do comando muda, sem nova
+/// confirmação. `command` = o de agora (só pedido se for preciso). Devolve se trocou. Bloqueia: fora da UI.
+pub fn follow_app(local: &Path, settings: &Path, tag: &str, command: impl FnOnce() -> Result<String, String>) -> Result<bool, String> {
+    if !frog_devland_win::app::is_default() {
+        return Ok(false);
+    }
+    let _one = lock();
+    // Uma leitura só: o que foi conferido é o que se grava.
+    let (mut v, original) = read(settings)?;
+    if state(&v) != Line::Ours {
+        return Ok(false);
+    }
+    let command = command()?;
+    if current(&v) == Some(command.as_str()) {
+        return Ok(false);
+    }
+    v["statusLine"]["command"] = Value::String(command);
+    let text = render(&v, &original)?;
+    std::fs::create_dir_all(local).map_err(|e| e.to_string())?;
+    // Outro nome: o backup de antes de ligar fica.
+    std::fs::write(local.join(format!("settings{tag}.moved.backup.json")), &original).map_err(|e| format!("backup: {e}"))?;
+    // Alguém gravou no meio (o Claude Code): não passa por cima; fica para a próxima abertura.
+    if std::fs::read_to_string(settings).map_err(|e| e.to_string())? != original {
+        return Err(t!("o settings.json mudou durante a troca", "settings.json changed meanwhile").into());
+    }
+    write(settings, &text)?;
+    Ok(true)
+}
+
 /// Desliga: devolve a status line anterior (ou nenhuma). Bloqueia (disco): fora da UI.
 pub fn turn_off(local: &Path, settings: &Path, tag: &str) -> Result<Line, String> {
     test_instance_guard()?;
+    let _one = lock();
     let (mut v, original) = read(settings)?;
     if state(&v) != Line::Ours {
         return Ok(state(&v));
@@ -265,6 +302,34 @@ mod tests {
         assert_eq!(turn_off(&local, &settings, "").unwrap(), Line::Other("bash mine.sh".into()));
         let (v, _) = read(&settings).unwrap();
         assert_eq!(v["x"], 1, "o resto do arquivo fica");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn follow_app_only_moves_our_own_line() {
+        let dir = std::env::temp_dir().join(format!("devland-claude-follow-{}", std::process::id()));
+        let local = dir.join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        let settings = dir.join("settings.json");
+        let new = "\"C:/v2/frog-statusline.exe\"";
+        let follow = || follow_app(&local, &settings, "", || Ok(new.into()));
+        // Desligada ou de outro programa: o arquivo não muda, e um exe ausente não vira erro.
+        for text in ["{\"x\": 1}", "{\"statusLine\": {\"command\": \"bash mine.sh\"}}"] {
+            std::fs::write(&settings, text).unwrap();
+            assert_eq!(follow_app(&local, &settings, "", || Err("sem exe".into())), Ok(false));
+            assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
+        }
+        // A nossa, da pasta da versão anterior: só o caminho muda; o backup de antes de ligar fica.
+        let old = r#"{"statusLine": {"type": "command", "command": "\"C:/v1/frog-statusline.exe\"", "padding": 2, "y": 3}, "x": 1}"#;
+        std::fs::write(&settings, old).unwrap();
+        std::fs::write(local.join("settings.backup.json"), "antes").unwrap();
+        assert_eq!(follow_app(&local, &settings, "", || Err("sem exe".into())), Err("sem exe".into()));
+        assert_eq!(follow(), Ok(true));
+        let (v, _) = read(&settings).unwrap();
+        assert_eq!(v, serde_json::json!({"statusLine": {"type": "command", "command": new, "padding": 2, "y": 3}, "x": 1}));
+        assert_eq!(std::fs::read_to_string(local.join("settings.backup.json")).unwrap(), "antes");
+        assert_eq!(std::fs::read_to_string(local.join("settings.moved.backup.json")).unwrap(), old);
+        assert_eq!(follow(), Ok(false), "já em dia");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

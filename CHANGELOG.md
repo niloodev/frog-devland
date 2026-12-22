@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.3
+
+Updating no longer breaks the Agent Land.
+
+### Fixed
+- **New version in a new folder**: when it opens, the app points its own Claude Code status line (Windows and, with the distro running, WSL) and *Start with Windows* to the folder it is running from. Before, deleting the old version's folder silently stopped the limits and session data, and the app no longer started with Windows. Only entries that were already ours change, and `settings.json` is backed up first. WSL is checked when the app opens. If you registered `frog-mcp-bridge.exe` inside WSL by hand, register it again with the new folder.
+
 ## 1.2.2
 
 The Wooglet finishes its sentences.

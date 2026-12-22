@@ -67,6 +67,8 @@ pub enum Msg {
     Retry,
     /// Índice lido; o WSL visto só vem na etapa [`Stage::Wsl`].
     Usage(Box<Usage>, Option<WslSide>, Stage),
+    /// Status line do WSL conferida depois de o app mudar de pasta (trocou ou não).
+    Followed(Result<bool, String>),
     /// Arquivos mudaram (vigia).
     Changed(Burst),
     /// "Ligar" → pede confirmação.
@@ -120,6 +122,8 @@ pub struct Cfg {
     pub hide: Vec<std::path::PathBuf>,
     /// Pastas de transcripts que o vigia ignora (as do lar do Wooglet: reler seria trabalho jogado fora).
     pub skip: Vec<std::path::PathBuf>,
+    /// A status line do WSL segue o app noutra pasta (nunca nas capturas nem na instância de teste).
+    pub follow: bool,
 }
 
 /// Erro na tela.
@@ -140,6 +144,8 @@ pub struct Claude {
     hide: std::sync::Arc<[String]>,
     /// WSL da última leitura (`None` = distro parada ou sem Claude Code).
     wsl: Option<WslSide>,
+    /// Distro cuja status line já foi conferida nesta sessão (ver `follow_wsl`).
+    followed: Option<String>,
     status: Option<Status>,
     /// Primeira leitura feita.
     ready: bool,
@@ -398,6 +404,23 @@ impl Claude {
         })
     }
 
+    /// App noutra pasta: a nossa status line do WSL segue o exe de agora (uma vez por distro). A do Windows é
+    /// conferida no início do app ([`statusline_follow_app`]).
+    fn follow_wsl(&mut self) -> Task<Msg> {
+        let ours = matches!(self.wsl, Some(WslSide { line: Ok(Line::Ours), .. }));
+        if !ours || !self.cfg.follow || self.followed.as_deref() == Some(self.cfg.distro.as_str()) {
+            return Task::none();
+        }
+        let distro = self.cfg.distro.clone();
+        self.followed = Some(distro.clone());
+        bg(move || {
+            // Confere a distro de novo agora (nada toca o `\\wsl.localhost` com ela parada).
+            let Some(h) = data::wsl::home(&distro) else { return Msg::Followed(Ok(false)) };
+            let r = paths::local().ok_or_else(|| t!("pasta local indisponível", "local folder unavailable").to_string());
+            Msg::Followed(r.and_then(|d| settings::follow_app(&d, &h.join("settings.json"), &settings::wsl_tag(&distro), || settings::wsl(&h, &distro).map(|t| t.command))))
+        })
+    }
+
     /// Status novo: avisos de faixa (80/95%) e despertadores de reset.
     fn take_status(&mut self, s: Option<Status>) -> Task<Msg> {
         let fresh = s.as_ref().is_some_and(|n| self.status.as_ref().is_none_or(|o| n.at > o.at));
@@ -535,7 +558,8 @@ impl Claude {
                     Stage::Quick => {}
                 }
                 self.indexing = false;
-                self.drain()
+                let follow = self.follow_wsl();
+                Task::batch([follow, self.drain()])
             }
             Msg::Changed(b) => {
                 let mut t = Vec::new();
@@ -573,6 +597,8 @@ impl Claude {
                 Task::none()
             }
             Msg::TurnOn => self.toggle(Toggle::On),
+            Msg::Followed(Ok(_)) => Task::none(),
+            Msg::Followed(Err(e)) => self.fail(Place::Limits, t!("Não deu para atualizar a status line do WSL", "Couldn't update the WSL status line"), e),
             Msg::Toggled(r) => {
                 let was = self.toggling.take();
                 match r {
@@ -771,9 +797,20 @@ fn watch_files(d: &watch::Dirs) -> impl iced::futures::Stream<Item = Msg> + use<
     })
 }
 
+/// Exe da status line, que vai no pacote ao lado do app.
+pub const STATUSLINE_EXE: &str = claude_status::EXE;
+
 /// Status line do Claude Code no Windows, para o assistente de configuração: como está hoje. Bloqueia (disco).
 pub fn statusline_state() -> Result<settings::Line, String> {
     read_line()
+}
+
+/// Início do app: a nossa status line do Windows, se for de outra pasta (versão nova), passa a apontar para o
+/// exe de agora. Devolve se trocou. Bloqueia (disco).
+pub fn statusline_follow_app() -> Result<bool, String> {
+    let local = data::paths::local().ok_or(t!("pasta de dados indisponível", "data folder unavailable"))?;
+    let path = settings::path().ok_or(t!("pasta do usuário indisponível", "user folder unavailable"))?;
+    settings::follow_app(&local, &path, "", || settings::windows().map(|t| t.command))
 }
 
 /// Liga a nossa status line no Claude Code do Windows (backup e a anterior guardada, como na ilha). Bloqueia.

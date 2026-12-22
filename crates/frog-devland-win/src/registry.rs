@@ -1,6 +1,6 @@
 //! Registro do usuário: iniciar com o Windows (`HKCU\…\Run`), distros do WSL (`HKCU\…\Lxss`) e
 //! variáveis de ambiente atuais (`HKCU\Environment` + sistema), lidas na hora (não as herdadas).
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegDeleteValueW,
@@ -72,6 +72,25 @@ fn run_name() -> &'static str {
 /// Iniciar com o Windows está ligado (valor em `HKCU\…\Run`).
 pub fn autostart_enabled() -> bool {
     open(HKEY_CURRENT_USER, RUN, KEY_READ).and_then(|k| read_string(&k, Some(run_name()))).is_some()
+}
+
+/// O valor de `Run` é o nosso (mesmo programa e mesma instância), mas de outra pasta. Puro.
+fn run_moved(value: &str, exe: &Path, suffix: &str) -> bool {
+    let Some((old, args)) = value.trim().strip_prefix('"').and_then(|v| v.split_once('"')) else { return false };
+    let old = Path::new(old);
+    let same_name = matches!((old.file_name(), exe.file_name()), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
+    same_name && args.trim() == suffix.trim() && !old.as_os_str().eq_ignore_ascii_case(exe.as_os_str())
+}
+
+/// O app mudou de pasta (versão nova): o iniciar com o Windows, se ligado, passa a abrir o exe de agora.
+/// Devolve se trocou.
+pub fn autostart_follow_app() -> windows::core::Result<bool> {
+    let value = open(HKEY_CURRENT_USER, RUN, KEY_READ).and_then(|k| read_string(&k, Some(run_name())));
+    let exe = std::env::current_exe().map_err(|_| windows::core::Error::from_thread())?;
+    if !value.is_some_and(|v| run_moved(&v, &exe, &crate::app::instance_suffix())) {
+        return Ok(false);
+    }
+    set_autostart(true).map(|()| true)
 }
 
 /// Liga (com o exe atual, entre aspas) ou desliga o iniciar com o Windows.
@@ -239,6 +258,17 @@ pub fn tray_executables() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autostart_moves_only_our_own_entry() {
+        let exe = Path::new(r"C:\v2\frog-devland.exe");
+        assert!(run_moved(r#""C:\v1\frog-devland.exe""#, exe, ""), "pasta da versão anterior");
+        assert!(!run_moved(r#""c:\V2\Frog-Devland.exe""#, exe, ""), "já é esta");
+        assert!(!run_moved(r#""C:\v1\outro.exe""#, exe, ""));
+        assert!(!run_moved(r#""C:\v1\frog-devland.exe" --instance dev"#, exe, ""), "outra instância");
+        assert!(run_moved(r#""C:\v1\frog-devland.exe" --instance dev"#, exe, " --instance dev"));
+        assert!(!run_moved("", exe, ""));
+    }
 
     #[test]
     fn subkeys_lists_and_tolerates_missing() {
