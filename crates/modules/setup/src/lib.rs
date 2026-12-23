@@ -16,9 +16,30 @@ pub use plan::{Draft, layout};
 /// Versão do assistente (vai em `setup`): subir quando um passo novo precisar ser visto por quem já passou.
 pub const SETUP_VERSION: u32 = 1;
 
+const TAREFAS_PT: &str = include_str!("../../tasks/assets/tarefas/SKILL.md");
+const TAREFAS_EN: &str = include_str!("../../tasks/assets/tarefas/SKILL.en.md");
+
 /// Skill `/tarefas` (Task Land pelo MCP), instalada nos agentes escolhidos, no idioma da interface.
 fn tarefas() -> &'static str {
-    frog_devland_i18n::m!(include_str!("../../tasks/assets/tarefas/SKILL.md"), include_str!("../../tasks/assets/tarefas/SKILL.en.md"))
+    frog_devland_i18n::m!(TAREFAS_PT, TAREFAS_EN)
+}
+
+/// Hashes de todo texto nosso da `/tarefas`: as versões publicadas e os dois idiomas de agora.
+fn tarefas_known() -> Vec<u64> {
+    TAREFAS_KNOWN.into_iter().chain([TAREFAS_PT, TAREFAS_EN].map(agents::text_hash)).collect()
+}
+
+/// Idioma do último [`refresh_skills`] (`true` = inglês; `None` = ainda não rodou). A prévia do assistente troca o
+/// idioma global antes de gravar: comparar com ele perderia a troca.
+static SKILLS_LANG: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+fn english() -> bool {
+    std::ptr::eq(tarefas(), TAREFAS_EN)
+}
+
+/// O idioma mudou desde o último [`refresh_skills`].
+pub fn skills_stale() -> bool {
+    *SKILLS_LANG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != Some(english())
 }
 /// `text_hash` das versões publicadas até a v1.2 (antes do `skills.json`).
 const TAREFAS_KNOWN: [u64; 4] = [0xa555_09d4_ae4e_6668, 0x1ab0_9847_d81c_a56c, 0x4979_2de9_b4ea_96e3, 0xce59_bfa5_c239_8ece];
@@ -26,11 +47,16 @@ const TAREFAS_KNOWN: [u64; 4] = [0xa555_09d4_ae4e_6668, 0x1ab0_9847_d81c_a56c, 0
 /// App noutra versão ou noutro idioma: a `/tarefas` já instalada e que ninguém editou acompanha. Bloqueia.
 pub fn refresh_skills() -> Result<bool, String> {
     let Some(home) = frog_devland_win::system::user_profile().filter(|_| frog_devland_win::app::is_default()) else { return Ok(false) };
-    let mut any = false;
+    *SKILLS_LANG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(english());
+    let (mut any, mut errs) = (false, Vec::new());
+    // Um agente com problema não segura os outros.
     for k in agents::Kind::ALL {
-        any |= agents::refresh_skill(k, home, "tarefas", tarefas(), &TAREFAS_KNOWN)?;
+        match agents::refresh_skill(k, home, "tarefas", tarefas(), &tarefas_known()) {
+            Ok(r) => any |= r,
+            Err(e) => errs.push(e),
+        }
     }
-    Ok(any)
+    if errs.is_empty() { Ok(any) } else { Err(errs.join("; ")) }
 }
 
 /// Como a janela foi aberta.

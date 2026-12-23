@@ -67,7 +67,7 @@ Frog Devland skill. Tasks live on the Task Land island and are read and changed 
 ## 4. Planning mode
 1. Understand the goal. Read the repository's code if it helps slicing.
 2. Each request becomes **one** task (section 3). Slice the request into small, verifiable steps in the checklist. Don't create one task per step.
-3. A request with several demands and more than 3 tasks: show the proposed list (title, column, criteria) and wait for the ok before creating.
+3. A message with several requests and more than 3 tasks: show the proposed list (title, column, criteria) and wait for the ok before creating.
 4. Where each task goes:
    - **Backlog**, when there is enough context and criteria for someone to start without asking;
    - **To do**, when there isn't; the description gets `## Open questions`.

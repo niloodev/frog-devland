@@ -169,6 +169,13 @@ impl Nilo {
             };
             kit::line(kit::tip(l, action(l, icons::ROBOT, label, Some(Msg::Cleanup(cleanup::Msg::Claude)), true).width(Length::Fill), tip), ui::CONTROL_H + ui::GAP)
         });
+        if c.skill_kept {
+            claude_body.push(kit::tip(
+                l,
+                note(ui::caption(l, t!("A skill que você editou ficou; a nova está em SKILL.md.novo", "Your edited skill stayed; the new one is in SKILL.md.novo"))),
+                r"%LOCALAPPDATA%\frog-devland\claude\.claude\skills\limpeza-pc",
+            ));
+        }
         if let Some(e) = &c.claude_error {
             // Texto inteiro na dica (a linha corta em janela estreita).
             claude_body.push(kit::tip(l, note(ui::caption(l, e.as_str()).color(l.critical())), e.as_str()));

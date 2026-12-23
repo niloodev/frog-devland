@@ -81,7 +81,7 @@ impl Nilo {
             "cleanup" => json!({
                 "disk_c_gib": self.cleanup.space.map(|(free, total)| json!({ "free": gib(free), "total": gib(total) })),
                 "system_drive": self.cleanup.drive,
-                "caches_gib": self.cleanup.caches.as_ref().map(|v| crate::cleanup::GROUPS.iter().zip(v).map(|(g, b)| json!({ "group": g.label, "size": gib(*b) })).collect::<Vec<_>>()),
+                "caches_gib": self.cleanup.caches.as_ref().map(|v| crate::cleanup::GROUPS.iter().zip(v).map(|(g, b)| json!({ "group": g.model_name(), "size": gib(*b) })).collect::<Vec<_>>()),
                 "emulators_gib": self.cleanup.avds.as_ref().map(|v| v.iter().map(|(n, b)| json!({ "avd": n, "size": gib(*b) })).collect::<Vec<_>>()),
                 "last_cleanup": self.cleanup.last_text,
                 "note": m!("medido ao abrir a aba Limpeza", "measured when the Cleanup tab opens"),

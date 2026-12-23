@@ -15,7 +15,7 @@
 | `Tasks::apply_external` / `mcp::{tools, owns, call, image_name, append_image, archive_render, archive_apply, ArchiveJob}` | MCP | `tasks_*` (ver `frog-devland-mcp`); `task` = id (número ou texto) ou chave (`"F-12"`), respostas com `key`; `tasks_list_boards` dá `archive_dir` e `archive_dir_wsl` (`/mnt/…`, `launch::mnt_path`); imagens e arquivadas gravadas pelo app fora da UI (`read_png`, `store_png`, `write_archive`) |
 | `io` | `load`, `save` (tmp + rename), `store_rgba`/`store_png` (PNG; MCP grava os bytes originais), `load_rgba` (descrição no painel ≤ 1600 px e ~3 Mpx), `delete_images` (também as `.thumb.png` antigas), `paste`, `archive_dir`/`write_archive` (`arquivadas\`, nunca por cima: `… (2).md`) | só `img\` com nome `[0-9a-f]{1,32}.png`; `symlink_metadata` (não segue link); PNG ≤ 32 MiB e ≤ 16 Mpx (recusado antes de alocar) |
 | Textos | `t!` (pt-BR/inglês, `frog-devland-i18n`) | nomes padrão (quadro, colunas, "Sem título") nascem no idioma de agora; ferramentas do MCP e a skill seguem o idioma (`m!`); só o quadro do `fixture` fica em pt-BR |
-| `assets/tarefas/SKILL.md` | skill global `/tarefas` | instalada pelo assistente (`setup`) nos agentes marcados (a instância de teste não instala); o fluxo de colunas está na própria skill |
+| `assets/tarefas/SKILL.md` e `SKILL.en.md` | skill global `/tarefas` | instalada pelo assistente (`setup`) nos agentes marcados (a instância de teste não instala); o fluxo de colunas está na própria skill |
 
 ## Telas
 - **Quadro** (`board.rs`): visual em `docs/DESIGN.md` › Task Land; `col_width` divide a largura (260–480; menos que isso rola na horizontal), cada coluna rola na vertical; hover do cartão por `widget::hover` (sem mensagem); "+ Nova tarefa" (link) vira cartão no lugar.

@@ -1,6 +1,6 @@
 # swamp: Swamp Land (o Wooglet)
 
-A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o Wooglet, um sapo fantoche de pixel que atua atrás de uma vitória-régia (o "Palco"). Sem `unsafe` (FFI em `frog-devland-win`). Referências: tela em `docs/DESIGN.md` (Swamp Land), sapo em `docs/swamp/BIBLIA.md`, processo e prazos no ADR 0004, protocolo em `docs/swamp/SPIKE.md`. Textos da tela em pt-BR e inglês (`t!`, ADR 0006); a persona, o `home/` e o que vai ao `claude -p` (respostas de cartão, `/diario`) ficam em pt-BR.
+A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o Wooglet, um sapo fantoche de pixel que atua atrás de uma vitória-régia (o "Palco"). Sem `unsafe` (FFI em `frog-devland-win`). Referências: tela em `docs/DESIGN.md` (Swamp Land), sapo em `docs/swamp/BIBLIA.md`, processo e prazos no ADR 0004, protocolo em `docs/swamp/SPIKE.md`. Textos da tela em pt-BR e inglês (`t!`, ADR 0006); a persona, o `home/` e as respostas de cartão seguem o mesmo idioma (`for_model`/`m!`).
 
 ## Módulos
 | Módulo | O que faz |

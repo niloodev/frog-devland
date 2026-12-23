@@ -12,8 +12,8 @@
 - A bridge that is already registered follows the app to a new folder.
 
 ### English
-- **With the app in English, everything that goes to the AI is in English too**: the Wooglet's persona, house rules and memory hooks, the `/tarefas` and `/limpeza-pc` skills and the MCP tools. Portuguese stays exactly as it was. The Wooglet changes language in its next conversation.
-- **Your edits to an installed skill are kept**: the new version goes to `SKILL.md.novo` next to it.
+- **With the app in English, everything that goes to the AI is in English too**: the Wooglet's persona, house rules and memory hooks, the `/tarefas` and `/limpeza-pc` skills and the MCP tools. The Wooglet changes language in its next conversation.
+- **Your edits to an installed skill are kept**: the new version goes to `SKILL.md.novo` next to it, and "Remove integrations" keeps your copy as `SKILL.md.bak`.
 
 ### Wooglet
 - **Ctrl+click opens links** in what the Wooglet (or you) said, in the browser. A plain click still just selects.

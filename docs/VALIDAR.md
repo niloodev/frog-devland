@@ -11,8 +11,9 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Ctrl+clique**: nas falas do Wooglet, Ctrl+clique num link (no texto ou no endereço) abre o navegador; sem Ctrl, só seleciona; no vazio da linha, nada.
 - [ ] **Agente no WSL**: com a distro rodando, Opções › Revisar configuração › Agentes de IA › "Dentro do WSL": ligar um agente, aplicar e, de dentro do WSL, chamar `tasks_list_boards`. Quem já tem um servidor `frog-devland` próprio vê o aviso, e ele fica como está. Com a distro desligada, a tela diz e nada a liga.
 - [ ] **Retomar no WSL**: uma sessão do Claude Code abre rápido, na pasta certa. Com o Codex instalado na distro, as dele aparecem com "Codex · WSL" e também retomam.
-
-- [ ] **Inglês**: com o app em inglês, uma conversa nova do Wooglet responde em inglês e mantém o humor; de volta ao português, tudo como antes. `/tarefas` num agente segue o idioma.
+- [ ] **Inglês**: com o app em inglês, uma conversa nova do Wooglet responde em inglês e mantém o humor; de volta ao português, tudo como antes. `/tarefas` num agente e `/limpeza-pc` pela Dev seguem o idioma.
+- [ ] **Skill editada**: mudar uma linha da `/tarefas` instalada e trocar o idioma: ela fica igual. "Aplicar" no assistente põe a nova em `SKILL.md.novo`; "Remover integrações" guarda a sua em `SKILL.md.bak`.
+- [ ] **Negar uma ferramenta** ao Wooglet: a linha diz "Você não permitiu".
 
 ## 1.2.3: troca de versão (2026-12-22)
 Conferido por teste. Com o app instalado:

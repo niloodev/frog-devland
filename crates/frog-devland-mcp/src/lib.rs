@@ -25,7 +25,7 @@ pub enum Content {
 
 /// Fonte das ferramentas (implementada pelo app). `call` roda na thread `devland-mcp` e pode bloquear.
 pub trait Provider: Send + Sync + 'static {
-    /// Esquemas (`name`, `description`, `inputSchema`).
+    /// Esquemas (`name`, `description`, `inputSchema`) no idioma de agora: montados a cada `tools/list` e `tools/call`.
     fn tools(&self) -> Vec<Value>;
     /// Executa `name` com `args`.
     fn call(&self, name: &str, args: &Value) -> Result<Content, String>;

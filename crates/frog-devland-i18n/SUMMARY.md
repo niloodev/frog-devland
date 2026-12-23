@@ -1,5 +1,5 @@
 # frog-devland-i18n — resumo
-Idioma da interface (ADR 0006). Os dois idiomas ficam lado a lado no código: nenhuma chave para sair de sincronia, nenhum texto sem tradução. Sem `unsafe`, sem dependências.
+Idioma da interface e do que vai ao modelo (ADR 0006). Os dois idiomas ficam lado a lado no código: nenhuma chave para sair de sincronia, nenhum texto sem tradução. Sem `unsafe`, sem dependências.
 
 | Item | Forma | Nota |
 |---|---|---|

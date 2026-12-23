@@ -18,6 +18,7 @@ use frog_devland_ui::{self as ui, Look, SystemColors};
 use iced::futures::executor::ThreadPool;
 use iced::futures::{SinkExt, StreamExt};
 use iced::window;
+use frog_devland_i18n::m;
 use iced::{Color, Element, Subscription, Task, theme};
 
 /// Roda `f` numa thread curta `devland-io` (gravações da config) e entrega o resultado como mensagem.
@@ -428,10 +429,10 @@ impl App {
                 (r, t.map(Msg::Tasks))
             }
             mcp::Req::TaskImage(task, i) => (
-                tasks::mcp::image_name(&self.tasks, *task, *i).and_then(|n| self.tasks.data_dir().map(|d| json!({ "dir": d.to_string_lossy(), "name": n })).ok_or_else(|| "Task Land sem pasta".to_owned())),
+                tasks::mcp::image_name(&self.tasks, *task, *i).and_then(|n| self.tasks.data_dir().map(|d| json!({ "dir": d.to_string_lossy(), "name": n })).ok_or_else(no_task_dir)),
                 Task::none(),
             ),
-            mcp::Req::DataDir => (self.tasks.data_dir().map(|d| json!(d.to_string_lossy())).ok_or_else(|| "Task Land sem pasta".to_owned()), Task::none()),
+            mcp::Req::DataDir => (self.tasks.data_dir().map(|d| json!(d.to_string_lossy())).ok_or_else(no_task_dir), Task::none()),
             mcp::Req::AppendImage(task, name) => {
                 let (r, t) = tasks::mcp::append_image(&mut self.tasks, *task, name);
                 (r, t.map(Msg::Tasks))
@@ -444,7 +445,7 @@ impl App {
                 let (r, t) = tasks::mcp::archive_apply(&mut self.tasks, *id);
                 (r.map(|id| json!({ "ok": true, "id": id })), t.map(Msg::Tasks))
             }
-            mcp::Req::Dev(which) => (self.nilo.mcp_snapshot(which).ok_or_else(|| format!("seção desconhecida: {which}")), Task::none()),
+            mcp::Req::Dev(which) => (self.nilo.mcp_snapshot(which).ok_or_else(|| format!("{}: {which}", m!("seção desconhecida", "unknown section"))), Task::none()),
             mcp::Req::Layout => (
                 Ok(json!({
                     "grid": { "cols": frog_devland_config::grid::COLS, "rows": frog_devland_config::grid::ROWS },
@@ -540,15 +541,10 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Reloaded(r) if r.is_ok() => {
             let Ok(mut loaded) = *r else { return Task::none() };
             test_port(&mut loaded);
-            let before = frog_devland_i18n::lang();
             set_language(&loaded);
             // Idioma novo: a skill `/tarefas` instalada acompanha (se ninguém editou), fora da UI.
-            if before != frog_devland_i18n::lang() && follows_app() {
-                let _ = std::thread::Builder::new().name("devland-io".into()).stack_size(256 * 1024).spawn(|| {
-                    if let Err(e) = setup::refresh_skills() {
-                        applog::write("erro", &format!("skill /tarefas: {e}"));
-                    }
-                });
+            if setup::skills_stale() && follows_app() {
+                refresh_skills();
             }
             for w in loaded.warnings.iter().filter(|w| !app.loaded.warnings.contains(w)) {
                 applog::write("aviso", w);
@@ -942,6 +938,20 @@ fn initial(dir: &Path) -> Loaded {
     loaded
 }
 
+/// A skill `/tarefas` instalada segue a versão e o idioma do app (se ninguém editou), fora da UI.
+fn refresh_skills() {
+    let _ = std::thread::Builder::new().name("devland-io".into()).stack_size(256 * 1024).spawn(|| match setup::refresh_skills() {
+        Ok(true) => applog::write("info", "skill /tarefas: atualizada"),
+        Ok(false) => {}
+        Err(e) => applog::write("erro", &format!("skill /tarefas: {e}")),
+    });
+}
+
+/// Erro de MCP sem a pasta da Task Land.
+fn no_task_dir() -> String {
+    m!("Task Land sem pasta", "Task Land has no folder").to_owned()
+}
+
 /// Este exe pode atualizar os caminhos que o app gravou fora dele (Run, status line)? Decidido uma vez.
 fn follows_app() -> bool {
     static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1075,10 +1085,11 @@ fn main() -> iced::Result {
     if update::at_start(&args, loaded.config.update_mode()) {
         return Ok(());
     }
-    // Versão nova noutra pasta: o iniciar com o Windows e a status line, se ligados, seguem o app.
+    // Versão nova: o iniciar com o Windows, a status line e a skill `/tarefas`, se já instalados, seguem o app.
     if follows_app() {
+        refresh_skills();
         let run = frog_devland_win::registry::autostart_follow_app().map_err(|e| e.message());
-        for (what, r) in [("iniciar com o Windows", run), ("status line", claude::statusline_follow_app()), ("skill /tarefas", setup::refresh_skills())] {
+        for (what, r) in [("iniciar com o Windows", run), ("status line", claude::statusline_follow_app())] {
             match r {
                 Ok(true) => applog::write("info", &format!("{what}: atualizado")),
                 Ok(false) => {}

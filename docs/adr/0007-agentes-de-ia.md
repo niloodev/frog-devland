@@ -7,7 +7,7 @@ Parte da v1.0.0 (tarefa #194): o app deixa de supor só o Claude Code.
 |---|---|
 | `claude.exe` procurado em vários lugares de cada ilha; `claude mcp add` nas Opções; `/tarefas` copiada à mão | crate `agents` (`Kind::{Claude, Codex}`): nome, arquivo de instruções (`CLAUDE.md` × `AGENTS.md`), pasta de skills (`~/.claude/skills` × `~/.agents/skills`), `mcp add/remove`, retomar sessão (`--resume <id>` × `resume <id>`); `frog-devland-env` acha os dois exes (PATH, instalador nativo, WinGet, npm e o `~/.local/bin` do MSYS2) |
 
-- Skills que o app instala levam a marca `Skill do Frog Devland`; uma skill do usuário com o mesmo nome nunca é sobrescrita (a nossa vai para `SKILL.md.novo`).
+- Skills que o app instala levam uma marca por idioma (`SKILL_MARKS`). A do usuário com o mesmo nome e, desde a v1.3, a nossa que ele editou nunca são sobrescritas: a nova vai para `SKILL.md.novo` (hash do gravado em `skills.json`).
 - Codex: o `codex.cmd` do npm precisaria de `cmd /c` (proibido); o app usa o `codex.exe` que o pacote traz.
 - Wooglet: na v1.0 só com o Claude Code (o modelo de segurança dele depende de aprovação pelo stdio, `deny` por `--settings` e hooks); o "cérebro" fica atrás de uma interface para o Codex entrar na 1.1.
 - Gemini CLI saiu de cena (jun/2026, virou Antigravity); Copilot, `agy` e opencode entram depois, de preferência por um adaptador ACP.

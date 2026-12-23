@@ -68,7 +68,7 @@ fn devland_tools() -> Vec<Value> {
     vec![
         t("devland_get_system", m!("CPU, RAM, GPU, VRAM (amostra da ilha Dev, com histórico de CPU) e espaço livre no C:.", "CPU, RAM, GPU, VRAM (sample from the Dev island, with CPU history) and free space on C:."), obj(json!({}))),
         t("devland_get_wsl", m!("WSL: distro configurada, VM e distro rodando, memória, versões, disco e ferramentas da distro.", "WSL: configured distro, VM and distro running, memory, versions, disk and tools in the distro."), obj(json!({}))),
-        t("devland_get_docker", m!("Containers do Docker (no WSL): estado, imagem, portas e projeto do compose.", "Docker containers (Windows or WSL): state, image, ports and compose project."), obj(json!({}))),
+        t("devland_get_docker", m!("Containers do Docker (no Windows ou no WSL): estado, imagem, portas e projeto do compose.", "Docker containers (Windows or WSL): state, image, ports and compose project."), obj(json!({}))),
         t("devland_get_android", m!("Android: Studio aberto, AVDs e emuladores rodando.", "Android: whether Studio is open, AVDs and running emulators."), obj(json!({}))),
         t("devland_get_projects", m!("Pastas de projetos (Windows/WSL) e a listagem aberta na aba Projetos, com branch do git.", "Project folders (Windows/WSL) and the listing open in the Projects tab, with git branches."), obj(json!({}))),
         t("devland_get_cleanup", m!("Limpeza: espaço do C:, tamanho dos caches, dos emuladores e a última limpeza.", "Cleanup: space on C:, size of caches and emulators, and the last cleanup."), obj(json!({}))),

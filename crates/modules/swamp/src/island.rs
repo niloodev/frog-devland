@@ -1303,7 +1303,7 @@ impl Swamp {
             }
             Msg::Deny(id) => {
                 if let Some(ask) = self.ask_of(&id) {
-                    let why = if ask.tool == "AskUserQuestion" { m!("A pessoa preferiu não responder.", "The person preferred not to answer.") } else { m!("A pessoa não permitiu.", "The person didn't allow it.") };
+                    let why = if ask.tool == "AskUserQuestion" { m!("A pessoa preferiu não responder.", "The person preferred not to answer.") } else { crate::chat::denied() };
                     self.reply(&id, proto::deny(&ask, why));
                     self.emote(crate::mascot::Mood::Envergonhado);
                 }

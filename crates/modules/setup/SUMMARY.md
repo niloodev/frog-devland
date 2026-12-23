@@ -16,4 +16,4 @@ Assistente da 1ª execução e "Revisar configuração" (`docs/DESIGN.md` › Co
 - WSL: os agentes da distro são lidos ao entrar no passo Agentes e só com ela rodando (desligada, sem resposta ou sem agente: a tela diz e oferece "Tentar de novo"). "Aplicar" espera a leitura; o `agents::wsl` confere de novo antes de cada comando. Servidor de outra origem com o nosso nome fica como está.
 - Pular (ou fechar pelo X) na 1ª execução grava só `setup`, para não abrir de novo.
 - Agente não encontrado não é marcado; skill de mesmo nome que não é nossa nunca é trocada; a status line de outro programa só é trocada se a pessoa ligar (a anterior fica guardada; não encadeia, que precisaria de `cmd /c`).
-- Instância de teste: a skill `/tarefas` não é instalada nem removida (as pastas de skills são compartilhadas).
+- Instância de teste: a skill `/tarefas` não é instalada, atualizada nem removida (as pastas de skills são compartilhadas).
