@@ -699,6 +699,27 @@ mod tests {
     }
 
     #[test]
+    fn apply_waits_for_the_agents_of_the_chosen_distro() {
+        let _g = lock();
+        let mut s = open(Mode::First);
+        let _ = s.update(Msg::Detected(env()));
+        (s.d.wsl, s.d.distro) = (true, "Ubuntu".into());
+        let at = |s: &Setup, x: Step| s.steps().iter().position(|y| *y == x).unwrap();
+        s.step = at(&s, Step::Agents);
+        let _ = s.update(Msg::WslRetry);
+        s.step = at(&s, Step::Summary);
+        let _ = s.update(Msg::Next);
+        assert!(s.reading_wsl() && !s.busy, "ainda lendo: não aplica");
+        let ready = |distro: &str| Msg::WslAgents(plan::WslAgents { distro: distro.into(), state: plan::WslState::Ready { found: [true, false], registered: [false; 2], taken: [false; 2] } });
+        let _ = s.update(ready("Debian"));
+        assert!(s.reading_wsl() && s.d.mcp_wsl == [false; 2], "resposta de outra distro não vale");
+        let _ = s.update(ready("Ubuntu"));
+        assert!(!s.reading_wsl() && s.d.mcp_wsl == [true, false]);
+        let _ = s.update(Msg::Next);
+        assert!(s.busy, "agora aplica");
+    }
+
+    #[test]
     fn snapshot_waits_for_every_read_in_any_order() {
         let _g = lock();
         let mut a = open(Mode::Review);

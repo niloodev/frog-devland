@@ -108,7 +108,6 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
             {
                 use frog_devland_config::UpdateMode as U;
                 let sel = U::ALL.iter().position(|m| *m == s.d.updates).unwrap_or(0);
-                let labels = [t!("Desligado", "Off"), t!("Avisar", "Notify"), t!("Automático", "Automatic")];
                 // O que cada escolha faz, antes de escolher: só a legenda da atual aparece.
                 let sub = match s.d.updates {
                     U::Off => t!("O app não procura versões novas", "The app doesn't look for new versions"),
@@ -117,7 +116,7 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                 };
                 // Cresce com o texto (a do Automático quebra na janela mínima).
                 let note = container(ui::caption(l, sub)).padding(Padding { left: ui::LIST_LEAD + ui::PAD + ui::ROW_PAD, right: ui::ROW_PAD, bottom: ui::GAP, top: 0.0 }).into();
-                vec![seg(kit::segmented(l, &labels, sel, Msg::Updates)), note]
+                vec![seg(kit::segmented(l, &nilo::updates::mode_labels(), sel, Msg::Updates)), note]
             },
         ),
     ]
@@ -327,8 +326,8 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                 what.push(row(l, icons::SERVER, fmt(t!("MCP no {}", "MCP in {}"), &[&k.name()]), file, None));
             }
             if let Some(who) = crate::plan::skill_for(k, s.d.skill, env) {
-                let dir = if k == Kind::Claude { "~\\.claude\\skills\\tarefas" } else { "~\\.agents\\skills\\tarefas" };
-                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&who]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir]), None));
+                let dir = k.skills_dir(std::path::Path::new("~")).join("tarefas");
+                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&who]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir.display()]), None));
             }
         }
         for k in Kind::WSL.into_iter().filter(|k| s.d.wsl && s.d.mcp_wsl[*k as usize]) {

@@ -36,24 +36,14 @@ const FORMAT_NO_LABEL: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Statu
 /// Argumentos do vigia de eventos de cada motor. Puro.
 fn events_args(e: Engine) -> Vec<&'static str> {
     // `destroy` no Docker = `remove` no Podman; o `nerdctl` só filtra `start`: o corte é na leitura ([`event_counts`]).
-    let events: &[&str] = match e {
-        Engine::Docker => &["create", "start", "die", "pause", "unpause", "rename", "destroy"],
-        Engine::Podman => &["create", "start", "died", "pause", "unpause", "rename", "remove"],
+    let events = match e {
+        Engine::Docker => ["event=create", "event=start", "event=die", "event=pause", "event=unpause", "event=rename", "event=destroy"],
+        Engine::Podman => ["event=create", "event=start", "event=died", "event=pause", "event=unpause", "event=rename", "event=remove"],
         Engine::Nerdctl => return vec!["events", "--format", "{{.Namespace}} {{.Topic}} {{.Event}}"],
     };
     let mut a = vec!["events", "--filter", "type=container"];
     for ev in events {
-        a.extend(["--filter", match *ev {
-            "create" => "event=create",
-            "start" => "event=start",
-            "die" => "event=die",
-            "died" => "event=died",
-            "pause" => "event=pause",
-            "unpause" => "event=unpause",
-            "rename" => "event=rename",
-            "remove" => "event=remove",
-            _ => "event=destroy",
-        }]);
+        a.extend(["--filter", ev]);
     }
     a.extend(["--format", if e == Engine::Podman { "{{.Status}}" } else { "{{.Action}}" }]);
     a

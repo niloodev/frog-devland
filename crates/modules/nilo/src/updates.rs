@@ -102,8 +102,20 @@ pub enum Ask {
     CopyWinget,
 }
 
+/// Texto fixo, para entrar no meio da dica ([`WINGET`]).
+macro_rules! winget {
+    () => {
+        "winget upgrade niloodev.FrogDevland"
+    };
+}
+
 /// Comando para quem instalou pelo winget.
-pub const WINGET: &str = "winget upgrade niloodev.FrogDevland";
+pub const WINGET: &str = winget!();
+
+/// Nomes de [`UpdateMode::ALL`], na mesma ordem (Opções e assistente).
+pub fn mode_labels() -> [&'static str; 3] {
+    [t!("Desligado", "Off"), t!("Avisar", "Notify"), t!("Automático", "Automatic")]
+}
 
 impl Nilo {
     /// Aviso no topo da aba Geral: versão pronta, reiniciando, ou o reinício que não deu; some com "Depois".
@@ -143,9 +155,8 @@ impl Nilo {
     /// Linhas de Opções › Geral. Em ilha estreita, o controle vai para a linha de baixo.
     pub(crate) fn update_rows(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let u = &self.updates;
-        let labels = [t!("Desligado", "Off"), t!("Avisar", "Notify"), t!("Automático", "Automatic")];
         let sel = UpdateMode::ALL.iter().position(|m| *m == u.mode).unwrap_or(0);
-        let mode = kit::segmented(l, &labels, sel, |i| Msg::Options(crate::options::Msg::Set(Change::Updates(UpdateMode::ALL[i]))));
+        let mode = kit::segmented(l, &mode_labels(), sel, |i| Msg::Options(crate::options::Msg::Set(Change::Updates(UpdateMode::ALL[i]))));
         let check = (t!("Procurar", "Check"), icons::REFRESH, Some(Ask::Check));
         let newer = || fmt(t!("{} disponível", "{} available"), &[&u.version]);
         let (note, (label, icon, ask)): (Element<'_, Msg>, _) = match &u.state {
@@ -157,7 +168,7 @@ impl Nilo {
             State::Available(Manual::Winget) if u.copied => (kit::status(l, l.accent, newer()), (t!("Copiado", "Copied"), icons::CHECK, Some(Ask::CopyWinget))),
             State::Available(Manual::Ask) => (kit::status(l, l.accent, newer()), (t!("Baixar", "Download"), icons::PACKAGE, Some(Ask::Download))),
             State::Available(Manual::Page) => (kit::status(l, l.accent, newer()), (t!("Abrir página", "Open page"), icons::GLOBE, Some(Ask::Page))),
-            State::Available(Manual::Winget) => (kit::tip(l, kit::status(l, l.accent, newer()), t!("Feche o app e cole num terminal: winget upgrade niloodev.FrogDevland. A versão pode levar uns dias para chegar ao winget.", "Close the app and paste into a terminal: winget upgrade niloodev.FrogDevland. The version may take a few days to reach winget.")), (t!("Copiar", "Copy"), icons::COPY, Some(Ask::CopyWinget))),
+            State::Available(Manual::Winget) => (kit::tip(l, kit::status(l, l.accent, newer()), t!(concat!("Feche o app e cole num terminal: ", winget!(), ". A versão pode levar uns dias para chegar ao winget."), concat!("Close the app and paste into a terminal: ", winget!(), ". The version may take a few days to reach winget."))), (t!("Copiar", "Copy"), icons::COPY, Some(Ask::CopyWinget))),
             State::Ready => (kit::status(l, l.accent, fmt(t!("{} pronta", "{} ready"), &[&u.version])), (t!("Reiniciar", "Restart"), icons::RESTART, Some(Ask::Restart))),
             State::Restarting => (ui::caption(l, t!("Reiniciando…", "Restarting…")).into(), (t!("Reiniciar", "Restart"), icons::RESTART, None)),
             State::Failed(s) => {
@@ -172,5 +183,13 @@ impl Nilo {
         }
         let row = Row::new().push(note).push(button).spacing(ui::PAD).align_y(Alignment::Center);
         vec![option_row(l, names.0, mode), option_row(l, names.1, row.into())]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_command_names_the_package_the_app_looks_for() {
+        assert_eq!(super::WINGET.rsplit(' ').next(), Some(frog_devland_win::app::WINGET_ID));
     }
 }

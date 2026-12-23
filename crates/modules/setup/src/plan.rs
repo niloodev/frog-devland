@@ -232,15 +232,14 @@ fn bridge_distros() -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).take(32).map(str::to_owned).collect()
 }
 
-fn remember_bridge(distro: &str, on: bool) {
+fn remember_bridge(distro: &str, on: bool) -> Result<(), String> {
     let mut v = bridge_distros();
     v.retain(|d| d != distro);
     if on {
         v.push(distro.to_owned());
     }
-    if let Some(p) = bridge_file() {
-        let _ = std::fs::write(p, v.join("\n"));
-    }
+    let p = bridge_file().ok_or(t!("pasta do app indisponível", "app folder unavailable"))?;
+    std::fs::write(&p, v.join("\n")).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 /// Onde pode haver uma ponte: as guardadas e a da config.
@@ -272,12 +271,15 @@ fn agents_in_wsl(distro: &str, mcp: [bool; 2], out: &mut Vec<Line>) {
         return;
     }
     let ready = open_distro(distro).map_err(state_text).and_then(|d| agents::wsl::probe(&d).map(|p| (d, p)));
+    let mut any = false;
     for k in Kind::WSL.into_iter().filter(|k| mcp[*k as usize]) {
         let r = ready.as_ref().map_err(Clone::clone).and_then(|(d, p)| agents::wsl::register(d, p, k, frog_devland_win::app::app_name()));
-        if r.is_ok() {
-            remember_bridge(distro, true);
-        }
+        any |= r.is_ok();
         out.push(wsl_line(t!("MCP registrado no {} · {}", "MCP registered in {} · {}"), t!("{} · {}: MCP não registrado ({})", "{} · {}: MCP not registered ({})"), k, distro, r));
+    }
+    // Sem a anotação, "Remover" só acharia esta distro enquanto ela fosse a da config.
+    if let Some(e) = any.then(|| remember_bridge(distro, true)).and_then(Result::err) {
+        out.push(line(false, fmt(t!("{}: a ponte foi registrada, mas não anotada ({})", "{}: the bridge was registered, but not noted down ({})"), &[&distro, &e])));
     }
 }
 
@@ -316,7 +318,8 @@ fn remove_from_wsl(config: Option<&str>, name: &str, out: &mut Vec<Line>) {
             }
         }
         if clean {
-            remember_bridge(&distro, false);
+            // Se ficar anotada, o próximo "Remover" confere de novo e não acha nada.
+            let _ = remember_bridge(&distro, false);
         }
     }
 }

@@ -48,13 +48,16 @@ fn resolve_link(p: &Path) -> PathBuf {
     }
 }
 
+/// Id do pacote no winget (`scripts/winget-manifest.ps1`).
+pub const WINGET_ID: &str = "niloodev.FrogDevland";
+
 /// Este exe foi instalado pelo winget? Quem atualiza é ele: pela pasta padrão dele ou, com outra (`--location`),
 /// pelo registro de programas instalados.
 pub fn is_winget(exe: &Path) -> bool {
     use crate::registry::{Hive, string_value};
     // Nome que o winget dá à chave de um pacote portátil: `<id>_<origem>`.
-    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\niloodev.FrogDevland_Microsoft.Winget.Source_8wekyb3d8bbwe";
-    let here = |h| string_value(h, KEY, Some("InstallLocation")).zip(exe.parent()).is_some_and(|(d, p)| d.trim_end_matches('\\').eq_ignore_ascii_case(&p.to_string_lossy()));
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{WINGET_ID}_Microsoft.Winget.Source_8wekyb3d8bbwe");
+    let here = |h| string_value(h, &key, Some("InstallLocation")).zip(exe.parent()).is_some_and(|(d, p)| d.trim_end_matches('\\').eq_ignore_ascii_case(&p.to_string_lossy()));
     in_winget_packages(exe) || here(Hive::User) || here(Hive::Machine)
 }
 

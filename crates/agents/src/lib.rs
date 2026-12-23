@@ -1,8 +1,8 @@
 //! Agentes de IA de terminal (Claude Code, Codex, Copilot CLI, Antigravity e opencode): o que muda de um para
-//! outro (nomes, pastas, como registrar o MCP, onde ficam as skills, como retomar uma sessão). Funções puras + as que rodam o CLI do
-//! agente (`register_mcp`, `unregister_mcp`) ou mexem na skill (`skills.rs`): bloqueiam, fora da UI. Fora da
-//! pasta do app grava o mínimo: `SKILL.md` (o que a pessoa editou fica; a nossa vai para `.novo`) e a config de
-//! MCP do agente. ADR 0007. Sem `unsafe`.
+//! outro (nomes, pastas, como registrar o MCP, onde ficam as skills, como retomar uma sessão). Funções puras + as
+//! que rodam o CLI do agente (`register_mcp`, `unregister_mcp`) ou mexem na skill (`skills.rs`): bloqueiam, fora
+//! da UI. Fora da pasta do app grava o mínimo: `SKILL.md` (o que a pessoa editou fica; a nossa vai para `.novo`) e
+//! a config de MCP do agente. ADR 0007. Sem `unsafe`.
 use frog_devland_i18n::{fmt, t};
 use std::path::{Path, PathBuf};
 

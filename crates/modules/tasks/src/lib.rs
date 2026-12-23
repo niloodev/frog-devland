@@ -1163,6 +1163,24 @@ mod tests {
         t.store.as_ref().and_then(Store::active_board).unwrap().columns.iter().flat_map(|c| c.tasks.iter().map(|x| x.title.clone())).collect()
     }
 
+    /// Reiniciar na versão nova: o que falta gravar vai ao disco antes de sair, com o campo aberto junto.
+    #[test]
+    fn the_last_save_takes_what_is_pending() {
+        let dir = std::env::temp_dir().join(format!("tasks-last-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut t, col) = tasks();
+        (t.dir, t.writable) = (Some(dir.clone()), true);
+        assert!(t.last_save().is_none(), "nada a gravar");
+        let _ = t.update(Msg::StartEdit(Edit::NewTask(col, "Aberta".into())));
+        t.last_save().expect("há o que gravar")().unwrap();
+        assert!(std::fs::read_to_string(dir.join("tasks.json")).unwrap().contains("Aberta"));
+        assert!(t.last_save().is_none(), "já gravado");
+        (t.dirty, t.writable) = (true, false);
+        assert!(t.last_save().is_none(), "só leitura: o arquivo não é tocado");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn click_outside_saves_and_esc_discards() {
         let (mut t, col) = tasks();

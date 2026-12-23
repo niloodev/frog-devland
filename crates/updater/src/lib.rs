@@ -54,3 +54,19 @@ pub fn can_self_update() -> Result<std::path::PathBuf, Blocked> {
     }
     if writable(&dir) { Ok(dir) } else { Err(Blocked::ReadOnly) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::FILES;
+
+    /// Os scripts da release têm a própria lista: um exe a mais ou a menos e toda cópia instalada recusa a versão.
+    #[test]
+    fn the_release_ships_the_same_files() {
+        let (sign, ci, winget) = (include_str!("../../../scripts/sign-update.ps1"), include_str!("../../../.github/workflows/release.yml"), include_str!("../../../scripts/winget-manifest.ps1"));
+        for f in FILES {
+            assert!(sign.contains(&format!("\"{f}\"")) && ci.contains(&format!("target/release/{f}")) && winget.contains(&format!("RelativeFilePath: {f}")), "{f}");
+        }
+        let count = |text: &str, what: &str| text.matches(what).count();
+        assert_eq!([count(sign, ".exe\""), count(ci, "target/release/frog-"), count(winget, "RelativeFilePath: ")], [FILES.len(); 3]);
+    }
+}

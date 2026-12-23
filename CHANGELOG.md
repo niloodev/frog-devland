@@ -25,7 +25,6 @@
 - **Copilot CLI, Antigravity (`agy`) and opencode**, next to Claude Code and Codex: the assistant registers the MCP server and installs the `/tarefas` skill (one copy in `~/.agents/skills`, shared with Codex); Dev › Options registers the MCP server too. Their config file is copied first.
 - **Copilot and opencode sessions** show up in Agent Land, with Resume. Antigravity only lists its sessions after sign-in, so they are not there yet.
 - Dev › Options now shows which agents already have the MCP server registered. "Remove integrations" says why when it could not remove one.
-
 - Codex installed with npm is found again (its package changed where the program lives).
 
 ### Wooglet

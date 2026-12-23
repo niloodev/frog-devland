@@ -128,6 +128,16 @@ fn app_args(args: &[String]) -> Vec<String> {
     out
 }
 
+/// O que a pessoa faz para ter a versão nova; `None` = baixa sozinho. Puro.
+fn by_hand(can: Result<(), Blocked>, mode: UpdateMode) -> Option<Manual> {
+    match can {
+        Ok(()) if mode == UpdateMode::Auto => None,
+        Ok(()) => Some(Manual::Ask),
+        Err(Blocked::Winget) => Some(Manual::Winget),
+        Err(Blocked::NotInstalled | Blocked::ReadOnly) => Some(Manual::Page),
+    }
+}
+
 /// Nome do aviso ao aplicador (`--updated <nome>`), se foi ele que abriu esta cópia.
 pub fn waiting_applier(args: &[String]) -> Option<&str> {
     args.iter().position(|a| a == updater::UPDATED_ARG).and_then(|i| args.get(i + 1)).map(String::as_str)
@@ -274,12 +284,11 @@ impl App {
                     self.nilo.updates.state = State::Broken;
                     return Task::none();
                 }
-                let auto = self.loaded.config.update_mode() == UpdateMode::Auto;
-                let (how, body) = match can {
-                    Ok(()) if auto => return self.download_update(),
-                    Ok(()) => (Manual::Ask, t!("Baixe em Dev › Opções › Geral", "Download it in Dev › Options › General").to_owned()),
-                    Err(Blocked::Winget) => (Manual::Winget, nilo::updates::WINGET.to_owned()),
-                    Err(Blocked::NotInstalled | Blocked::ReadOnly) => (Manual::Page, fmt(t!("Baixe em github.com/{}/releases", "Download it from github.com/{}/releases"), &[&REPO])),
+                let Some(how) = by_hand(can, self.loaded.config.update_mode()) else { return self.download_update() };
+                let body = match how {
+                    Manual::Ask => t!("Baixe em Dev › Opções › Geral", "Download it in Dev › Options › General").to_owned(),
+                    Manual::Winget => nilo::updates::WINGET.to_owned(),
+                    Manual::Page => fmt(t!("Baixe em github.com/{}/releases", "Download it from github.com/{}/releases"), &[&REPO]),
                 };
                 self.nilo.updates.state = State::Available(how);
                 self.tell(&v, fmt(t!("Frog Devland {} disponível", "Frog Devland {} is available"), &[&v]), body);
@@ -317,5 +326,39 @@ impl App {
                 Task::none()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn only_automatic_downloads_without_asking() {
+        assert_eq!(by_hand(Ok(()), UpdateMode::Auto), None);
+        // Desligado chega aqui pelo "Procurar".
+        for m in [UpdateMode::Off, UpdateMode::Notify] {
+            assert_eq!(by_hand(Ok(()), m), Some(Manual::Ask), "{m:?}");
+        }
+        for m in UpdateMode::ALL {
+            assert_eq!(by_hand(Err(Blocked::Winget), m), Some(Manual::Winget), "quem troca é o winget");
+            assert_eq!(by_hand(Err(Blocked::ReadOnly), m), Some(Manual::Page));
+            assert_eq!(by_hand(Err(Blocked::NotInstalled), m), Some(Manual::Page));
+        }
+    }
+
+    #[test]
+    fn the_reopened_app_gets_an_absolute_config() {
+        let out = app_args(&v(&["--config", "cfg", "--instance", "x"]));
+        assert!(std::path::Path::new(&out[1]).is_absolute() && out[1].ends_with("cfg"), "{out:?}");
+        assert_eq!(out[2..], v(&["--instance", "x"]));
+        assert_eq!(app_args(&v(&["--config", r"C:\c"])), v(&["--config", r"C:\c"]));
+        assert_eq!(app_args(&v(&["--config"])), v(&["--config"]), "sem valor");
+        assert_eq!(waiting_applier(&v(&["--config", "c", updater::UPDATED_ARG, "aviso"])), Some("aviso"));
+        assert_eq!(waiting_applier(&v(&[updater::UPDATED_ARG])), None);
     }
 }
