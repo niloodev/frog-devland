@@ -41,7 +41,7 @@ pub struct Group {
 }
 
 /// Caches recriáveis da etapa 3 da skill. `~\.cache` fica de fora (modelos de IA etc.: vai para o Claude).
-pub const GROUPS: [Group; 4] = [
+pub const GROUPS: [Group; 3] = [
     Group {
         label: "Shaders da GPU",
         label_en: "GPU shaders",
@@ -56,12 +56,6 @@ pub const GROUPS: [Group; 4] = [
         min_age: None,
     },
     Group { label: "Temporários", label_en: "Temporary files", dirs: &[(Base::Local, "Temp")], min_age: Some(STALE) },
-    Group {
-        label: "npm, Yarn, uv, pip",
-        label_en: "npm, Yarn, uv, pip",
-        dirs: &[(Base::Local, "npm-cache"), (Base::Roaming, "npm-cache"), (Base::Local, r"Yarn\Cache"), (Base::Local, r"uv\cache"), (Base::Local, "pip")],
-        min_age: None,
-    },
     Group { label: "Despejos de erro", label_en: "Crash dumps", dirs: &[(Base::Local, "CrashDumps")], min_age: Some(STALE) },
 ];
 
@@ -75,7 +69,12 @@ pub struct Pack {
 }
 
 /// Só as pastas padrão. Do pnpm, só o store; do cargo, nunca o resto do `~\.cargo` (os programas ficam em `bin`).
-pub const PACKS: [Pack; 4] = [
+pub const PACKS: [Pack; 5] = [
+    Pack {
+        name: "npm, Yarn, uv, pip",
+        dirs: &[(Base::Local, "npm-cache"), (Base::Roaming, "npm-cache"), (Base::Local, r"Yarn\Cache"), (Base::Local, r"uv\cache"), (Base::Local, r"pip\cache")],
+        locks: &[],
+    },
     Pack { name: "pnpm", dirs: &[(Base::Local, r"pnpm\store")], locks: &[] },
     Pack { name: "Gradle", dirs: &[(Base::Profile, r".gradle\caches")], locks: &[(Base::Profile, r".gradle\caches"), (Base::Profile, r".gradle\daemon")] },
     Pack { name: "NuGet", dirs: &[(Base::Profile, r".nuget\packages"), (Base::Local, r"NuGet\v3-cache"), (Base::Local, r"NuGet\http-cache")], locks: &[] },
@@ -675,7 +674,8 @@ impl Cleanup {
                     Ok(())
                 }),
                 Job::Pack(i) => match PACKS.get(i) {
-                    Some(p) => measured(&p.name.to_lowercase(), || clear_pack(p)),
+                    // No histórico, só o primeiro nome da linha ("npm").
+                    Some(p) => measured(&p.name.split(',').next().unwrap_or(p.name).to_lowercase(), || clear_pack(p)),
                     None => Err(t!("cache desconhecido", "unknown cache").into()),
                 },
                 Job::Prune => match docker {
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(real_under(&root, r"a\x"), None, "não existe");
         // Só pastas de cache: nunca a raiz do programa.
         for p in &PACKS {
-            assert!(p.dirs.iter().all(|(_, d)| d.contains('\\')), "{}", p.name);
+            assert!(p.dirs.iter().all(|(_, d)| d.contains('\\') || *d == "npm-cache"), "{}", p.name);
         }
         // Um item com arquivo em uso fica inteiro; o outro sai.
         let nuget = root.join("nuget");

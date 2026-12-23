@@ -197,16 +197,18 @@ fn projects<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
 
 fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let Some(env) = &s.env else { return vec![] };
-    let (mut out, mut missing) = (Vec::new(), Vec::new());
+    // Vale para todos: antes dos agentes.
+    let token = row(l, icons::LOCK, t!("Exigir token no MCP", "Require a token on the MCP"), t!("É como os agentes falam com o app. Com token, só os registrados aqui conseguem", "It's how agents talk to the app. With a token, only the ones registered here can"), Some(switch(s.d.token, Msg::Token)));
+    let mut out = vec![panel(l, icons::SERVER, "MCP", vec![token])];
+    let (mut any, mut missing) = (false, Vec::new());
     for k in Kind::ALL {
-        let rows = match k.exe(env) {
+        let (exe, rows) = match k.exe(env) {
             Some(p) => {
                 // A pasta de skills de vários: diz com quem é dividida (o interruptor muda junto).
                 let dir = |k: Kind| k.skills_dir(std::path::Path::new("~"));
                 let with: Vec<&str> = Kind::ALL.into_iter().filter(|x| *x != k && x.exe(env).is_some() && dir(*x) == dir(k)).map(Kind::name).collect();
                 let place = if with.is_empty() { dir(k).display().to_string() } else { fmt(t!("{} · vale também para {}", "{} · also applies to {}"), &[&dir(k).display(), &crate::plan::names(&with)]) };
                 let mut rows = vec![
-                    row(l, icons::CHECK, t!("Encontrado", "Found"), p.display(), None),
                     row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
                     row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), place, Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
                 ];
@@ -219,26 +221,27 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                     };
                     rows.push(row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), sub, Some(switch(s.d.statusline, Msg::StatusLine))));
                 }
-                rows
+                (p, rows)
             }
             None => {
                 missing.push(k.name());
                 continue;
             }
         };
-        out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), None, None), rows));
+        any = true;
+        // Onde está o programa: na dica.
+        let found = kit::tip(l, kit::status(l, l.accent, t!("Encontrado", "Found")), exe.to_str().unwrap_or_default());
+        out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), Some(found), None), rows));
     }
     if !missing.is_empty() {
-        let title = if out.is_empty() { t!("Nenhum agente encontrado", "No agent found") } else { t!("Não encontrados", "Not found") };
+        let title = if !any { t!("Nenhum agente encontrado", "No agent found") } else { t!("Não encontrados", "Not found") };
         let sub = fmt(t!("{}. Instale e volte aqui (Opções › Configuração › Revisar)", "{}. Install and come back (Options › Setup › Review)"), &[&missing.join(", ")]);
-        let head = if out.is_empty() { t!("Agentes de IA", "AI agents") } else { t!("Outros agentes", "Other agents") };
+        let head = if !any { t!("Agentes de IA", "AI agents") } else { t!("Outros agentes", "Other agents") };
         out.push(panel(l, icons::ROBOT, head, vec![row(l, icons::INFO, title, sub, None)]));
     }
     if s.d.wsl && !s.d.distro.is_empty() {
         out.push(wsl_agents(s, l));
     }
-    let token = row(l, icons::LOCK, t!("Exigir token no MCP", "Require a token on the MCP"), t!("Só os agentes registrados aqui conseguem usar", "Only the agents registered here can use it"), Some(switch(s.d.token, Msg::Token)));
-    out.push(panel(l, icons::SERVER, "MCP", vec![token]));
     out
 }
 

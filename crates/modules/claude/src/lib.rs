@@ -304,7 +304,8 @@ impl Claude {
 
     /// Ilha visível (não coberta, tela acesa). Ao voltar: lê o que ficou pendente e dispara resets que
     /// venceram enquanto o PC dormia (o `sleep` não conta a suspensão).
-    pub fn set_visible(&mut self, v: bool) -> Task<Msg> {
+    /// `on` = a ilha está na config (sem ela, nada abre os CLIs dos outros agentes).
+    pub fn set_visible(&mut self, v: bool, on: bool) -> Task<Msg> {
         self.visible = v;
         if !v {
             return Task::none();
@@ -312,7 +313,9 @@ impl Claude {
         let now = data::now();
         let mut t: Vec<Task<Msg>> = [Kind::Session, Kind::Week].into_iter().filter_map(|k| self.scheduled[k as usize].filter(|at| *at <= now).map(|at| Task::done(Msg::Reset(k, at)))).collect();
         t.push(self.drain());
-        t.push(self.ask_others());
+        if on {
+            t.push(self.ask_others());
+        }
         Task::batch(t)
     }
 

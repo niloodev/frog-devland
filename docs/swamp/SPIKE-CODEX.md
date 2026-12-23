@@ -2,7 +2,7 @@
 
 Feito em 2026-12-22 com o `codex-cli` 0.179.0 (pacote npm oficial, integridade conferida), num `CODEX_HOME` descartável e **sem login**: um servidor local fazia o papel do modelo e pedia os comandos de teste. Pergunta: o Codex pode ser o cérebro do Wooglet sem quebrar as regras do [ADR 0004](../adr/0004-mascote-e-claude-headless.md)?
 
-**Veredito:** as regras se cumprem, **só** com a configuração abaixo. Faltam a decisão sobre os termos do login e os testes com login real.
+**Veredito:** as regras se cumprem, **só** com a configuração abaixo. **Decisão (2026-12-22): fora da 1.3**, até os termos do login dizerem se um app novo pode usá-lo; retomar daqui, pelos testes com login real.
 
 ## Regras do ADR 0004
 | Regra | Cumpre? | Evidência |
@@ -25,7 +25,7 @@ Rules `forbidden` não bastam como barreira: valem pelo começo do comando, e ou
 | A documentação só cita `on-request` e `never`; o `untrusted` está no esquema do binário, mas pode sair | O `thread/start` devolve a política em vigor: diferente de `untrusted` = o Wooglet não conversa e diz por quê |
 | O comportamento muda entre versões | `examples/probe` repete estes casos, como já faz com o Claude Code |
 
-## Termos do login (em aberto, decisão do autor)
+## Termos do login (o que segura a entrega)
 A [página do app-server](https://learn.chatgpt.com/docs/app-server) diz:
 - "App-server authentication has never been permitted for commercial or hosted services."
 - quem já fez um app local ou de código aberto com esse login "can continue using it", com a recomendação de migrar para o "Sign in with ChatGPT".

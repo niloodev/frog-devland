@@ -126,6 +126,7 @@ impl Kind {
     /// Variáveis que mudam a pasta de config do agente.
     fn home_vars(self) -> &'static [&'static str] {
         match self {
+            Kind::Codex => &["CODEX_HOME"],
             Kind::Copilot => &["COPILOT_HOME"],
             Kind::Opencode => &["OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"],
             _ => &[],
@@ -163,10 +164,15 @@ fn link_err(p: &Path) -> String {
 }
 
 /// Cópia do arquivo de config do agente antes da 1ª mudança nossa, na pasta do app
-/// (`%LOCALAPPDATA%\<app>\backup\<agente>-<arquivo>`): uma vez só, guarda o original. Bloqueia.
+/// (`%LOCALAPPDATA%\<app>\backup\<agente>-<arquivo>`; com a pasta mudada por variável, também o hash do caminho): uma
+/// vez só, guarda o original. Bloqueia.
 fn backup_once(kind: Kind, home: &Path) -> Result<(), String> {
     let sub = |f: &Path| f.parent().and_then(Path::file_name).is_some_and(|d| d == ".opencode");
-    kind.mcp_config_files(home).iter().try_for_each(|f| backup_as(f, if sub(f) { "opencode-sub" } else { kind.id() }))
+    let moved = kind.home_vars().iter().any(|v| std::env::var_os(v).is_some_and(|p| !p.is_empty()));
+    kind.mcp_config_files(home).iter().try_for_each(|f| {
+        let id = if sub(f) { "opencode-sub" } else { kind.id() };
+        if moved { backup_as(f, &format!("{id}-{:016x}", text_hash(&f.to_string_lossy()))) } else { backup_as(f, id) }
+    })
 }
 
 /// [`backup_once`] de `src` com outro prefixo (o do WSL não pode cair no nome do backup do Windows).

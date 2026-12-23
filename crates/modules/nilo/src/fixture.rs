@@ -332,12 +332,12 @@ fn cleanup_state(m: Machine) -> cleanup::Cleanup {
     let total = 1_000_204_886_016;
     let mut c = cleanup::Cleanup::default();
     c.space = Some((total / 5 * 2, total));
-    c.caches = Some(vec![1_288_490_189, 3_650_722_201, 2_254_857_830, 322_122_547]);
+    c.caches = Some(vec![1_288_490_189, 3_650_722_201, 322_122_547]);
     // Um ainda medindo no cenário do Podman; sem nenhum no `no-wsl` (o painel some).
     c.packs = Some(match m {
         Machine::NoWsl => Vec::new(),
-        Machine::Podman => vec![(1, Some(4_831_838_208)), (2, None)],
-        _ => vec![(0, Some(3_543_348_019)), (1, Some(4_831_838_208)), (2, Some(1_395_864_371)), (3, Some(2_576_980_377))],
+        Machine::Podman => vec![(2, Some(4_831_838_208)), (3, None)],
+        _ => vec![(0, Some(2_254_857_830)), (1, Some(3_543_348_019)), (2, Some(4_831_838_208)), (3, Some(1_395_864_371)), (4, Some(2_576_980_377))],
     });
     let last = cleanup::Entry { at: NOW - 3 * 86_400, what: "caches".into(), freed: 5_046_586_573 };
     c.last_text = Some(cleanup::last_line(&last, NOW));

@@ -10,7 +10,7 @@ use iced::widget::{Row, Space, container};
 use iced::{Alignment, Element, Length};
 
 /// Coluna dos valores (GB), alinhada à direita em todos os painéis.
-const VALUE_W: f32 = 168.0;
+const VALUE_W: f32 = ui::METRIC_VALUE_W;
 
 fn one_line<'a>(t: iced::widget::Text<'a>) -> Element<'a, Msg> {
     container(t.wrapping(Wrapping::None)).width(Length::Fill).clip(true).into()
@@ -110,7 +110,7 @@ impl Nilo {
                     } else if let Some(b) = size {
                         let t = Target::Pack(i);
                         let p = hold::progress(self.hold.as_ref(), &t);
-                        (value(l, gib(b)), hold::icon(l, icons::DELETE, t!("Segure para apagar (o próximo build baixa de novo)", "Hold to delete (the next build downloads it again)"), p, Msg::HoldStart(t), Msg::HoldEnd))
+                        (value(l, gib(b)), hold::icon(l, icons::DELETE, t!("Segure para apagar (os pacotes são baixados de novo quando precisar)", "Hold to delete (packages are downloaded again when needed)"), p, Msg::HoldStart(t), Msg::HoldEnd))
                     } else {
                         (ui::caption(l, t!("Medindo…", "Measuring…")).into(), Space::new().width(kit::ICON_BUTTON).into())
                     };

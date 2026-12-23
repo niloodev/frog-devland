@@ -368,14 +368,12 @@ pub fn opencode_exe() -> Option<PathBuf> {
         .or_else(|| ["opencode-windows-x64", "opencode-windows-x64-baseline", "opencode-windows-arm64"].into_iter().find_map(|d| npm_exe("opencode-ai", d, r"bin\opencode.exe")))
 }
 
-/// `codex.exe`: PATH, links do WinGet ou o binário que o pacote npm `@openai/codex` traz (o `codex.cmd` do
-/// npm precisaria de `cmd /c`, que o app não usa).
+/// `codex.exe`: PATH, links do WinGet ou o pacote npm `@openai/codex` (o exe mora no pacote de plataforma; antes,
+/// dentro do próprio).
 pub fn codex_exe() -> Option<PathBuf> {
-    in_path("codex.exe").or_else(|| {
-        let pkg = npm_modules().map(|p| p.join(r"@openai\codex\vendor"));
-        let npm = |arch: &str| pkg.as_ref().map(|v| v.join(arch).join(r"codex\codex.exe"));
-        first_file([system::local_app_data().map(|l| l.join(r"Microsoft\WinGet\Links\codex.exe")), npm("x86_64-pc-windows-msvc"), npm("aarch64-pc-windows-msvc")])
-    })
+    let old = |triple: &str| Some(npm_modules()?.join(r"@openai\codex\vendor").join(triple).join(r"codex\codex.exe"));
+    let npm = |(dep, triple): (&str, &str)| npm_exe(r"@openai\codex", dep, &format!(r"vendor\{triple}\bin\codex.exe")).or_else(|| first_file([old(triple)]));
+    cli("codex.exe").or_else(|| [(r"@openai\codex-win32-x64", "x86_64-pc-windows-msvc"), (r"@openai\codex-win32-arm64", "aarch64-pc-windows-msvc")].into_iter().find_map(npm))
 }
 
 /// Texto de um arquivo pequeno (até 64 KiB).
@@ -445,6 +443,16 @@ pub fn terminal(cfg: &str, wt: Option<&Path>) -> Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `WANT` = nome do exe esperado (`codex.exe`…), com `APPDATA` num perfil descartável: `cargo test -- --ignored`.
+    #[test]
+    #[ignore = "precisa de um pacote npm de verdade"]
+    fn live_npm_exe() {
+        let want = std::env::var("WANT").unwrap();
+        let found = [codex_exe(), copilot_exe(), opencode_exe()].into_iter().flatten().find(|p| p.ends_with(&want));
+        println!("{found:?}");
+        assert!(found.is_some_and(|p| p.to_string_lossy().contains("node_modules")));
+    }
 
     #[test]
     fn the_vscode_launcher_is_not_the_copilot() {

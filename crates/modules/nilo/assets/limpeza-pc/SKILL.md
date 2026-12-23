@@ -50,14 +50,14 @@ Suspeitos comuns:
 
 ## 3. Limpeza de caches (pode fazer direto)
 
-Os mesmos grupos que a aba Limpeza do app limpa ao segurar o botão: shaders da GPU, `Temp` (só o que tem mais de 1 dia), npm/Yarn/uv/pip, `CrashDumps`. Se o usuário já usou o botão, pule. Para fazer aqui, apague só o **conteúdo** das pastas (nunca a pasta) e não toque em links (`! -type l`):
+Na aba Limpeza do app, shaders da GPU, `Temp` (só o que tem mais de 1 dia) e `CrashDumps` são o botão do painel Caches; npm/Yarn/uv/pip é uma linha do painel Caches de pacotes. Pule o que o usuário já limpou. Para fazer aqui, apague só o **conteúdo** das pastas (nunca a pasta) e não toque em links (`! -type l`):
 
 ```bash
 set -u
 # Para se a variável faltar (senão "$L/Temp" viraria "/Temp").
 L="$(cygpath -u "${LOCALAPPDATA:?}")"; R="$(cygpath -u "${APPDATA:?}")"
 case "$L" in */AppData/Local) ;; *) echo "LOCALAPPDATA inesperado: $L"; exit 1 ;; esac
-for d in "$L/NVIDIA/DXCache" "$L/NVIDIA/GLCache" "$L/D3DSCache" "$L/npm-cache" "$R/npm-cache" "$L/Yarn/Cache" "$L/uv/cache" "$L/pip"; do
+for d in "$L/NVIDIA/DXCache" "$L/NVIDIA/GLCache" "$L/D3DSCache" "$L/npm-cache" "$R/npm-cache" "$L/Yarn/Cache" "$L/uv/cache" "$L/pip/cache"; do
   [ -d "$d" ] && find "$d" -mindepth 1 -maxdepth 1 ! -type l -exec rm -rf {} + 2>/dev/null; echo "limpo: $d"
 done
 for d in "$L/Temp" "$L/CrashDumps"; do [ -d "$d" ] && find "$d" -mindepth 1 -maxdepth 1 ! -type l -mtime +1 -exec rm -rf {} + 2>/dev/null; echo "limpo (+1 dia): $d"; done
@@ -65,7 +65,7 @@ for d in "$L/Temp" "$L/CrashDumps"; do [ -d "$d" ] && find "$d" -mindepth 1 -max
 
 Arquivos em uso falham silenciosamente, o que é normal. Avise que os jogos vão recriar o cache de shaders (primeira abertura mais lenta) e sugira limitar o tamanho no painel do driver de vídeo.
 
-Caches de pacotes (perguntar antes, um a um; o app tem um painel para eles): `AppData\Local\pnpm\store`, `~\.gradle\caches` (com o Gradle e o Android Studio fechados), `~\.nuget\packages` e `AppData\Local\NuGet\{v3-cache,http-cache}`, `~\.cargo\registry` e `~\.cargo\git` (nunca o resto do `~\.cargo`: os programas instalados ficam em `bin`). O próximo build baixa tudo de novo.
+Os outros caches de pacotes (perguntar antes, um a um; o app tem um painel para eles): `AppData\Local\pnpm\store`, `~\.gradle\caches` (com o Gradle e o Android Studio fechados), `~\.nuget\packages` e `AppData\Local\NuGet\{v3-cache,http-cache}`, `~\.cargo\registry` e `~\.cargo\git` (nunca o resto do `~\.cargo`: os programas instalados ficam em `bin`). O próximo build baixa tudo de novo.
 
 Opcional (perguntar antes, grande mas recriável): `docker system prune` dentro do WSL (o app só limpa imagens soltas e cache de build; o prune completo apaga containers parados).
 

@@ -228,8 +228,7 @@ impl App {
     /// Config da ilha dos agentes: a distro é a efetiva da Dev (a padrão do WSL quando a config deixa vazio).
     /// A ilha só lê algo estando na config (a 1ª leitura dos transcripts é cara); dados fixos: nada.
     fn configure_agents(&mut self) -> Task<Msg> {
-        let has = self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude");
-        if !has || debug::fixture().is_some() {
+        if !self.has_agent_land() || debug::fixture().is_some() {
             return Task::none();
         }
         let n = &self.loaded.config.nilo;
@@ -474,7 +473,13 @@ impl App {
         nilo::set_paused(!v);
         self.nilo.set_visible(v);
         self.tasks.set_visible(v);
-        Task::batch([self.claude.set_visible(v).map(Msg::Claude), self.swamp.set_visible(v).map(Msg::Swamp)])
+        let on = self.has_agent_land();
+        Task::batch([self.claude.set_visible(v, on).map(Msg::Claude), self.swamp.set_visible(v).map(Msg::Swamp)])
+    }
+
+    /// A Agent Land está na config.
+    fn has_agent_land(&self) -> bool {
+        self.loaded.config.islands.iter().any(|s| s.visible && s.module == "claude")
     }
 
     /// Manda ao vigia os HWNDs das ilhas (para "coberta").

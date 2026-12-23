@@ -40,7 +40,7 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | E7 | Aviso de versão nova (opt-in, WinHTTP), Reparar / Remover integrações, Exportar diagnóstico anonimizado | diagnóstico sem usuário nem caminhos (teste) | ✅ |
 | E8 | Janela de configuração (`crates/modules/setup`): assistente da 1ª execução e "Revisar configuração" | abre sozinha sem config; "Aplicar" grava tudo numa edição | ✅ |
 | E9 | Agent Land: sessões e limites do Codex (rollouts), "Retomar" do Codex | fixture com sessões dos dois agentes | ✅ |
-| E10 | Wooglet: o cérebro atrás de `Brain` (Claude Code hoje; Codex na 1.1), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
+| E10 | Wooglet: o cérebro atrás de `Brain` (só o Claude Code; Codex adiado, ver v1.3), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
 | E11–E13 | Inglês revisado, vestígios do PC do autor (distro vazia = padrão), docs, versão 1.0.0, QA por cenário | `docs/VALIDAR.md` (Windows Sandbox fica com o usuário) | 🟡 |
 
 ## v1.3 (tarefa F-16 da Task Land)
@@ -48,8 +48,8 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 |---|---|---|---|
 | 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | 🟡 feito; falta validar |
 | 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | 🟡 feito; falta validar |
-| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece; Podman, Rancher, Cygwin e JetBrains só por teste puro e cenário `podman` | ✅ (validar) |
+| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches de pacotes (npm/Yarn/uv/pip, pnpm, Gradle, NuGet e cargo) | o que não existe na máquina não aparece; Podman, Rancher, Cygwin e JetBrains só por teste puro e cenário `podman` | ✅ (validar) |
 | 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | 🟡 feito e testado com os CLIs de verdade, sem login (Antigravity sem sessões: a lista pede login); falta validar |
-| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ◐ spike feito (`swamp/SPIKE-CODEX.md`): regras ok com configuração estrita; falta decidir os termos do login |
-| 6 | winget (ARM64 fica para depois) | atualizar pelo winget não quebra status line, autostart nem MCP | ◐ manifesto pronto (`scripts/winget-manifest.ps1`); falta o PR no `winget-pkgs` depois da release |
+| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ⏸ fora da 1.3: spike feito (`swamp/SPIKE-CODEX.md`), regras ok com configuração estrita; os termos do login não dizem se um app novo pode usá-lo |
+| 6 | winget (ARM64 fica para depois) | atualizar pelo winget não quebra status line, autostart nem MCP | ◐ manifesto pronto (`scripts/winget-manifest.ps1`); depois da release: teste local de instalar e o PR no `winget-pkgs`; atualizar, só na versão seguinte |
 | 7 | Atualização pelo app, com assinatura própria do projeto (ADR 0008) | baixa, confere e pede ok; versão que não abre volta sozinha; nada entra sem assinatura | ◐ falta gerar a chave (`update-key.hex` e o secret) e a 1ª troca real (a versão seguinte à 1.3.0) |

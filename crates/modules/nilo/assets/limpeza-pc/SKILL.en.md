@@ -50,14 +50,14 @@ Common suspects:
 
 ## 3. Cache cleanup (you may do it directly)
 
-The same groups the app's Cleanup tab clears when the button is held: GPU shaders, `Temp` (only what is older than 1 day), npm/Yarn/uv/pip, `CrashDumps`. If the user already used the button, skip it. To do it here, delete only the **contents** of the folders (never the folder) and don't touch links (`! -type l`):
+In the app's Cleanup tab, GPU shaders, `Temp` (only what is older than 1 day) and `CrashDumps` are the button in the Caches panel; npm/Yarn/uv/pip is a row in the Package caches panel. Skip what the user already cleared. To do it here, delete only the **contents** of the folders (never the folder) and don't touch links (`! -type l`):
 
 ```bash
 set -u
 # Stops if the variable is missing (otherwise "$L/Temp" would become "/Temp").
 L="$(cygpath -u "${LOCALAPPDATA:?}")"; R="$(cygpath -u "${APPDATA:?}")"
 case "$L" in */AppData/Local) ;; *) echo "unexpected LOCALAPPDATA: $L"; exit 1 ;; esac
-for d in "$L/NVIDIA/DXCache" "$L/NVIDIA/GLCache" "$L/D3DSCache" "$L/npm-cache" "$R/npm-cache" "$L/Yarn/Cache" "$L/uv/cache" "$L/pip"; do
+for d in "$L/NVIDIA/DXCache" "$L/NVIDIA/GLCache" "$L/D3DSCache" "$L/npm-cache" "$R/npm-cache" "$L/Yarn/Cache" "$L/uv/cache" "$L/pip/cache"; do
   [ -d "$d" ] && find "$d" -mindepth 1 -maxdepth 1 ! -type l -exec rm -rf {} + 2>/dev/null; echo "cleared: $d"
 done
 for d in "$L/Temp" "$L/CrashDumps"; do [ -d "$d" ] && find "$d" -mindepth 1 -maxdepth 1 ! -type l -mtime +1 -exec rm -rf {} + 2>/dev/null; echo "cleared (+1 day): $d"; done
@@ -65,7 +65,7 @@ for d in "$L/Temp" "$L/CrashDumps"; do [ -d "$d" ] && find "$d" -mindepth 1 -max
 
 Files in use fail silently, which is normal. Say that games will rebuild the shader cache (slower first launch) and suggest limiting its size in the video driver panel.
 
-Package caches (ask first, one by one; the app has a panel for them): `AppData\Local\pnpm\store`, `~\.gradle\caches` (with Gradle and Android Studio closed), `~\.nuget\packages` and `AppData\Local\NuGet\{v3-cache,http-cache}`, `~\.cargo\registry` and `~\.cargo\git` (never the rest of `~\.cargo`: installed programs live in `bin`). The next build downloads everything again.
+The other package caches (ask first, one by one; the app has a panel for them): `AppData\Local\pnpm\store`, `~\.gradle\caches` (with Gradle and Android Studio closed), `~\.nuget\packages` and `AppData\Local\NuGet\{v3-cache,http-cache}`, `~\.cargo\registry` and `~\.cargo\git` (never the rest of `~\.cargo`: installed programs live in `bin`). The next build downloads everything again.
 
 Optional (ask first, big but rebuildable): `docker system prune` inside WSL (the app only clears dangling images and the build cache; the full prune deletes stopped containers).
 

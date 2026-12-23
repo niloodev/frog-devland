@@ -9,7 +9,7 @@ Parte da v1.0.0 (tarefa #194): o app deixa de supor só o Claude Code.
 
 - Skills que o app instala levam uma marca por idioma (`SKILL_MARKS`). A do usuário com o mesmo nome e, desde a v1.3, a nossa que ele editou nunca são sobrescritas: a nova vai para `SKILL.md.novo` (hash do gravado em `skills.json`).
 - Codex: o `codex.cmd` do npm precisaria de `cmd /c` (proibido); o app usa o `codex.exe` que o pacote traz.
-- Wooglet: na v1.0 só com o Claude Code (o modelo de segurança dele depende de aprovação pelo stdio, `deny` por `--settings` e hooks); o "cérebro" fica atrás de uma interface para o Codex entrar na 1.1.
+- Wooglet: só com o Claude Code (o modelo de segurança dele depende de aprovação pelo stdio, `deny` por `--settings` e hooks); o "cérebro" fica atrás de uma interface. O Codex ficou fora da 1.3 (`docs/swamp/SPIKE-CODEX.md`).
 - Gemini CLI saiu de cena (jun/2026, virou Antigravity).
 
 ### Copilot CLI, Antigravity e opencode (v1.3)

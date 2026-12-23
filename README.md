@@ -26,7 +26,7 @@
   - **Docker**: containers grouped by compose project, start / restart / logs / hold-to-stop, driven by `docker events` (no polling). Works with Docker, Podman or Rancher Desktop on Windows, or Docker inside a WSL distro.
   - **Projects**: one or two project folders (Windows and/or WSL), with git branch.
   - **Processes**: apps, processes and services.
-  - **Cleanup**: system drive space, known caches, package caches (pnpm, Gradle, NuGet, cargo), Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
+  - **Cleanup**: system drive space, known caches, package caches (npm, pnpm, Gradle, NuGet, cargo), Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - A **Task Land island**: kanban boards (multiple boards, drag-and-drop, Markdown descriptions with pasted images, labels, priority, due dates, checklists, short task keys like `F-12`, archiving done tasks to Markdown files).
 - An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code, Codex, Copilot CLI and opencode), with pinning and "Resume" in a terminal.
@@ -67,7 +67,7 @@
 | `/tarefas` skill | `~/.claude/skills` | `~/.agents/skills` |
 | Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows and WSL) |
 | Resume a session | `claude --resume <id>` | `codex resume <id>` |
-| Wooglet (Swamp Land) | yes | planned |
+| Wooglet (Swamp Land) | yes | no |
 
 Also on Windows (from WinGet, their installer or npm):
 

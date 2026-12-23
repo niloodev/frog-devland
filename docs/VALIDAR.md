@@ -13,11 +13,13 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Retomar no WSL**: uma sessão do Claude Code abre rápido, na pasta certa. Com o Codex instalado na distro, as dele aparecem com "Codex · WSL" e também retomam.
 - [ ] **Inglês**: com o app em inglês, uma conversa nova do Wooglet responde em inglês e mantém o humor; de volta ao português, tudo como antes. `/tarefas` num agente e `/limpeza-pc` pela Dev seguem o idioma.
 - [ ] **Skill editada**: mudar uma linha da `/tarefas` instalada e trocar o idioma: ela fica igual. "Aplicar" no assistente põe a nova em `SKILL.md.novo`; "Remover integrações" guarda a sua em `SKILL.md.bak`.
-- [ ] **Caches de pacotes** (Limpeza): tamanhos batem com o Explorer; segurar num deles apaga só aquele; com o Android Studio aberto, o Gradle é recusado com o motivo.
+- [ ] **Caches de pacotes** (Limpeza): tamanhos batem com o Explorer; segurar num deles apaga só aquele; com o Android Studio aberto, o Gradle é recusado com o motivo. "npm, Yarn, uv, pip" fica aqui, não em Caches; com a ilha estreita (~400), o nome aparece inteiro.
+- [ ] **Passo Agentes** do assistente: o token vem primeiro; "Encontrado" no cabeçalho mostra o caminho inteiro na dica, também na janela mínima e em inglês.
 - [ ] **Editor padrão**: com mais de um editor, Opções › Pastas › "Abrir projetos com" troca o botão dos Projetos e o atalho.
 - [ ] **Sem máquina para testar**: Podman, Rancher (moby e containerd), Cygwin e JetBrains foram feitos pela documentação e só passaram em teste puro e na captura `podman`. Quem tiver um deles: a aba Docker lista, reage a iniciar/parar, e nada liga o WSL.
 - [ ] **Copilot, Antigravity e opencode**: instalar um (`winget install GitHub.Copilot`, `Google.AntigravityCLI` ou `Anomaly.OpenCode`), entrar na conta e, em Revisar configuração › Agentes de IA, registrar; nele, pedir "liste os quadros da Task Land" e rodar `/tarefas`. As sessões do Copilot e do opencode aparecem na Agent Land (a lista é relida quando a ilha volta à tela, no máximo a cada 5 min) e "Retomar" abre a certa.
 - [ ] **Negar uma ferramenta** ao Wooglet: a linha diz "Você não permitiu".
+- [ ] **winget** (depois da release, antes do PR): gerar com `scripts/winget-manifest.ps1 -Version 1.3.0`, ligar `winget settings --enable LocalManifestFiles`, instalar com `--manifest`, conferir status line, autostart e MCP, desinstalar e desligar a opção. A atualização de verdade só dá para conferir na versão seguinte.
 
 ## 1.2.3: troca de versão (2026-12-22)
 Conferido por teste. Com o app instalado:
