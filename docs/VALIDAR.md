@@ -5,8 +5,12 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".
 - [ ] **Aviso**: com uma versão nova, o cartão aparece no topo da Geral e chega um toast; "Depois" esconde até a próxima abertura e "Reiniciar" continua em Opções.
 - [ ] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
-- [ ] **Ctrl+clique**: nas falas do Wooglet, Ctrl+clique num link (no texto ou no endereço) abre o navegador; sem Ctrl, só seleciona; no vazio da linha, nada.
 - [ ] **Assistente**: no 1º passo, o seletor de versões novas e a legenda de cada escolha.
+
+## 1.3.0: Wooglet e WSL (2026-12-22)
+- [ ] **Ctrl+clique**: nas falas do Wooglet, Ctrl+clique num link (no texto ou no endereço) abre o navegador; sem Ctrl, só seleciona; no vazio da linha, nada.
+- [ ] **Agente no WSL**: com a distro rodando, Opções › Revisar configuração › Agentes de IA › "Dentro do WSL": ligar um agente, aplicar e, de dentro do WSL, chamar `tasks_list_boards`. Quem já tem um servidor `frog-devland` próprio vê o aviso, e ele fica como está. Com a distro desligada, a tela diz e nada a liga.
+- [ ] **Retomar no WSL**: uma sessão do Claude Code abre rápido, na pasta certa. Com o Codex instalado na distro, as dele aparecem com "Codex · WSL" e também retomam.
 
 ## 1.2.3: troca de versão (2026-12-22)
 Conferido por teste. Com o app instalado:
@@ -63,7 +67,6 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **MCP com token** (instalação nova): `claude mcp list` mostra o servidor e as ferramentas funcionam; sem o cabeçalho, 401.
 - [ ] **Assistente pelo teclado**: Enter avança (e aplica no Resumo), Esc fecha sem gravar (o idioma volta); "Remover integrações" só vai segurando 0,9 s e também desliga a nossa status line (volta a anterior).
 - [ ] **Wooglet com token**: em instalação nova (token no MCP), o Wooglet usa o MCP (ex.: `tasks_list_boards`) sem 401.
-- [ ] **Agente no WSL**: o app não registra a ponte; dentro do WSL, rodar `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` e chamar `tasks_list_boards`.
 - [ ] **Instância de teste** (`scripts/run-dev.ps1`): sobe ao lado da sua, sem atalhos globais, MCP na 7458; `scripts/guard.ps1` não acusa nada.
 - [ ] **Sem Android** (máquina sem Android Studio, SDK nem emulador): Dev › Desenvolvimento › Windows e Limpeza não mostram os cartões do Android.
 - [ ] **Task Land**: rolar a página da tarefa com o checklist não deixa mais a linha clara (fantasma) nos checkboxes.

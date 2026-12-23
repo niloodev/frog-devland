@@ -13,7 +13,7 @@
 - **Agent Land**: limites de uso e sessões dos seus agentes de IA (Claude Code e Codex), com "Retomar" no terminal.
 - **Swamp Land**: o Wooglet, um sapinho de pixel que conversa com um Claude Code headless.
 - **Assistente de configuração** na primeira execução (idioma, o que existe na máquina, pastas, agentes e ilhas). Nada é gravado antes do "Aplicar".
-- **Servidor MCP local** (só nesta máquina, com token em instalação nova) e uma ponte para agentes dentro do WSL, registrada à mão lá dentro, ex.: `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe`.
+- **Servidor MCP local** (só nesta máquina, com token em instalação nova) e uma ponte para agentes dentro do WSL, registrada pelo assistente (Opções › Revisar configuração › Agentes de IA) com a distro rodando.
 - Leve e nativo (~25 MB de RAM no renderizador padrão), sem polling, segue o claro/escuro e a cor de destaque do Windows. Interface em **português e inglês**.
 
 ## Instalar
@@ -29,7 +29,7 @@
 |---|---|
 | Windows 11 x64 | Suporte oficial. Windows 10 funciona em "melhor esforço". |
 | WSL 2, Docker, Windows Terminal, Android SDK | Opcionais: o app usa o que encontrar e esconde o resto. |
-| Claude Code / Codex | Opcionais. MCP, skill `/tarefas`, sessões e limites para os dois (Codex: só sessões do Windows); o Wooglet usa o Claude Code. |
+| Claude Code / Codex | Opcionais. MCP, skill `/tarefas`, sessões e limites para os dois (Windows e WSL); o Wooglet usa o Claude Code. |
 
 ## Vindo da 0.7.x
 

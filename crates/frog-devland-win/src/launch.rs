@@ -41,6 +41,11 @@ pub enum Target {
 /// (nada de `file:`, `javascript:` ou protocolos de apps).
 pub fn web_url_ok(u: &str) -> bool {
     let lower = u.get(..8).unwrap_or(u).to_ascii_lowercase();
+    // `https://site-conhecido@outro.dev`: o que vem antes do `@` não é o site.
+    let host = u.split_once("://").map_or("", |(_, r)| r.split(['/', '?', '#', '\\']).next().unwrap_or(r));
+    if host.contains('@') {
+        return false;
+    }
     (lower.starts_with("https://") || lower.starts_with("http://")) && u.len() <= 2048 && !u.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
 }
 

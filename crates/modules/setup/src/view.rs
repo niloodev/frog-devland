@@ -1,6 +1,6 @@
 //! A tela do assistente: cabeçalho fixo (título do passo + "Passo 2 de 6"), conteúdo em cartões que rola,
 //! rodapé fixo ("Pular" à esquerda; "Voltar" e o primário à direita). Só tokens de `frog-devland-ui`.
-use crate::plan::{DOCKER, ISLANDS, LANGS, MONITORS, TERMINAL};
+use crate::plan::{DOCKER, ISLANDS, LANGS, MONITORS, TERMINAL, WslState};
 use crate::{Maint, Mode, Msg, Setup, Side, Step};
 use agents::Kind;
 use frog_devland_i18n::{fmt, lang, t, Lang};
@@ -86,7 +86,7 @@ fn footer<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
     if s.step > 0 && !s.busy {
         r = r.push(kit::action(l, icons::ARROW_LEFT, t!("Voltar", "Back"), Some(Msg::Back), false).width(kit::BUTTON_W));
     }
-    let ready = s.env.is_some() && !s.busy;
+    let ready = s.env.is_some() && !s.busy && !(s.current() == Step::Summary && s.reading_wsl());
     r = r.push(kit::action(l, next_icon, primary, ready.then_some(Msg::Next), true).width(kit::BUTTON_WIDE_W));
     container(r).padding([ui::PAD, ui::PAD * 2.0]).width(Length::Fill).into()
 }
@@ -219,9 +219,46 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         };
         out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), None, None), rows));
     }
+    if s.d.wsl && !s.d.distro.is_empty() {
+        out.push(wsl_agents(s, l));
+    }
     let token = row(l, icons::LOCK, t!("Exigir token no MCP", "Require a token on the MCP"), t!("Só os agentes registrados aqui conseguem usar", "Only the agents registered here can use it"), Some(switch(s.d.token, Msg::Token)));
     out.push(panel(l, icons::SERVER, "MCP", vec![token]));
     out
+}
+
+/// Os agentes de dentro da distro: a ponte do MCP (stdio), um interruptor por agente encontrado.
+fn wsl_agents<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
+    let retry = || Some(kit::action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::WslRetry), false).width(kit::BUTTON_WIDE_W).into());
+    let warn = |title, sub: String| vec![kit::notice(l, icons::WARNING, title, ui::caption(l, sub).color(l.caution()).into(), retry())];
+    let mut meta = s.d.distro.clone();
+    let rows = match s.wsl_agents.as_ref().map(|w| &w.state) {
+        None => {
+            meta.push_str(t!(" · procurando…", " · searching…"));
+            kit::skeleton_rows(l, 0.0, 2, ui::ROW_H_2 + ui::GAP)
+        }
+        Some(WslState::Off) => warn(t!("A distro está desligada", "The distro is off"), t!("Ligue o WSL e tente de novo (o Frog Devland não liga o WSL sozinho).", "Start WSL and try again (Frog Devland never starts WSL on its own).").into()),
+        Some(WslState::Failed(e)) => warn(t!("Não deu para ler a distro", "Couldn't read the distro"), e.clone()),
+        Some(WslState::Ready { found, .. }) if *found == [false; 2] => {
+            vec![row(l, icons::INFO, t!("Nenhum agente na distro", "No agent in the distro"), t!("Instale o Claude Code ou o Codex nela e tente de novo", "Install Claude Code or Codex in it and try again"), retry())]
+        }
+        Some(WslState::Ready { found, registered, taken }) => Kind::ALL
+            .into_iter()
+            .filter(|k| found[*k as usize])
+            .map(|k| {
+                let i = k as usize;
+                if registered[i] {
+                    return row(l, icons::CHECK, fmt(t!("MCP já registrado no {}", "MCP already registered in {}"), &[&k.name()]), t!("Para tirar: Manutenção › Remover integrações", "To remove it: Maintenance › Remove integrations"), None);
+                }
+                if taken[i] {
+                    return row(l, icons::INFO, fmt(t!("O {} já tem um servidor com o nosso nome", "{} already has a server with our name"), &[&k.name()]), t!("Não é a ponte: fica como está", "It isn't the bridge: left as it is"), None);
+                }
+                let on = Some(switch(s.d.mcp_wsl[i], move |v| Msg::McpWsl(k, v)));
+                row(l, icons::SERVER, fmt(t!("Registrar o MCP no {}", "Register the MCP in {}"), &[&k.name()]), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), on)
+            })
+            .collect(),
+    };
+    kit::panel(l, kit::header(l, icons::TERMINAL, t!("Dentro do WSL", "Inside WSL"), Some(ui::caption(l, meta).color(l.text_secondary()).into()), None), rows)
 }
 
 fn islands<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
@@ -280,11 +317,27 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                 what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&k.name()]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir]), None));
             }
         }
+        for k in Kind::ALL.into_iter().filter(|k| s.d.wsl && s.d.mcp_wsl[*k as usize]) {
+            let file = match k {
+                Kind::Claude => t!("~/.claude.json da distro, pelo claude mcp add (cópia guardada antes)", "the distro's ~/.claude.json, through claude mcp add (copy saved first)"),
+                Kind::Codex => t!("~/.codex/config.toml da distro, pelo codex mcp add (cópia guardada antes)", "the distro's ~/.codex/config.toml, through codex mcp add (copy saved first)"),
+            };
+            what.push(row(l, icons::SERVER, fmt(t!("MCP no {} · {}", "MCP in {} · {}"), &[&k.name(), &s.d.distro]), file, None));
+        }
         if s.d.statusline && env.claude.is_some() && !matches!(s.statusline, Some(claude::StatusLine::Ours)) {
             what.push(row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), t!("~\\.claude\\settings.json · a anterior fica guardada para voltar", "~\\.claude\\settings.json · the previous one is kept to restore"), None));
         }
     }
-    vec![panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), what)]
+    if s.reading_wsl() {
+        what.push(row(l, icons::SEARCH, fmt(t!("Procurando agentes na {}…", "Looking for agents in {}…"), &[&s.d.distro]), t!("\"Aplicar\" espera a resposta", "\"Apply\" waits for the answer"), None));
+    }
+    let mut out = Vec::new();
+    // O último "Aplicar" falhou: o motivo em cima, e a lista para tentar de novo.
+    if !s.report.is_empty() {
+        out.push(report(s, l));
+    }
+    out.push(panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), what));
+    out
 }
 
 fn report<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
@@ -320,7 +373,7 @@ fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
             l,
             icons::DELETE,
             t!("Remover integrações", "Remove integrations"),
-            t!("Tira o MCP dos agentes, as skills nossas, a nossa status line e o iniciar com o Windows", "Removes the MCP from agents, our skills, our status line and start with Windows"),
+            t!("Tira o MCP dos agentes (no Windows e no WSL), as skills nossas, a nossa status line e o iniciar com o Windows", "Removes the MCP from agents (on Windows and in WSL), our skills, our status line and start with Windows"),
             Some(remove),
         ),
         row(l, icons::DOC, t!("Exportar diagnóstico", "Export diagnostics"), t!("Ambiente e log, sem nomes nem caminhos pessoais", "Environment and log, without personal names or paths"), Some(act(icons::DOC, t!("Exportar", "Export"), Maint::Diagnostics))),

@@ -22,7 +22,7 @@ mod views_cleanup;
 mod views_dev;
 mod views_procs;
 
-pub use actions::{bg, claude_exe, claude_resume, claude_resume_wsl, codex_exe, codex_resume, distro_running_checked, wsl_home};
+pub use actions::{agent_resume_wsl, agents_distro, bg, claude_exe, claude_resume, codex_exe, codex_resume, distro_running_checked, wsl_home};
 /// A regra é a do crate `agents` (reexportada para a Swamp Land, que não depende dele).
 pub use agents::session_id_ok;
 /// Limpeza compartilhada com o Wooglet (lar em `swamp`): a skill, as notas da máquina e a escrita segura.

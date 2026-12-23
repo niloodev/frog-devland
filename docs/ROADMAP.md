@@ -36,7 +36,7 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | E3 | Textos de todas as ilhas e do modo layout em pt-BR + inglês (`t!` lado a lado; datas e números pelo idioma; ADR 0006) | capturas em pt-BR idênticas à base; `en` e `pseudo` capturados | ✅ |
 | E4 | Detecção do ambiente (crate `frog-devland-env`: distros pelo registro, Docker, WT, shells, VS Code, Claude Code, Codex) | sem ligar o WSL; regras puras testadas | ✅ |
 | E5 | Ilha Dev adaptável (WSL opcional e WSL1, Docker no Windows ou no WSL, terminal WT ou console, atalhos conforme a máquina, pasta WSL por UNC, mesma pasta uma vez) | cenários `no-wsl`, `docker-win`, `no-docker`, `no-wt` capturados; `base` igual fora das Opções | ✅ |
-| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL (registrada à mão lá dentro) | `tools/list` pela ponte com token; sem token = 401 | ✅ |
+| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL (registrada pelo assistente desde a v1.3) | `tools/list` pela ponte com token; sem token = 401 | ✅ |
 | E7 | Aviso de versão nova (opt-in, WinHTTP), Reparar / Remover integrações, Exportar diagnóstico anonimizado | diagnóstico sem usuário nem caminhos (teste) | ✅ |
 | E8 | Janela de configuração (`crates/modules/setup`): assistente da 1ª execução e "Revisar configuração" | abre sozinha sem config; "Aplicar" grava tudo numa edição | ✅ |
 | E9 | Agent Land: sessões e limites do Codex (rollouts), "Retomar" do Codex | fixture com sessões dos dois agentes | ✅ |
@@ -46,7 +46,7 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 ## v1.3 (tarefa F-16 da Task Land)
 | # | Entrega | Critério | Status |
 |---|---|---|---|
-| 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | ⬜ |
+| 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | 🟡 feito; falta validar |
 | 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | ⬜ |
 | 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece | ⬜ |
 | 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | ⬜ |

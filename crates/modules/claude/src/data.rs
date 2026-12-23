@@ -49,9 +49,9 @@ pub mod wsl {
         distro_ok(distro) && nilo::distro_running_checked(distro) == Some(true)
     }
 
-    /// `~/.claude` do usuário padrão da distro, pelo `\\wsl.localhost`. `None` com a distro parada ou sem
-    /// Claude Code lá. O `$HOME` fica em cache por distro (não muda); o "rodando" nunca. Bloqueia: fora da UI.
-    pub fn home(distro: &str) -> Option<PathBuf> {
+    /// `~` do usuário padrão da distro, pelo `\\wsl.localhost`. `None` com a distro parada.
+    /// O `$HOME` fica em cache por distro (não muda); o "rodando" nunca. Bloqueia: fora da UI.
+    pub fn user_home(distro: &str) -> Option<PathBuf> {
         static HOMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
         if !running(distro) {
             return None;
@@ -65,8 +65,12 @@ pub mod wsl {
                 h
             }
         };
-        let p = PathBuf::from(format!(r"\\wsl.localhost\{distro}{}", h.replace('/', "\\"))).join(".claude");
-        p.is_dir().then_some(p)
+        Some(PathBuf::from(format!(r"\\wsl.localhost\{distro}{}", h.replace('/', "\\"))))
+    }
+
+    /// `~/.claude` da distro ([`user_home`]); `None` também sem Claude Code lá.
+    pub fn home(distro: &str) -> Option<PathBuf> {
+        user_home(distro).map(|h| h.join(".claude")).filter(|p| p.is_dir())
     }
 
     /// Transcript do WSL (caminho Linux vindo da status line) pelo `\\wsl.localhost`. Só um `.jsonl` dentro
@@ -317,15 +321,14 @@ pub fn norm_cwd(p: &str) -> String {
 }
 
 /// Monta as sessões a partir do índice, sem as das pastas em `hide` (já passadas por [`norm_cwd`]).
-pub fn summarize(i: &Index, codex: &[crate::codex::Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
-    // As do Codex entram como sessões comuns (sem WSL), marcadas para o "Retomar" certo.
-    let cx: Vec<Session> = codex.iter().map(|c| Session { id: c.id.clone(), cwd: c.cwd.clone(), title: c.title.clone(), model: c.model.clone(), last: c.last, wsl: false }).collect();
+pub fn summarize(i: &Index, codex: &[&Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
+    // As do Codex (1ª mensagem como título) entram como sessões comuns, marcadas para o "Retomar" certo.
     let is_codex = |id: &str| codex.iter().any(|c| c.id == id);
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
     let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty() && !hide.contains(&norm_cwd(&s.cwd));
-    let mut pinned: Vec<&Session> = i.sessions.values().chain(cx.iter()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
+    let mut pinned: Vec<&Session> = i.sessions.values().chain(codex.iter().copied()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
     pinned.sort_by_key(|s| std::cmp::Reverse(s.last));
-    let mut recent: Vec<&Session> = i.sessions.values().chain(cx.iter()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
+    let mut recent: Vec<&Session> = i.sessions.values().chain(codex.iter().copied()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
     recent.sort_by_key(|s| (live.iter().all(|l| l.id != s.id), std::cmp::Reverse(s.last)));
     let sessions = pinned
         .into_iter()

@@ -107,6 +107,12 @@ pub enum Msg {
     Clear(Side),
     /// Registrar o MCP no agente.
     Mcp(Kind, bool),
+    /// Registrar a ponte do MCP no agente de dentro da distro.
+    McpWsl(Kind, bool),
+    /// Os agentes da distro, lidos ao entrar no passo Agentes.
+    WslAgents(plan::WslAgents),
+    /// "Tentar de novo" no cartão da distro.
+    WslRetry,
     /// Instalar a skill `/tarefas` no agente.
     Skill(Kind, bool),
     /// Exigir token no MCP.
@@ -165,6 +171,10 @@ pub struct Setup {
     pub(crate) hold: Option<frog_devland_ui::hold::Hold<()>>,
     /// Tentou escolher a pasta do WSL com a distro desligada.
     pub(crate) distro_off: bool,
+    /// Agentes da distro escolhida (`None` = ainda lendo, ou sem WSL).
+    pub(crate) wsl_agents: Option<plan::WslAgents>,
+    /// Distro sendo lida agora (uma leitura por vez).
+    wsl_reading: Option<String>,
     pub(crate) busy: bool,
     pub(crate) report: Vec<Line>,
     pub(crate) applied: bool,
@@ -206,6 +216,8 @@ impl Setup {
             statusline: None,
             hold: None,
             distro_off: false,
+            wsl_agents: None,
+            wsl_reading: None,
             busy: false,
             report: Vec::new(),
             applied: false,
@@ -235,7 +247,7 @@ impl Setup {
 
     /// Telas do roteiro de capturas (`debug-shot`): um passo por tela.
     pub fn debug_steps(&self) -> usize {
-        self.steps().len()
+        self.steps().len() + 4
     }
 
     /// Captura (`debug-shot`): vai ao passo `i` com um ambiente fictício fixo (nada da máquina na imagem).
@@ -256,17 +268,57 @@ impl Setup {
             self.d.mcp = [true, false];
             self.d.skill = [true, false];
             self.d.statusline = false;
+            // Um agente já com a ponte, o outro marcado agora: as duas linhas do cartão e a do Resumo.
+            self.d.mcp_wsl = [false, true];
         }
+        // Depois dos passos, os outros estados do cartão da distro e um "Aplicar" com falha.
+        let (steps, both) = (self.steps(), [true, true]);
+        let at = |s: Step| steps.iter().position(|x| *x == s).unwrap_or(0);
+        let ready = plan::WslState::Ready { found: both, registered: [true, false], taken: [false, false] };
+        let (step, state) = match i.checked_sub(steps.len()) {
+            None => (i, Some(ready)),
+            Some(0) => (at(Step::Agents), None),
+            Some(1) => (at(Step::Agents), Some(plan::WslState::Off)),
+            Some(2) => (at(Step::Agents), Some(plan::WslState::Ready { found: [false; 2], registered: [false; 2], taken: [false; 2] })),
+            Some(_) => (at(Step::Summary), Some(ready)),
+        };
+        self.wsl_agents = state.map(|state| plan::WslAgents { distro: "Ubuntu".into(), state });
+        self.report = if i > steps.len() + 2 {
+            let l = |ok, t: &str| Line { ok, text: t.into() };
+            vec![l(true, "Configuração gravada"), l(false, "Codex · Ubuntu: MCP não registrado (a distro está desligada)")]
+        } else {
+            Vec::new()
+        };
         self.statusline = Some(claude::StatusLine::None);
         self.env = Some(env);
         self.debug = true;
-        self.step = i.min(self.steps().len() - 1);
+        self.step = step;
         self.busy = false;
     }
 
     /// O Resumo pede "Aplicar": sempre na 1ª execução; em "Revisar", só se algo mudou.
     pub(crate) fn needs_apply(&self) -> bool {
         self.mode == Mode::First || self.orig_d.as_ref() != Some(&self.d)
+    }
+
+    /// Os agentes da distro escolhida ainda estão sendo lidos.
+    pub(crate) fn reading_wsl(&self) -> bool {
+        self.d.wsl && self.wsl_reading.as_ref() == Some(&self.d.distro)
+    }
+
+    /// No passo Agentes, lê os de dentro da distro: na 1ª vez, com outra distro ou se ela estava desligada
+    /// (voltar ao passo tenta de novo; nada liga o WSL). Também se não achou nenhum: a pessoa pode ter instalado.
+    fn read_wsl_agents(&mut self) -> Task<Msg> {
+        let read = self.wsl_agents.as_ref().is_some_and(|w| w.distro == self.d.distro && matches!(w.state, plan::WslState::Ready { found, .. } if found != [false; 2]));
+        let reading = self.wsl_reading.as_ref() == Some(&self.d.distro);
+        if self.debug || read || reading || self.current() != Step::Agents || !self.d.wsl || self.d.distro.is_empty() {
+            return Task::none();
+        }
+        self.wsl_reading = Some(self.d.distro.clone());
+        self.wsl_agents = None;
+        self.d.mcp_wsl = [false; 2];
+        let distro = self.d.distro.clone();
+        bg(move || Msg::WslAgents(plan::wsl_agents(distro)))
     }
 
     /// Relatório da manutenção não segue para outro passo.
@@ -311,7 +363,7 @@ impl Setup {
         // Mudou o rascunho depois de aplicar: o primário volta a ser "Aplicar" (nada se perde calado).
         let edits = matches!(
             m,
-            Msg::Lang(_) | Msg::Wsl(_) | Msg::Distro(_) | Msg::Docker(_) | Msg::Terminal(_) | Msg::Picked(_, Some(_)) | Msg::Clear(_) | Msg::Mcp(..) | Msg::Skill(..) | Msg::Token(_) | Msg::Island(..) | Msg::Monitor(_) | Msg::Updates(_) | Msg::StatusLine(_)
+            Msg::Lang(_) | Msg::Wsl(_) | Msg::Distro(_) | Msg::Docker(_) | Msg::Terminal(_) | Msg::Picked(_, Some(_)) | Msg::Clear(_) | Msg::Mcp(..) | Msg::McpWsl(..) | Msg::Skill(..) | Msg::Token(_) | Msg::Island(..) | Msg::Monitor(_) | Msg::Updates(_) | Msg::StatusLine(_)
         );
         if edits && self.applied {
             self.applied = false;
@@ -326,11 +378,13 @@ impl Setup {
                 self.snapshot();
                 Task::none()
             }
+            // O Resumo ainda não sabe o que há na distro: "Aplicar" espera a resposta.
+            Msg::Next if self.current() == Step::Summary && self.reading_wsl() => Task::none(),
             Msg::Next if self.current() == Step::Summary && !self.applied && self.needs_apply() => self.apply(),
             Msg::Next if self.step + 1 < self.steps().len() => {
                 self.step += 1;
                 self.clear_maint_report();
-                Task::none()
+                self.read_wsl_agents()
             }
             Msg::Next => {
                 self.close = true;
@@ -339,7 +393,7 @@ impl Setup {
             Msg::Back => {
                 self.step = self.step.saturating_sub(1);
                 self.clear_maint_report();
-                Task::none()
+                self.read_wsl_agents()
             }
             Msg::Skip => {
                 if !self.applied {
@@ -434,6 +488,23 @@ impl Setup {
                 self.d.mcp[k as usize] = on;
                 Task::none()
             }
+            Msg::McpWsl(k, on) => {
+                self.d.mcp_wsl[k as usize] = on;
+                Task::none()
+            }
+            Msg::WslRetry => self.read_wsl_agents(),
+            // Resposta de outra distro (trocada enquanto lia): não vale.
+            Msg::WslAgents(w) if self.debug || w.distro != self.d.distro => Task::none(),
+            Msg::WslAgents(w) => {
+                self.wsl_reading = None;
+                self.d.fill_from_wsl(&w, self.mode);
+                // Leitura, não escolha: "nada mudou" continua valendo.
+                if let Some(o) = self.orig_d.as_mut() {
+                    o.mcp_wsl = self.d.mcp_wsl;
+                }
+                self.wsl_agents = Some(w);
+                Task::none()
+            }
             Msg::Skill(k, on) => {
                 self.d.skill[k as usize] = on;
                 Task::none()
@@ -496,7 +567,9 @@ impl Setup {
                 let port = self.mcp_port;
                 let dir = self.dir.clone();
                 let env = self.env.clone().unwrap_or_default();
-                bg(move || Msg::MaintDone(plan::maintain(a, &env, &dir, port)))
+                // A distro da config gravada (a do rascunho pode não ter sido aplicada); sem nome, a padrão.
+                let distro = frog_devland_config::load(&dir).ok().filter(|l| l.config.nilo.wsl != "off").and_then(|l| Some(l.config.nilo.distro).filter(|d| !d.is_empty()).or_else(|| env.default_distro().map(str::to_owned)));
+                bg(move || Msg::MaintDone(plan::maintain(a, &env, &dir, port, distro.as_deref())))
             }
             Msg::Maint(_) => Task::none(),
             Msg::HoldStart if !self.busy => {

@@ -1,5 +1,5 @@
 //! Falas selecionáveis: o texto do iced não se seleciona, então cada fala vira um `text_editor` só de leitura
-//! (arrastar, duplo clique, Ctrl+A, Ctrl+C). O Markdown do Wooglet vira "Markdown leve": texto corrido com
+//! (arrastar, duplo clique, Ctrl+A, Ctrl+C; Ctrl+clique abre o link). O Markdown do Wooglet vira "Markdown leve": texto corrido com
 //! negrito, itálico, código em Cascadia Mono e links coloridos, aplicados por um `Highlighter` por linha.
 //! Tabelas e títulos ficam simples (título = negrito; célula separada por " · ").
 use iced::advanced::text::Highlighter;

@@ -61,7 +61,7 @@ pub fn wsl_home(distro: &str) -> Option<String> {
     let wsl = wsl_exe()?;
     let (ok, out, _) = launch::output_timeout(&wsl, &["-d", distro, "--exec", "printenv", "HOME"], 4096, Some(WSL_LIMIT)).ok()?;
     let h = String::from_utf8(out).ok()?.trim().to_owned();
-    let safe = h.starts_with('/') && h.len() <= 256 && !h.split('/').any(|p| p == "..") && h.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    let safe = h.starts_with('/') && h.len() <= 256 && !h.split('/').any(|p| p == "..") && !h.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | ':' | '"' | '\''));
     (ok && safe).then_some(h)
 }
 
@@ -277,15 +277,19 @@ pub fn codex_resume(codex: PathBuf, dir: PathBuf, id: &str, title: &str) -> Resu
     open_terminal(&terminal_now(), &Run { exe: Some(codex), args: agents::resume_args(agents::Kind::Codex, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
 }
 
-/// Retoma a sessão `id` do Claude Code do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>`
-/// num shell de login (o PATH do usuário acha o `claude`), no perfil `profile` do WT (ou console).
-/// Bloqueia: fora da UI.
-pub fn claude_resume_wsl(profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
+/// Retoma a sessão `id` de um agente do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>` ou
+/// `codex resume <id>` (`agents::wsl::resume_script`), no perfil `profile` do WT (ou console). Bloqueia: fora da UI.
+pub fn agent_resume_wsl(kind: agents::Kind, profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
     let wsl = wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?;
     let mut r = wsl_run(&wsl, distro, Some(dir), profile).filter(|_| session_id_ok(id)).ok_or(t!("sessão, distro ou pasta inválida", "invalid session, distro or folder"))?;
-    // O id já foi validado (só hex e `-`): não há como virar outro comando no shell.
-    r.args.extend(["--".into(), "bash".into(), "-lc".into(), format!("exec claude {}", agents::resume_args(agents::Kind::Claude, id).join(" "))]);
+    // O id já foi validado (só hex e `-`): não há como virar outro comando. `--exec`: sem o shell do meio, que expandiria o `$`.
+    r.args.extend(["--exec".into(), "bash".into(), "-lc".into(), agents::wsl::resume_script(kind, id)]);
     open_terminal(&terminal_now(), &r)
+}
+
+/// A distro (rodando, conferida por quem chama) para o `agents::wsl`; `home` = o `~` dela em UNC.
+pub fn agents_distro(distro: &str, home: PathBuf) -> Option<agents::wsl::Distro> {
+    Some(agents::wsl::Distro { wsl: wsl_exe().filter(|_| distro_ok(distro))?, name: distro.to_owned(), home, running: |d| distro_running_checked(d) == Some(true) })
 }
 
 /// `wsl.exe --shutdown` (sem janela).

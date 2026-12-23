@@ -6,6 +6,11 @@
 - **The app can update itself** (off by default). *Automatic* downloads the new version from GitHub, checks its signature and asks to restart; without a click, it switches the next time the app opens. If the new version doesn't open, the previous one comes back by itself. *Notify* only tells you, and downloads when you ask. Choose in the assistant or in Dev › Options › General. If you already had the notice on, you stay on *Notify*.
 - Going from 1.2.x to 1.3.0 is still by hand; the next versions can come through the app.
 
+### WSL
+- **Codex sessions from WSL** show up in Agent Land, with Resume, next to the Claude Code ones.
+- **The assistant registers the MCP bridge** in the Claude Code and Codex installed inside the distro (Review settings › AI agents), saves a copy of their config first, and removes it with "Remove integrations". A server of yours with the same name is left alone. This needs the distro running: the app never starts WSL.
+- A bridge that is already registered follows the app to a new folder.
+
 ### Wooglet
 - **Ctrl+click opens links** in what the Wooglet (or you) said, in the browser. A plain click still just selects.
 

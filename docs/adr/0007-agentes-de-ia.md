@@ -22,8 +22,9 @@ Parte da v1.0.0 (tarefa #194): o app deixa de supor só o Claude Code.
 ## Ponte do WSL
 Um agente dentro do WSL só alcança o `127.0.0.1` do Windows com a rede `mirrored`, que mexe no `.wslconfig`. Em vez disso, `frog-mcp-bridge.exe` (ao lado do app) é registrado como servidor MCP **stdio** no agente do WSL, rodando pelo interop (`/mnt/c/...`): lê cada mensagem JSON-RPC do stdin e repassa ao servidor do Windows (com o token da config da instância). O servidor continua só em loopback.
 
-- O app não registra a ponte sozinho: dentro do WSL, a pessoa registra à mão, ex.: `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` (instância de teste: `... frog-mcp-bridge.exe --instance <nome>`).
-- Codex: só as sessões do Windows (a Agent Land não lê os rollouts do WSL).
+- Até a v1.2 a ponte era registrada à mão; o comando ainda vale: `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` (instância de teste: `... frog-mcp-bridge.exe --instance <nome>`).
+- WSL (v1.3): a Agent Land lê os rollouts do Codex da distro, e o assistente registra a ponte nos agentes de lá (só com a distro rodando). Antes, a ponte é aberta lá dentro (caminho pelo `wslpath`) e o arquivo é copiado; se o `mcp add` falhar, o registro anterior volta. Um servidor de outra origem com o mesmo nome nunca é trocado nem removido. A ponte já registrada segue o app noutra pasta (com a Agent Land ligada; senão, "Reparar").
+- Shell: `bash -lc` com as pastas de sempre (inclusive a do nvm). O interativo (`-lic`) só se nada foi achado ou se o `.bashrc` muda `CODEX_HOME`/`CLAUDE_CONFIG_DIR`: ele pode levar dezenas de segundos.
 
 ## Status line do Claude Code
 - Não encadeia com a de outro programa: rodar as duas precisaria de `cmd /c` (proibido).

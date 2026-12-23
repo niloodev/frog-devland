@@ -6,6 +6,8 @@
 use frog_devland_i18n::{fmt, t};
 use std::path::{Path, PathBuf};
 
+pub mod wsl;
+
 /// Um agente de terminal suportado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -82,17 +84,21 @@ fn link_err(p: &Path) -> String {
 /// Cópia do arquivo de config do agente antes da 1ª mudança nossa, na pasta do app
 /// (`%LOCALAPPDATA%\<app>\backup\<agente>-<arquivo>`): uma vez só, guarda o original. Bloqueia.
 fn backup_once(kind: Kind, home: &Path) -> Result<(), String> {
-    let src = kind.mcp_config_file(home);
+    backup_as(&kind.mcp_config_file(home), kind.id())
+}
+
+/// [`backup_once`] de `src` com outro prefixo (o do WSL não pode cair no nome do backup do Windows).
+fn backup_as(src: &Path, prefix: &str) -> Result<(), String> {
     if !src.is_file() {
         return Ok(());
     }
     let dir = frog_devland_win::app::local_dir().ok_or(t!("pasta do app indisponível", "app folder unavailable"))?.join("backup");
     let file = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let dst = dir.join(format!("{}-{file}", kind.id()));
+    let dst = dir.join(format!("{prefix}-{file}"));
     if dst.exists() {
         return Ok(());
     }
-    std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(&src, &dst).map(|_| ())).map_err(|e| fmt(t!("backup de {}: {}", "backup of {}: {}"), &[&src.display(), &e]))
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(src, &dst).map(|_| ())).map_err(|e| fmt(t!("backup de {}: {}", "backup of {}: {}"), &[&src.display(), &e]))
 }
 
 /// Argumentos do `<agente> mcp add` para o servidor `name` em `url` (HTTP), com o token no cabeçalho

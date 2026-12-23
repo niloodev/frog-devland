@@ -64,11 +64,11 @@
 | Detected | `claude.exe` (PATH, native installer, WinGet, MSYS2 home) | `codex.exe` (PATH, WinGet, the npm package's binary) |
 | MCP registration | `claude mcp add` (with the token header) | `codex mcp add` (token in `~/.codex/config.toml`) |
 | `/tarefas` skill | `~/.claude/skills` | `~/.agents/skills` |
-| Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows sessions only) |
+| Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows and WSL) |
 | Resume a session | `claude --resume <id>` | `codex resume <id>` |
 | Wooglet (Swamp Land) | yes | planned |
 
-Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking. The app doesn't register it for you: inside WSL, run e.g. `claude mcp add frog-devland -- /mnt/c/<app folder>/frog-mcp-bridge.exe`.
+Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking. The setup assistant (Options › Review settings › AI agents) registers it in the Claude Code and Codex installed in the distro, while it is running.
 
 ## Configuration
 
