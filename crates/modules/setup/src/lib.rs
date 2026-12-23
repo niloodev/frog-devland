@@ -16,8 +16,48 @@ pub use plan::{Draft, layout};
 /// Versão do assistente (vai em `setup`): subir quando um passo novo precisar ser visto por quem já passou.
 pub const SETUP_VERSION: u32 = 1;
 
-/// Skill `/tarefas` (Task Land pelo MCP), instalada nos agentes escolhidos.
-const TAREFAS: &str = include_str!("../../tasks/assets/tarefas/SKILL.md");
+const TAREFAS_PT: &str = include_str!("../../tasks/assets/tarefas/SKILL.md");
+const TAREFAS_EN: &str = include_str!("../../tasks/assets/tarefas/SKILL.en.md");
+
+/// Skill `/tarefas` (Task Land pelo MCP), instalada nos agentes escolhidos, no idioma da interface.
+fn tarefas() -> &'static str {
+    frog_devland_i18n::m!(TAREFAS_PT, TAREFAS_EN)
+}
+
+/// Hashes de todo texto nosso da `/tarefas`: as versões publicadas e os dois idiomas de agora.
+fn tarefas_known() -> Vec<u64> {
+    TAREFAS_KNOWN.into_iter().chain([TAREFAS_PT, TAREFAS_EN].map(agents::text_hash)).collect()
+}
+
+/// Idioma do último [`refresh_skills`] (`true` = inglês; `None` = ainda não rodou). A prévia do assistente troca o
+/// idioma global antes de gravar: comparar com ele perderia a troca.
+static SKILLS_LANG: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+fn english() -> bool {
+    std::ptr::eq(tarefas(), TAREFAS_EN)
+}
+
+/// O idioma mudou desde o último [`refresh_skills`].
+pub fn skills_stale() -> bool {
+    *SKILLS_LANG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != Some(english())
+}
+/// `text_hash` das versões publicadas até a v1.2 (antes do `skills.json`).
+const TAREFAS_KNOWN: [u64; 4] = [0xa555_09d4_ae4e_6668, 0x1ab0_9847_d81c_a56c, 0x4979_2de9_b4ea_96e3, 0xce59_bfa5_c239_8ece];
+
+/// App noutra versão ou noutro idioma: a `/tarefas` já instalada e que ninguém editou acompanha. Bloqueia.
+pub fn refresh_skills() -> Result<bool, String> {
+    let Some(home) = frog_devland_win::system::user_profile().filter(|_| frog_devland_win::app::is_default()) else { return Ok(false) };
+    *SKILLS_LANG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(english());
+    let (mut any, mut errs) = (false, Vec::new());
+    // Um agente com problema não segura os outros.
+    for k in agents::Kind::SKILL_DIRS {
+        match agents::refresh_skill(k, home, "tarefas", tarefas(), &tarefas_known()) {
+            Ok(r) => any |= r,
+            Err(e) => errs.push(e),
+        }
+    }
+    if errs.is_empty() { Ok(any) } else { Err(errs.join("; ")) }
+}
 
 /// Como a janela foi aberta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +147,12 @@ pub enum Msg {
     Clear(Side),
     /// Registrar o MCP no agente.
     Mcp(Kind, bool),
+    /// Registrar a ponte do MCP no agente de dentro da distro.
+    McpWsl(Kind, bool),
+    /// Os agentes da distro, lidos ao entrar no passo Agentes.
+    WslAgents(plan::WslAgents),
+    /// "Tentar de novo" no cartão da distro.
+    WslRetry,
     /// Instalar a skill `/tarefas` no agente.
     Skill(Kind, bool),
     /// Exigir token no MCP.
@@ -115,12 +161,12 @@ pub enum Msg {
     Island(usize, bool),
     /// Monitor (índice em `plan::MONITORS`).
     Monitor(usize),
-    /// Avisar quando sair versão nova.
-    Updates(bool),
+    /// Versão nova: posição em `UpdateMode::ALL`.
+    Updates(usize),
     /// Status line do Claude Code hoje (lida fora da UI).
     StatusLineRead(Option<claude::StatusLine>),
     /// "Revisar": o que já está nos agentes (MCP registrado, skill nossa; por `Kind as usize`), lido fora da UI.
-    Integrations([bool; 2], [bool; 2]),
+    Integrations(plan::PerAgent, plan::PerAgent),
     /// Ligar a nossa status line (limites na ilha dos agentes).
     StatusLine(bool),
     /// Resultado do "Aplicar".
@@ -165,6 +211,10 @@ pub struct Setup {
     pub(crate) hold: Option<frog_devland_ui::hold::Hold<()>>,
     /// Tentou escolher a pasta do WSL com a distro desligada.
     pub(crate) distro_off: bool,
+    /// Agentes da distro escolhida (`None` = ainda lendo, ou sem WSL).
+    pub(crate) wsl_agents: Option<plan::WslAgents>,
+    /// Distro sendo lida agora (uma leitura por vez).
+    wsl_reading: Option<String>,
     pub(crate) busy: bool,
     pub(crate) report: Vec<Line>,
     pub(crate) applied: bool,
@@ -206,6 +256,8 @@ impl Setup {
             statusline: None,
             hold: None,
             distro_off: false,
+            wsl_agents: None,
+            wsl_reading: None,
             busy: false,
             report: Vec::new(),
             applied: false,
@@ -235,7 +287,12 @@ impl Setup {
 
     /// Telas do roteiro de capturas (`debug-shot`): um passo por tela.
     pub fn debug_steps(&self) -> usize {
-        self.steps().len()
+        self.steps().len() + 4
+    }
+
+    /// Passos extras do roteiro: janela alta, para caber o cartão da distro e o que vem depois dele.
+    pub fn debug_height(&self, i: usize) -> f32 {
+        if i < self.steps().len() { 640.0 } else { 1240.0 }
     }
 
     /// Captura (`debug-shot`): vai ao passo `i` com um ambiente fictício fixo (nada da máquina na imagem).
@@ -245,6 +302,8 @@ impl Setup {
             distros: vec![d("Ubuntu", true), d("Debian", false)],
             wt: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WindowsApps\wt.exe")),
             claude: Some(PathBuf::from(r"C:\Users\dev\.local\bin\claude.exe")),
+            copilot: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\copilot.exe")),
+            opencode: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\opencode.exe")),
             ..Env::default()
         };
         // 1º passo da captura: o rascunho vira o fixo (mesmo que a detecção real já tenha chegado).
@@ -252,21 +311,61 @@ impl Setup {
             self.d.fill_from_env(&env, self.mode);
             self.d.projects = r"C:\Users\dev\projects".into();
             // O estado real dos agentes pode ter chegado antes do 1º passo: a captura usa o fixo (Claude
-            // Code encontrado, Codex não), nunca o desta máquina.
-            self.d.mcp = [true, false];
-            self.d.skill = [true, false];
+            // Code, Copilot e opencode encontrados; Codex e Antigravity não), nunca o desta máquina.
+            self.d.mcp = [true, false, true, false, true];
+            self.d.skill = self.d.mcp;
             self.d.statusline = false;
+            // Um agente já com a ponte, o outro marcado agora: as duas linhas do cartão e a do Resumo.
+            self.d.mcp_wsl = [false, true];
         }
+        // Depois dos passos, os outros estados do cartão da distro e um "Aplicar" com falha.
+        let (steps, both) = (self.steps(), [true, true]);
+        let at = |s: Step| steps.iter().position(|x| *x == s).unwrap_or(0);
+        let ready = plan::WslState::Ready { found: both, registered: [true, false], taken: [false, false] };
+        let (step, state) = match i.checked_sub(steps.len()) {
+            None => (i, Some(ready)),
+            Some(0) => (at(Step::Agents), None),
+            Some(1) => (at(Step::Agents), Some(plan::WslState::Off)),
+            Some(2) => (at(Step::Agents), Some(plan::WslState::Ready { found: [false; 2], registered: [false; 2], taken: [false; 2] })),
+            Some(_) => (at(Step::Summary), Some(ready)),
+        };
+        self.wsl_agents = state.map(|state| plan::WslAgents { distro: "Ubuntu".into(), state });
+        self.report = if i > steps.len() + 2 {
+            let l = |ok, t: &str| Line { ok, text: t.into() };
+            vec![l(true, "Configuração gravada"), l(false, "Codex · Ubuntu: MCP não registrado (a distro está desligada)")]
+        } else {
+            Vec::new()
+        };
         self.statusline = Some(claude::StatusLine::None);
         self.env = Some(env);
         self.debug = true;
-        self.step = i.min(self.steps().len() - 1);
+        self.step = step;
         self.busy = false;
     }
 
     /// O Resumo pede "Aplicar": sempre na 1ª execução; em "Revisar", só se algo mudou.
     pub(crate) fn needs_apply(&self) -> bool {
         self.mode == Mode::First || self.orig_d.as_ref() != Some(&self.d)
+    }
+
+    /// Os agentes da distro escolhida ainda estão sendo lidos.
+    pub(crate) fn reading_wsl(&self) -> bool {
+        self.d.wsl && self.wsl_reading.as_ref() == Some(&self.d.distro)
+    }
+
+    /// No passo Agentes, lê os de dentro da distro: na 1ª vez, com outra distro ou se ela estava desligada
+    /// (voltar ao passo tenta de novo; nada liga o WSL). Também se não achou nenhum: a pessoa pode ter instalado.
+    fn read_wsl_agents(&mut self) -> Task<Msg> {
+        let read = self.wsl_agents.as_ref().is_some_and(|w| w.distro == self.d.distro && matches!(w.state, plan::WslState::Ready { found, .. } if found != [false; 2]));
+        let reading = self.wsl_reading.as_ref() == Some(&self.d.distro);
+        if self.debug || read || reading || self.current() != Step::Agents || !self.d.wsl || self.d.distro.is_empty() {
+            return Task::none();
+        }
+        self.wsl_reading = Some(self.d.distro.clone());
+        self.wsl_agents = None;
+        self.d.mcp_wsl = [false; 2];
+        let distro = self.d.distro.clone();
+        bg(move || Msg::WslAgents(plan::wsl_agents(distro)))
     }
 
     /// Relatório da manutenção não segue para outro passo.
@@ -311,7 +410,7 @@ impl Setup {
         // Mudou o rascunho depois de aplicar: o primário volta a ser "Aplicar" (nada se perde calado).
         let edits = matches!(
             m,
-            Msg::Lang(_) | Msg::Wsl(_) | Msg::Distro(_) | Msg::Docker(_) | Msg::Terminal(_) | Msg::Picked(_, Some(_)) | Msg::Clear(_) | Msg::Mcp(..) | Msg::Skill(..) | Msg::Token(_) | Msg::Island(..) | Msg::Monitor(_) | Msg::Updates(_) | Msg::StatusLine(_)
+            Msg::Lang(_) | Msg::Wsl(_) | Msg::Distro(_) | Msg::Docker(_) | Msg::Terminal(_) | Msg::Picked(_, Some(_)) | Msg::Clear(_) | Msg::Mcp(..) | Msg::McpWsl(..) | Msg::Skill(..) | Msg::Token(_) | Msg::Island(..) | Msg::Monitor(_) | Msg::Updates(_) | Msg::StatusLine(_)
         );
         if edits && self.applied {
             self.applied = false;
@@ -326,11 +425,13 @@ impl Setup {
                 self.snapshot();
                 Task::none()
             }
+            // O Resumo ainda não sabe o que há na distro: "Aplicar" espera a resposta.
+            Msg::Next if self.current() == Step::Summary && self.reading_wsl() => Task::none(),
             Msg::Next if self.current() == Step::Summary && !self.applied && self.needs_apply() => self.apply(),
             Msg::Next if self.step + 1 < self.steps().len() => {
                 self.step += 1;
                 self.clear_maint_report();
-                Task::none()
+                self.read_wsl_agents()
             }
             Msg::Next => {
                 self.close = true;
@@ -339,7 +440,7 @@ impl Setup {
             Msg::Back => {
                 self.step = self.step.saturating_sub(1);
                 self.clear_maint_report();
-                Task::none()
+                self.read_wsl_agents()
             }
             Msg::Skip => {
                 if !self.applied {
@@ -434,8 +535,29 @@ impl Setup {
                 self.d.mcp[k as usize] = on;
                 Task::none()
             }
+            Msg::McpWsl(k, on) => {
+                self.d.mcp_wsl[k as usize] = on;
+                Task::none()
+            }
+            Msg::WslRetry => self.read_wsl_agents(),
+            // Resposta de outra distro (trocada enquanto lia): não vale.
+            Msg::WslAgents(w) if self.debug || w.distro != self.d.distro => Task::none(),
+            Msg::WslAgents(w) => {
+                self.wsl_reading = None;
+                self.d.fill_from_wsl(&w, self.mode);
+                // Leitura, não escolha: "nada mudou" continua valendo.
+                if let Some(o) = self.orig_d.as_mut() {
+                    o.mcp_wsl = self.d.mcp_wsl;
+                }
+                self.wsl_agents = Some(w);
+                Task::none()
+            }
             Msg::Skill(k, on) => {
-                self.d.skill[k as usize] = on;
+                // A pasta é a mesma para vários agentes: ligar ou desligar vale para todos os encontrados que a usam.
+                let dir = |k: Kind| k.skills_dir(std::path::Path::new("~"));
+                for x in Kind::ALL.into_iter().filter(|x| dir(*x) == dir(k)) {
+                    self.d.skill[x as usize] = on && self.env.as_ref().is_some_and(|e| x.exe(e).is_some());
+                }
                 Task::none()
             }
             Msg::Token(on) => {
@@ -468,8 +590,8 @@ impl Setup {
                 self.d.statusline = on;
                 Task::none()
             }
-            Msg::Updates(on) => {
-                self.d.updates = on;
+            Msg::Updates(i) => {
+                self.d.updates = frog_devland_config::UpdateMode::ALL.get(i).copied().unwrap_or_default();
                 Task::none()
             }
             Msg::Monitor(i) => {
@@ -496,7 +618,9 @@ impl Setup {
                 let port = self.mcp_port;
                 let dir = self.dir.clone();
                 let env = self.env.clone().unwrap_or_default();
-                bg(move || Msg::MaintDone(plan::maintain(a, &env, &dir, port)))
+                // A distro da config gravada (a do rascunho pode não ter sido aplicada); sem nome, a padrão.
+                let distro = frog_devland_config::load(&dir).ok().filter(|l| l.config.nilo.wsl != "off").and_then(|l| Some(l.config.nilo.distro).filter(|d| !d.is_empty()).or_else(|| env.default_distro().map(str::to_owned)));
+                bg(move || Msg::MaintDone(plan::maintain(a, &env, &dir, port, distro.as_deref())))
             }
             Msg::Maint(_) => Task::none(),
             Msg::HoldStart if !self.busy => {
@@ -562,13 +686,37 @@ mod tests {
         Setup::new(mode, &cfg(), PathBuf::new()).0
     }
 
+    /// Só o Claude Code.
+    const CLAUDE: plan::PerAgent = [true, false, false, false, false];
+
     /// "Revisar" com todas as leituras: Claude Code com a nossa status line, MCP e skill já nossos.
     fn review_ready() -> Setup {
         let mut s = open(Mode::Review);
         let _ = s.update(Msg::Detected(env()));
         let _ = s.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
-        let _ = s.update(Msg::Integrations([true, false], [true, false]));
+        let _ = s.update(Msg::Integrations(CLAUDE, CLAUDE));
         s
+    }
+
+    #[test]
+    fn apply_waits_for_the_agents_of_the_chosen_distro() {
+        let _g = lock();
+        let mut s = open(Mode::First);
+        let _ = s.update(Msg::Detected(env()));
+        (s.d.wsl, s.d.distro) = (true, "Ubuntu".into());
+        let at = |s: &Setup, x: Step| s.steps().iter().position(|y| *y == x).unwrap();
+        s.step = at(&s, Step::Agents);
+        let _ = s.update(Msg::WslRetry);
+        s.step = at(&s, Step::Summary);
+        let _ = s.update(Msg::Next);
+        assert!(s.reading_wsl() && !s.busy, "ainda lendo: não aplica");
+        let ready = |distro: &str| Msg::WslAgents(plan::WslAgents { distro: distro.into(), state: plan::WslState::Ready { found: [true, false], registered: [false; 2], taken: [false; 2] } });
+        let _ = s.update(ready("Debian"));
+        assert!(s.reading_wsl() && s.d.mcp_wsl == [false; 2], "resposta de outra distro não vale");
+        let _ = s.update(ready("Ubuntu"));
+        assert!(!s.reading_wsl() && s.d.mcp_wsl == [true, false]);
+        let _ = s.update(Msg::Next);
+        assert!(s.busy, "agora aplica");
     }
 
     #[test]
@@ -578,24 +726,24 @@ mod tests {
         let _ = a.update(Msg::Detected(env()));
         let _ = a.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
         assert!(a.orig_d.is_none(), "falta o estado dos agentes");
-        let _ = a.update(Msg::Integrations([true, false], [false, false]));
+        let _ = a.update(Msg::Integrations(CLAUDE, [false; agents::COUNT]));
         assert_eq!(a.orig_d.as_ref(), Some(&a.d));
         // Ordem inversa: a status line antes da detecção.
         let mut b = open(Mode::Review);
-        let _ = b.update(Msg::Integrations([true, false], [false, false]));
+        let _ = b.update(Msg::Integrations(CLAUDE, [false; agents::COUNT]));
         let _ = b.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
         assert!(b.orig_d.is_none(), "falta a detecção");
         let _ = b.update(Msg::Detected(env()));
         assert_eq!(b.orig_d.as_ref(), Some(&b.d));
         assert_eq!(a.d, b.d);
         assert!(!a.needs_apply() && !b.needs_apply(), "nada mudou");
-        assert!(a.d.statusline && a.d.mcp == [true, false] && a.d.skill == [false, false], "parte do estado real");
+        assert!(a.d.statusline && a.d.mcp == CLAUDE && a.d.skill == [false; agents::COUNT], "parte do estado real");
         // 1ª execução: sem o estado dos agentes; status line de outro programa não liga sozinha.
         let mut f = open(Mode::First);
         let _ = f.update(Msg::StatusLineRead(Some(StatusLine::Other("x".into()))));
         assert!(f.orig_d.is_none());
         let _ = f.update(Msg::Detected(env()));
-        assert!(f.orig_d.is_some() && !f.d.statusline && f.d.mcp == [true, false] && f.d.skill == [true, false]);
+        assert!(f.orig_d.is_some() && !f.d.statusline && f.d.mcp == CLAUDE && f.d.skill == CLAUDE);
         // Sem o Claude Code, a status line fica desligada em qualquer ordem.
         let mut g = open(Mode::First);
         let _ = g.update(Msg::Detected(Box::default()));

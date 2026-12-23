@@ -61,7 +61,7 @@ pub fn wsl_home(distro: &str) -> Option<String> {
     let wsl = wsl_exe()?;
     let (ok, out, _) = launch::output_timeout(&wsl, &["-d", distro, "--exec", "printenv", "HOME"], 4096, Some(WSL_LIMIT)).ok()?;
     let h = String::from_utf8(out).ok()?.trim().to_owned();
-    let safe = h.starts_with('/') && h.len() <= 256 && !h.split('/').any(|p| p == "..") && h.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    let safe = h.starts_with('/') && h.len() <= 256 && !h.split('/').any(|p| p == "..") && !h.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | ':' | '"' | '\''));
     (ok && safe).then_some(h)
 }
 
@@ -216,35 +216,37 @@ pub(crate) fn wsl_run(wsl: &Path, distro: &str, dir: Option<&str>, profile: &str
     Some(Run { exe: Some(wsl.to_path_buf()), args, profile: profile.to_owned(), ..Run::default() })
 }
 
-/// MSYS2 sem o Windows Terminal: o `mintty.exe` com o bash de login no ambiente MSYS (como o atalho do
-/// próprio MSYS2), sem shell. Bloqueia: fora da UI.
-pub(crate) fn open_mintty(mintty: &Path) -> Result<(), String> {
+/// O `mintty.exe` do MSYS2 (bash de login no ambiente MSYS) ou do Cygwin (shell de login), como o atalho de cada um.
+/// Bloqueia: fora da UI.
+pub(crate) fn open_mintty(mintty: &Path, cygwin: bool) -> Result<(), String> {
     if !(exe_ok(mintty) && mintty.is_file()) {
         return Err(fmt(t!("{} não encontrado", "{} not found"), &[&short(mintty)]));
     }
     let mut c = std::process::Command::new(mintty);
-    c.args(["-t", "MSYS2", "/usr/bin/bash", "--login"]).env("MSYSTEM", "MSYS").env_remove("CHERE_INVOKING");
+    if cygwin {
+        c.args(["-i", "/Cygwin-Terminal.ico", "-"]);
+    } else {
+        c.args(["-t", "MSYS2", "/usr/bin/bash", "--login"]).env("MSYSTEM", "MSYS");
+    }
+    c.env_remove("CHERE_INVOKING");
     if let Some(d) = frog_devland_win::system::user_profile() {
         c.current_dir(d);
     }
     c.spawn().map(drop).map_err(|e| fmt(t!("Não deu para abrir {}: {}", "Couldn't open {}: {}"), &[&short(mintty), &e]))
 }
 
+/// Exe do agente `kind`: o da config (`cfg`, se preenchido) ou o detectado. Bloqueia (disco): fora da UI.
+pub fn agent_exe(kind: agents::Kind, cfg: &str) -> Option<PathBuf> {
+    if !cfg.is_empty() {
+        return Some(PathBuf::from(cfg)).filter(|p| exe_ok(p) && p.is_file());
+    }
+    kind.detect()
+}
+
 /// `claude.exe`: `nilo.claude` (se preenchido) ou o que `frog_devland_env::claude_exe` achar (PATH,
 /// `~\.local\bin`, WinGet, `~/.local/bin` do MSYS2). Bloqueia (disco): fora da UI.
 pub fn claude_exe(cfg: &str) -> Option<PathBuf> {
-    if !cfg.is_empty() {
-        return Some(PathBuf::from(cfg)).filter(|p| exe_ok(p) && p.is_file());
-    }
-    frog_devland_env::claude_exe()
-}
-
-/// `codex.exe`: `[agents] codex` (se preenchido) ou o detectado. Bloqueia (disco): fora da UI.
-pub fn codex_exe(cfg: &str) -> Option<PathBuf> {
-    if !cfg.is_empty() {
-        return Some(PathBuf::from(cfg)).filter(|p| exe_ok(p) && p.is_file());
-    }
-    frog_devland_env::codex_exe()
+    agent_exe(agents::Kind::Claude, cfg)
 }
 
 /// Claude Code no terminal `t` na pasta `dir`, já rodando a skill `/limpeza-pc`. Bloqueia: fora da UI.
@@ -256,36 +258,30 @@ pub fn claude_cleanup(t: &Terminal, claude: PathBuf, dir: PathBuf) -> Result<(),
     open_terminal(t, &Run { exe: Some(claude), args: vec!["/limpeza-pc".into()], dir: Some(dir), title: Some(t!("Limpeza", "Cleanup").into()), profile: String::new() })
 }
 
-/// Retoma a sessão `id` do Claude Code numa aba do Windows Terminal (ou console, pelo `[dev] terminal`) na
-/// pasta `dir` (`--resume`). `id` = UUID da sessão (hex e `-`); título só exibição. Bloqueia: fora da UI.
-pub fn claude_resume(claude: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
+/// Retoma a sessão `id` do agente `kind` numa aba do Windows Terminal (ou console, pelo `[dev] terminal`) na pasta
+/// `dir`. O id é validado pelo formato do agente; título só exibição. Bloqueia: fora da UI.
+pub fn agent_resume(kind: agents::Kind, exe: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
     let local = frog_devland_env::local_path;
-    if !session_id_ok(id) || !local(&dir) || !local(&claude) || !dir.is_dir() {
+    if !agents::session_id_of(kind, id) || !local(&dir) || !local(&exe) || !dir.is_dir() {
         return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
     }
-    let title = if title.trim().is_empty() { "Claude" } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(claude), args: agents::resume_args(agents::Kind::Claude, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
+    let title = if title.trim().is_empty() { kind.name() } else { title };
+    open_terminal(&terminal_now(), &Run { exe: Some(exe), args: agents::resume_args(kind, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
 }
 
-/// Retoma a sessão `id` do Codex (`codex resume <id>`) no terminal, na pasta `dir`. Bloqueia: fora da UI.
-pub fn codex_resume(codex: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
-    let local = frog_devland_env::local_path;
-    if !session_id_ok(id) || !local(&dir) || !local(&codex) || !dir.is_dir() {
-        return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
-    }
-    let title = if title.trim().is_empty() { "Codex" } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(codex), args: agents::resume_args(agents::Kind::Codex, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
-}
-
-/// Retoma a sessão `id` do Claude Code do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>`
-/// num shell de login (o PATH do usuário acha o `claude`), no perfil `profile` do WT (ou console).
-/// Bloqueia: fora da UI.
-pub fn claude_resume_wsl(profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
+/// Retoma a sessão `id` de um agente do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>` ou
+/// `codex resume <id>` (`agents::wsl::resume_script`), no perfil `profile` do WT (ou console). Bloqueia: fora da UI.
+pub fn agent_resume_wsl(kind: agents::Kind, profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
     let wsl = wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?;
     let mut r = wsl_run(&wsl, distro, Some(dir), profile).filter(|_| session_id_ok(id)).ok_or(t!("sessão, distro ou pasta inválida", "invalid session, distro or folder"))?;
-    // O id já foi validado (só hex e `-`): não há como virar outro comando no shell.
-    r.args.extend(["--".into(), "bash".into(), "-lc".into(), format!("exec claude {}", agents::resume_args(agents::Kind::Claude, id).join(" "))]);
+    // O id já foi validado (só hex e `-`): não há como virar outro comando. `--exec`: sem o shell do meio, que expandiria o `$`.
+    r.args.extend(["--exec".into(), "bash".into(), "-lc".into(), agents::wsl::resume_script(kind, id)]);
     open_terminal(&terminal_now(), &r)
+}
+
+/// A distro (rodando, conferida por quem chama) para o `agents::wsl`; `home` = o `~` dela em UNC.
+pub fn agents_distro(distro: &str, home: PathBuf) -> Option<agents::wsl::Distro> {
+    Some(agents::wsl::Distro { wsl: wsl_exe().filter(|_| distro_ok(distro))?, name: distro.to_owned(), home, running: |d| distro_running_checked(d) == Some(true) })
 }
 
 /// `wsl.exe --shutdown` (sem janela).
@@ -313,24 +309,61 @@ pub fn valid_project(p: &str) -> bool {
     (1..=64).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b)) && !p.starts_with('-')
 }
 
+/// Roda o motor de containers sem janela, se der para chamar sem ligar nada ([`Cmd::awake`]).
+fn run_engine(cmd: &Cmd, args: &[&str]) {
+    let (cmd, args) = (cmd.clone(), cmd.argv(args));
+    spawn(move || {
+        if !cmd.awake() {
+            return;
+        }
+        if let Err(e) = launch::run_hidden(&cmd.exe, &args.iter().map(String::as_str).collect::<Vec<_>>()) {
+            eprintln!("[frog-devland] {}: {e}", cmd.engine.name());
+        }
+    });
+}
+
 /// `docker start|restart <id>` (sem janela).
 pub fn docker_container(cmd: &Cmd, verb: &'static str, id: &str) {
     if valid_container_id(id) && matches!(verb, "start" | "restart") {
-        run_hidden(Some(cmd.exe.clone()), cmd.argv(&[verb, id]), "docker");
+        run_engine(cmd, &[verb, id]);
     }
 }
 
-/// `docker compose -p <projeto> start|stop` (não precisa do arquivo do compose).
+/// `start`/`stop` num projeto do compose: `docker compose -p <projeto>` (não precisa do arquivo) ou, nos motores em
+/// que o compose é um programa à parte, pelos IDs dos containers com o rótulo dele.
 pub fn compose(cmd: &Cmd, project: &str, verb: &'static str) {
-    if valid_project(project) && matches!(verb, "start" | "stop") {
-        run_hidden(Some(cmd.exe.clone()), cmd.argv(&["compose", "-p", project, verb]), "docker compose");
+    if !valid_project(project) || !matches!(verb, "start" | "stop") {
+        return;
     }
+    if cmd.engine == frog_devland_env::Engine::Docker {
+        run_engine(cmd, &["compose", "-p", project, verb]);
+        return;
+    }
+    let (cmd, label) = (cmd.clone(), format!("label=com.docker.compose.project={project}"));
+    spawn(move || {
+        if !cmd.awake() {
+            return;
+        }
+        let limit = Some(std::time::Duration::from_secs(30));
+        let out = launch::output_timeout(&cmd.exe, &["ps", "-aq", "--no-trunc", "--filter", &label], 256 * 1024, limit);
+        let ids = out.map(|(_, o, _)| crate::docker::decode(&o)).unwrap_or_default();
+        let ids = ids.lines().map(str::trim).filter(|i| valid_container_id(i));
+        let args: Vec<&str> = std::iter::once(verb).chain(ids).collect();
+        if args.len() > 1
+            && let Err(e) = launch::run_hidden(&cmd.exe, &args)
+        {
+            eprintln!("[frog-devland] {}: {e}", cmd.engine.name());
+        }
+    });
 }
 
 /// `docker logs -f` do container no terminal `t` (título = nome). Bloqueia: fora da UI.
 pub fn docker_logs(t: &Terminal, cmd: &Cmd, id: &str, name: &str) -> Result<(), String> {
     if !valid_container_id(id) {
         return Err(t!("container inválido", "invalid container").into());
+    }
+    if !cmd.awake() {
+        return Err(fmt(t!("{} parado", "{} stopped"), &[&cmd.engine.name()]));
     }
     // Título só com nome no padrão do Docker; senão o ID curto.
     let ok = !name.is_empty() && name.len() <= 128 && name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
@@ -342,7 +375,7 @@ pub fn docker_logs(t: &Terminal, cmd: &Cmd, id: &str, name: &str) -> Result<(), 
 /// `docker stop <id>` (sem janela).
 pub fn docker_stop(cmd: &Cmd, id: &str) {
     if valid_container_id(id) {
-        run_hidden(Some(cmd.exe.clone()), cmd.argv(&["stop", id]), "docker stop");
+        run_engine(cmd, &["stop", id]);
     }
 }
 
@@ -370,7 +403,7 @@ pub fn emulator_kill(sdk: &Path, serial: &str) {
     }
 }
 
-/// Abre um `.exe` com argumentos (Android Studio, VS Code), sem esperar o resultado.
+/// Abre um `.exe` com argumentos (Android Studio, editor), sem esperar o resultado.
 pub fn exe(path: PathBuf, args: Vec<String>, what: &'static str) {
     open(Target::Exe(path, args), what);
 }

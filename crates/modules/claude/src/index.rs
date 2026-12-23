@@ -44,6 +44,9 @@ pub struct Session {
     /// Sessão do Claude Code do WSL.
     #[serde(default)]
     pub wsl: bool,
+    /// De qual agente (o índice gravado só tem as do Claude Code).
+    #[serde(skip)]
+    pub kind: agents::Kind,
 }
 
 /// O índice persistido.

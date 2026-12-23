@@ -2,6 +2,7 @@
 //! a mesma [`Op`] da interface. Imagens: o app lê/grava o PNG fora da UI ([`image_name`], [`crate::store_png`]).
 use crate::store::{Op, Store, Task as Item, image_refs};
 use crate::{Msg, Tasks};
+use frog_devland_i18n::{fmt, m};
 use iced::Task;
 use serde_json::{Value, json};
 
@@ -16,55 +17,55 @@ const PRIOS: [&str; 4] = ["low", "medium", "high", "urgent"];
 pub fn tools() -> Vec<Value> {
     let id = |d: &str| json!({ "type": "integer", "description": d });
     // Tarefa: o id numérico ou a chave que o usuário vê (`F-12`).
-    let task = || json!({ "type": ["integer", "string"], "description": "id da tarefa ou a chave (ex.: \"F-12\")" });
+    let task = || json!({ "type": ["integer", "string"], "description": m!("id da tarefa ou a chave (ex.: \"F-12\")", "task id or key (e.g. \"F-12\")") });
     let s = |d: &str| json!({ "type": "string", "description": d });
     let tone = json!({ "type": "string", "enum": TONES });
-    let prio = json!({ "type": ["string", "null"], "enum": [PRIOS[0], PRIOS[1], PRIOS[2], PRIOS[3], null], "description": "null limpa" });
-    let due = json!({ "type": ["string", "null"], "description": "AAAA-MM-DD; null limpa" });
-    let labels = json!({ "type": "array", "items": { "type": "integer" }, "description": "ids das etiquetas do quadro" });
+    let prio = json!({ "type": ["string", "null"], "enum": [PRIOS[0], PRIOS[1], PRIOS[2], PRIOS[3], null], "description": m!("null limpa", "null clears it") });
+    let due = json!({ "type": ["string", "null"], "description": m!("AAAA-MM-DD; null limpa", "YYYY-MM-DD; null clears it") });
+    let labels = json!({ "type": "array", "items": { "type": "integer" }, "description": m!("ids das etiquetas do quadro", "ids of labels of the board") });
     let t = |name: &str, desc: &str, schema: Value| json!({ "name": name, "description": desc, "inputSchema": schema });
     vec![
-        t("tasks_list_boards", "Lista os quadros da Task Land (id, nome, emoji, colunas com contagem, etiquetas), qual está aberto e `archive_dir`: a pasta das tarefas arquivadas (um .md por tarefa, `F-12 Título.md`; leia com as suas ferramentas de arquivo; dentro do WSL, `archive_dir_wsl`).", obj(json!({}), &[])),
-        t("tasks_get_board", "Quadro completo: colunas em ordem com as tarefas (resumo: id, chave F-n, título, etiquetas, prioridade, entrega, progresso do checklist). Sem `board`, o aberto.", obj(json!({ "board": id("id do quadro") }), &[])),
+        t("tasks_list_boards", m!("Lista os quadros da Task Land (id, nome, emoji, colunas com contagem, etiquetas), qual está aberto e `archive_dir`: a pasta das tarefas arquivadas (um .md por tarefa, `F-12 Título.md`; leia com as suas ferramentas de arquivo; dentro do WSL, `archive_dir_wsl`).", "Lists the Task Land boards (id, name, emoji, columns with counts, labels), which one is open and `archive_dir`: the folder of archived tasks (one .md per task, `F-12 Title.md`; read it with your file tools; inside WSL, `archive_dir_wsl`)."), obj(json!({}), &[])),
+        t("tasks_get_board", m!("Quadro completo: colunas em ordem com as tarefas (resumo: id, chave F-n, título, etiquetas, prioridade, entrega, progresso do checklist). Sem `board`, o aberto.", "Full board: columns in order with their tasks (summary: id, F-n key, title, labels, priority, due date, checklist progress). Without `board`, the open one."), obj(json!({ "board": id(m!("id do quadro", "board id")) }), &[])),
         t(
             "tasks_list_tasks",
-            "Procura tarefas (todas os quadros por padrão). Filtros combinam (E).",
-            obj(json!({ "board": id("só neste quadro"), "column": id("só nesta coluna"), "label": id("com esta etiqueta"), "priority": { "type": "string", "enum": PRIOS }, "text": s("no título ou descrição; uma chave (F-12) acha a tarefa"), "late": { "type": "boolean", "description": "só atrasadas" } }), &[]),
+            m!("Procura tarefas (todas os quadros por padrão). Filtros combinam (E).", "Searches tasks (all boards by default). Filters combine (AND)."),
+            obj(json!({ "board": id(m!("só neste quadro", "only in this board")), "column": id(m!("só nesta coluna", "only in this column")), "label": id(m!("com esta etiqueta", "with this label")), "priority": { "type": "string", "enum": PRIOS }, "text": s(m!("no título ou descrição; uma chave (F-12) acha a tarefa", "in the title or description; a key (F-12) finds the task")), "late": { "type": "boolean", "description": m!("só atrasadas", "only late ones") } }), &[]),
         ),
-        t("tasks_get_task", "Tarefa completa: descrição em Markdown, checklist, etiquetas, coluna e quadro. Imagens aparecem como ![](img/<nome>.png) (use tasks_get_task_image).", obj(json!({ "task": task() }), &["task"])),
-        t("tasks_get_task_image", "Imagem (PNG) citada na descrição da tarefa, pela ordem em que aparece (0 = primeira).", obj(json!({ "task": task(), "index": id("0 = primeira") }), &["task"])),
-        t("tasks_add_task_image", "Anexa uma imagem PNG (base64) ao fim da descrição da tarefa.", obj(json!({ "task": task(), "png_base64": s("PNG em base64 (até ~24 MB)") }), &["task", "png_base64"])),
-        t("tasks_create_board", "Cria um quadro (3 colunas padrão com nomes no idioma da interface: A fazer / Fazendo / Feito ou To do / Doing / Done; a de concluídas vem com done: true) e o abre.", obj(json!({ "name": s("nome"), "emoji": s("emoji do título") }), &["name"])),
-        t("tasks_update_board", "Renomeia o quadro ou troca o emoji.", obj(json!({ "board": id("id"), "name": s("nome"), "emoji": s("emoji") }), &["board"])),
-        t("tasks_delete_board", "Exclui o quadro e todas as tarefas dele (o último quadro não pode).", obj(json!({ "board": id("id") }), &["board"])),
-        t("tasks_open_board", "Abre o quadro na ilha.", obj(json!({ "board": id("id") }), &["board"])),
-        t("tasks_create_column", "Cria uma coluna (fim por padrão).", obj(json!({ "board": id("id do quadro"), "name": s("nome"), "tone": tone, "index": id("posição (0 = primeira)") }), &["board", "name"])),
-        t("tasks_update_column", "Renomeia/muda a cor da coluna ou marca como a de concluídas.", obj(json!({ "column": id("id"), "name": s("nome"), "tone": tone, "done": { "type": "boolean", "description": "tarefas daqui estão concluídas (nunca atrasadas)" } }), &["column"])),
-        t("tasks_move_column", "Move a coluna para a posição `index` no quadro.", obj(json!({ "column": id("id"), "index": id("posição final (0 = primeira)") }), &["column", "index"])),
-        t("tasks_delete_column", "Exclui a coluna e as tarefas dela.", obj(json!({ "column": id("id") }), &["column"])),
+        t("tasks_get_task", m!("Tarefa completa: descrição em Markdown, checklist, etiquetas, coluna e quadro. Imagens aparecem como ![](img/<nome>.png) (use tasks_get_task_image).", "Full task: Markdown description, checklist, labels, column and board. Images show up as ![](img/<name>.png) (use tasks_get_task_image)."), obj(json!({ "task": task() }), &["task"])),
+        t("tasks_get_task_image", m!("Imagem (PNG) citada na descrição da tarefa, pela ordem em que aparece (0 = primeira).", "Image (PNG) referenced in the task description, by order of appearance (0 = first)."), obj(json!({ "task": task(), "index": id(m!("0 = primeira", "0 = first")) }), &["task"])),
+        t("tasks_add_task_image", m!("Anexa uma imagem PNG (base64) ao fim da descrição da tarefa.", "Appends a PNG image (base64) to the end of the task description."), obj(json!({ "task": task(), "png_base64": s(m!("PNG em base64 (até ~24 MB)", "PNG as base64 (up to ~24 MB)")) }), &["task", "png_base64"])),
+        t("tasks_create_board", m!("Cria um quadro (3 colunas padrão com nomes no idioma da interface: A fazer / Fazendo / Feito ou To do / Doing / Done; a de concluídas vem com done: true) e o abre.", "Creates a board (3 default columns named in the interface language: A fazer / Fazendo / Feito or To do / Doing / Done; the one for finished tasks has done: true) and opens it."), obj(json!({ "name": s(m!("nome", "name")), "emoji": s(m!("emoji do título", "title emoji")) }), &["name"])),
+        t("tasks_update_board", m!("Renomeia o quadro ou troca o emoji.", "Renames the board or changes its emoji."), obj(json!({ "board": id("id"), "name": s(m!("nome", "name")), "emoji": s("emoji") }), &["board"])),
+        t("tasks_delete_board", m!("Exclui o quadro e todas as tarefas dele (o último quadro não pode).", "Deletes the board and all its tasks (the last board can't be deleted)."), obj(json!({ "board": id("id") }), &["board"])),
+        t("tasks_open_board", m!("Abre o quadro na ilha.", "Opens the board in the island."), obj(json!({ "board": id("id") }), &["board"])),
+        t("tasks_create_column", m!("Cria uma coluna (fim por padrão).", "Creates a column (at the end by default)."), obj(json!({ "board": id(m!("id do quadro", "board id")), "name": s(m!("nome", "name")), "tone": tone, "index": id(m!("posição (0 = primeira)", "position (0 = first)")) }), &["board", "name"])),
+        t("tasks_update_column", m!("Renomeia/muda a cor da coluna ou marca como a de concluídas.", "Renames/recolors the column or marks it as the one for finished tasks."), obj(json!({ "column": id("id"), "name": s(m!("nome", "name")), "tone": tone, "done": { "type": "boolean", "description": m!("tarefas daqui estão concluídas (nunca atrasadas)", "tasks here are finished (never late)") } }), &["column"])),
+        t("tasks_move_column", m!("Move a coluna para a posição `index` no quadro.", "Moves the column to position `index` in the board."), obj(json!({ "column": id("id"), "index": id(m!("posição final (0 = primeira)", "final position (0 = first)")) }), &["column", "index"])),
+        t("tasks_delete_column", m!("Exclui a coluna e as tarefas dela.", "Deletes the column and its tasks."), obj(json!({ "column": id("id") }), &["column"])),
         t(
             "tasks_create_task",
-            "Cria uma tarefa numa coluna (fim por padrão). `body` em Markdown.",
-            obj(json!({ "column": id("id da coluna"), "title": s("título"), "body": s("descrição em Markdown"), "index": id("posição (0 = topo)"), "labels": labels, "priority": { "type": "string", "enum": PRIOS }, "due": s("AAAA-MM-DD") }), &["column", "title"]),
+            m!("Cria uma tarefa numa coluna (fim por padrão). `body` em Markdown.", "Creates a task in a column (at the end by default). `body` is Markdown."),
+            obj(json!({ "column": id(m!("id da coluna", "column id")), "title": s(m!("título", "title")), "body": s(m!("descrição em Markdown", "Markdown description")), "index": id(m!("posição (0 = topo)", "position (0 = top)")), "labels": labels, "priority": { "type": "string", "enum": PRIOS }, "due": s(m!("AAAA-MM-DD", "YYYY-MM-DD")) }), &["column", "title"]),
         ),
         t(
             "tasks_update_task",
-            "Edita uma tarefa. Campos ausentes ficam como estão; `priority`/`due` com null limpam. `body` substitui a descrição inteira.",
-            obj(json!({ "task": task(), "title": s("título"), "body": s("Markdown"), "labels": labels, "priority": prio, "due": due }), &["task"]),
+            m!("Edita uma tarefa. Campos ausentes ficam como estão; `priority`/`due` com null limpam. `body` substitui a descrição inteira.", "Edits a task. Missing fields stay as they are; `priority`/`due` with null are cleared. `body` replaces the whole description."),
+            obj(json!({ "task": task(), "title": s(m!("título", "title")), "body": s("Markdown"), "labels": labels, "priority": prio, "due": due }), &["task"]),
         ),
-        t("tasks_move_task", "Move a tarefa para `column` (do mesmo quadro) na posição `index` (posição final; 0 = topo).", obj(json!({ "task": task(), "column": id("coluna de destino"), "index": id("posição final") }), &["task", "column", "index"])),
-        t("tasks_delete_task", "Exclui a tarefa (e as imagens só dela).", obj(json!({ "task": task() }), &["task"])),
+        t("tasks_move_task", m!("Move a tarefa para `column` (do mesmo quadro) na posição `index` (posição final; 0 = topo).", "Moves the task to `column` (same board) at position `index` (final position; 0 = top)."), obj(json!({ "task": task(), "column": id(m!("coluna de destino", "target column")), "index": id(m!("posição final", "final position")) }), &["task", "column", "index"])),
+        t("tasks_delete_task", m!("Exclui a tarefa (e as imagens só dela).", "Deletes the task (and the images only it uses)."), obj(json!({ "task": task() }), &["task"])),
         t(
             "tasks_archive_task",
-            "Arquiva uma tarefa concluída (só da coluna com done: true): grava `F-12 Título.md` na pasta `archive_dir` (de tasks_list_boards) e tira a tarefa do quadro. Só quando o usuário pedir.",
+            m!("Arquiva uma tarefa concluída (só da coluna com done: true): grava `F-12 Título.md` na pasta `archive_dir` (de tasks_list_boards) e tira a tarefa do quadro. Só quando o usuário pedir.", "Archives a finished task (only from the column with done: true): saves `F-12 Title.md` in the `archive_dir` folder (from tasks_list_boards) and takes the task off the board. Only when the user asks."),
             obj(json!({ "task": task() }), &["task"]),
         ),
-        t("tasks_create_label", "Cria uma etiqueta no quadro (se já existe com o mesmo nome, devolve a existente).", obj(json!({ "board": id("id do quadro"), "name": s("nome"), "tone": tone }), &["board", "name"])),
-        t("tasks_update_label", "Renomeia/muda a cor de uma etiqueta.", obj(json!({ "label": id("id"), "name": s("nome"), "tone": tone }), &["label"])),
-        t("tasks_delete_label", "Exclui a etiqueta (sai das tarefas).", obj(json!({ "label": id("id") }), &["label"])),
-        t("tasks_add_checklist_item", "Adiciona um item ao checklist da tarefa.", obj(json!({ "task": task(), "text": s("texto") }), &["task", "text"])),
-        t("tasks_update_checklist_item", "Marca/desmarca ou renomeia um item do checklist.", obj(json!({ "task": task(), "check": id("id do item"), "text": s("texto"), "done": { "type": "boolean" } }), &["task", "check"])),
-        t("tasks_delete_checklist_item", "Remove um item do checklist.", obj(json!({ "task": task(), "check": id("id do item") }), &["task", "check"])),
+        t("tasks_create_label", m!("Cria uma etiqueta no quadro (se já existe com o mesmo nome, devolve a existente).", "Creates a label in the board (if one with the same name exists, returns it)."), obj(json!({ "board": id(m!("id do quadro", "board id")), "name": s(m!("nome", "name")), "tone": tone }), &["board", "name"])),
+        t("tasks_update_label", m!("Renomeia/muda a cor de uma etiqueta.", "Renames/recolors a label."), obj(json!({ "label": id("id"), "name": s(m!("nome", "name")), "tone": tone }), &["label"])),
+        t("tasks_delete_label", m!("Exclui a etiqueta (sai das tarefas).", "Deletes the label (it leaves the tasks)."), obj(json!({ "label": id("id") }), &["label"])),
+        t("tasks_add_checklist_item", m!("Adiciona um item ao checklist da tarefa.", "Adds an item to the task checklist."), obj(json!({ "task": task(), "text": s(m!("texto", "text")) }), &["task", "text"])),
+        t("tasks_update_checklist_item", m!("Marca/desmarca ou renomeia um item do checklist.", "Checks/unchecks or renames a checklist item."), obj(json!({ "task": task(), "check": id(m!("id do item", "item id")), "text": s(m!("texto", "text")), "done": { "type": "boolean" } }), &["task", "check"])),
+        t("tasks_delete_checklist_item", m!("Remove um item do checklist.", "Removes a checklist item."), obj(json!({ "task": task(), "check": id(m!("id do item", "item id")) }), &["task", "check"])),
     ]
 }
 
@@ -122,7 +123,7 @@ fn resolve_task<'a>(s: &Store, args: &'a Value) -> Result<std::borrow::Cow<'a, V
     let Some(k) = args.get("task").and_then(Value::as_str) else { return Ok(std::borrow::Cow::Borrowed(args)) };
     let id = match k.trim().parse::<u64>() {
         Ok(id) => id,
-        Err(_) => s.task_by_key(k).ok_or_else(|| format!("tarefa {k} não encontrada (use o id numérico ou a chave F-n)"))?,
+        Err(_) => s.task_by_key(k).ok_or_else(|| fmt(m!("tarefa {} não encontrada (use o id numérico ou a chave F-n)", "task {} not found (use the numeric id or the F-n key)"), &[&k]))?,
     };
     let mut a = args.clone();
     a["task"] = json!(id);
@@ -133,7 +134,7 @@ fn resolve_task<'a>(s: &Store, args: &'a Value) -> Result<std::borrow::Cow<'a, V
 pub fn call(t: &mut Tasks, tool: &str, args: &Value) -> (Result<Value, String>, Task<Msg>) {
     let today = t.today();
     let archive = if tool == "tasks_list_boards" { t.data_dir().map(crate::io::archive_dir) } else { None };
-    let Some(s) = t.store.as_ref() else { return (Err("Task Land ainda carregando; tente de novo".into()), Task::none()) };
+    let Some(s) = t.store.as_ref() else { return (Err(m!("Task Land ainda carregando; tente de novo", "Task Land is still loading; try again").into()), Task::none()) };
     let args = match resolve_task(s, args) {
         Ok(a) => a,
         Err(e) => return (Err(e), Task::none()),
@@ -149,7 +150,7 @@ pub fn call(t: &mut Tasks, tool: &str, args: &Value) -> (Result<Value, String>, 
         }))),
         "tasks_get_board" => Some(match arg_u64(args, "board").map_or_else(|| s.active_board().and_then(|b| s.board_index(b.id)), |b| s.board_index(b)) {
             Some(i) => Ok(board_json(s, i, today)),
-            None => Err("quadro não encontrado".into()),
+            None => Err(m!("quadro não encontrado", "board not found").into()),
         }),
         "tasks_list_tasks" => {
             let text = args.get("text").and_then(Value::as_str).map(|s| s.trim().to_lowercase());
@@ -185,19 +186,19 @@ pub fn call(t: &mut Tasks, tool: &str, args: &Value) -> (Result<Value, String>, 
                 v["images"] = json!(image_refs(&x.body));
                 Ok(v)
             }
-            None => Err("tarefa não encontrada".into()),
+            None => Err(m!("tarefa não encontrada", "task not found").into()),
         }),
         _ => None,
     };
     if let Some(r) = read {
         return (r, Task::none());
     }
-    let Some(name) = op_name(tool) else { return (Err(format!("ferramenta desconhecida: {tool}")), Task::none()) };
+    let Some(name) = op_name(tool) else { return (Err(fmt(m!("ferramenta desconhecida: {}", "unknown tool: {}"), &[&tool])), Task::none()) };
     let mut a = args.as_object().cloned().unwrap_or_default();
     a.insert("op".into(), json!(name));
     let op: Op = match serde_json::from_value(Value::Object(a)) {
         Ok(op) => op,
-        Err(e) => return (Err(format!("argumentos inválidos: {e}")), Task::none()),
+        Err(e) => return (Err(fmt(m!("argumentos inválidos: {}", "invalid arguments: {}"), &[&e])), Task::none()),
     };
     let (r, task) = t.apply(op);
     // Tarefa criada ou mexida: a chave junto (é como o usuário vai chamá-la).
@@ -217,15 +218,15 @@ pub struct ArchiveJob {
 /// `tasks_archive_task`, 1º passo (UI): a pasta da Task Land e o `.md` da tarefa (`task` = id ou chave), que a
 /// thread do MCP grava com [`crate::write_archive`] antes de [`archive_apply`].
 pub fn archive_render(t: &Tasks, args: &Value) -> Result<ArchiveJob, String> {
-    let s = t.store.as_ref().ok_or("Task Land ainda carregando; tente de novo")?;
+    let s = t.store.as_ref().ok_or(m!("Task Land ainda carregando; tente de novo", "Task Land is still loading; try again"))?;
     // Só leitura (ou capturas): o `.md` seria gravado e a tarefa voltaria ao reabrir.
     if !t.writable || t.fixed {
-        return Err("Task Land em modo só leitura: nada foi arquivado".into());
+        return Err(m!("Task Land em modo só leitura: nada foi arquivado", "Task Land is read-only: nothing was archived").into());
     }
-    let dir = t.data_dir().ok_or("Task Land sem pasta")?.to_path_buf();
-    let id = arg_u64(resolve_task(s, args)?.as_ref(), "task").ok_or("falta `task`")?;
+    let dir = t.data_dir().ok_or(m!("Task Land sem pasta", "Task Land has no folder"))?.to_path_buf();
+    let id = arg_u64(resolve_task(s, args)?.as_ref(), "task").ok_or(m!("falta `task`", "missing `task`"))?;
     if t.archiving.contains(&id) {
-        return Err("a tarefa já está sendo arquivada pela ilha".into());
+        return Err(m!("a tarefa já está sendo arquivada pela ilha", "the island is already archiving this task").into());
     }
     Ok(ArchiveJob { dir, archived: crate::archive::render(s, id, t.today(), crate::local_date)? })
 }
@@ -237,13 +238,13 @@ pub fn archive_apply(t: &mut Tasks, id: u64) -> (Result<u64, String>, Task<Msg>)
 
 /// Nome do PNG `index` citado na tarefa (para o app ler fora da UI).
 pub fn image_name(t: &Tasks, task: u64, index: usize) -> Result<String, String> {
-    let x = t.store.as_ref().and_then(|s| s.task(task)).ok_or("tarefa não encontrada")?;
-    image_refs(&x.body).into_iter().nth(index).ok_or_else(|| "a tarefa não tem imagem nesse índice".into())
+    let x = t.store.as_ref().and_then(|s| s.task(task)).ok_or(m!("tarefa não encontrada", "task not found"))?;
+    image_refs(&x.body).into_iter().nth(index).ok_or_else(|| m!("a tarefa não tem imagem nesse índice", "the task has no image at that index").into())
 }
 
 /// Acrescenta `![](img/<nome>)` à descrição (depois de o app gravar o PNG).
 pub fn append_image(t: &mut Tasks, task: u64, name: &str) -> (Result<Value, String>, Task<Msg>) {
-    let Some(body) = t.store.as_ref().and_then(|s| s.task(task)).map(|x| x.body.clone()) else { return (Err("tarefa não encontrada".into()), Task::none()) };
+    let Some(body) = t.store.as_ref().and_then(|s| s.task(task)).map(|x| x.body.clone()) else { return (Err(m!("tarefa não encontrada", "task not found").into()), Task::none()) };
     let sep = if body.is_empty() || body.ends_with('\n') { "" } else { "\n" };
     let (r, task_) = t.apply(Op::UpdateTask { task, title: None, body: Some(format!("{body}{sep}\n![](img/{name})\n")), labels: None, priority: None, due: None });
     (r.map(|_| json!({ "ok": true, "image": name })), task_)

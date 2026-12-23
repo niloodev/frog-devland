@@ -26,7 +26,7 @@ const GRID_2_COLS: f32 = 560.0;
 /// Botão de registrar um agente: cabe "Registrar de novo" com o ícone, numa linha.
 const REGISTER_W: f32 = 168.0;
 /// Largura da janela (DIP) a partir da qual o resultado do registro cabe por extenso ao lado do botão.
-const REGISTER_NOTE_MIN: f32 = 480.0;
+pub(crate) const REGISTER_NOTE_MIN: f32 = 480.0;
 
 /// Quantos caracteres de legenda cabem ao lado do botão de registrar numa ilha de largura `w`. Puro.
 fn register_note_chars(w: f32) -> usize {
@@ -109,7 +109,7 @@ fn option_row_fill<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> E
 }
 
 /// Linha de opção (32): rótulo à esquerda, controle à direita.
-fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Element<'a, Msg> {
+pub(crate) fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Element<'a, Msg> {
     // Rótulo numa linha só (sem quebrar) e o controle encostado à direita: cabe na largura mínima.
     let r = Row::new().push(ui::body(l, label).wrapping(Wrapping::None)).push(Space::new().width(Length::Fill)).push(control).spacing(ui::GAP).align_y(Alignment::Center);
     kit::line(container(r).padding(OPTION_INDENT), ui::ROW_H_1 + ui::SPACE_XS)
@@ -224,7 +224,7 @@ impl Nilo {
         vec![distro, disk, tools]
     }
 
-    /// Windows: atalhos (shells detectados, Terminal, VS Code), Android, ferramentas e variáveis.
+    /// Windows: atalhos (shells detectados, Terminal, editor), Android, ferramentas e variáveis.
     fn dev_windows(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let d = &self.dev;
         let dm = Msg::Dev;
@@ -234,7 +234,7 @@ impl Nilo {
         for chunk in self.eff.shortcuts.chunks(per_row) {
             let mut terms = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
             for s in chunk {
-                let icon = if *s == Shortcut::Code { icons::CODE } else { icons::TERMINAL };
+                let icon = if matches!(s, Shortcut::Editor(_)) { icons::CODE } else { icons::TERMINAL };
                 terms = terms.push(action(l, icon, s.label(), Some(Msg::Shortcut(*s)), false).width(Length::Fill));
             }
             // Linha incompleta: a vaga fica vazia (os botões mantêm a largura das outras linhas).
@@ -282,21 +282,18 @@ impl Nilo {
     }
 
     /// Linha de um agente no painel Agentes: "Registrar" o MCP (com o resultado ao lado). Claude Code sempre
-    /// (com o aviso se faltar); Codex só se encontrado.
+    /// (com o aviso se faltar); os outros só se encontrados.
     fn agent_row(&self, l: &Look, kind: agents::Kind, port: u16) -> Option<Element<'_, Msg>> {
         let o = &self.options;
-        let exe = match kind {
-            agents::Kind::Claude => o.claude.as_ref(),
-            agents::Kind::Codex => o.codex.as_ref(),
-        };
+        let exe = o.found[kind as usize].as_ref();
         let control: Element<'_, Msg> = match (exe, o.registering) {
-            (None, _) if kind == agents::Kind::Codex => return None,
+            (None, _) if kind != agents::Kind::Claude => return None,
             (None, _) if o.loading => one_line(ui::caption(l, t!("Procurando o claude.exe…", "Looking for claude.exe…")).color(l.text_secondary())),
             (None, _) => one_line(ui::caption(l, t!("claude.exe não encontrado", "claude.exe not found")).color(l.text_secondary())),
             (Some(exe), busy) => {
-                // Um registro por vez (os dois CLIs mexem em arquivos do usuário).
+                // Um registro por vez (os CLIs mexem em arquivos do usuário).
                 let press = busy.is_none().then(|| Msg::Options(options::Msg::RegisterMcp(kind, exe.clone(), port)));
-                let done = matches!(o.registered[options::kind_index(kind)], Some(Ok(())));
+                let done = matches!(o.registered[kind as usize], Some(Ok(())));
                 let label = if busy == Some(kind) {
                     t!("Registrando…", "Registering…")
                 } else if done {
@@ -309,7 +306,7 @@ impl Nilo {
                 // Ilha estreita: só o ícone do resultado, com o texto na dica (o botão nunca aperta).
                 let narrow = self.width > 0.0 && self.width < REGISTER_NOTE_MIN;
                 let icon = |i, c| container(icons::icon(i, ui::ICON, c)).center_x(kit::ICON_BUTTON).center_y(ui::CONTROL_H);
-                let note: Option<Element<'_, Msg>> = match &o.registered[options::kind_index(kind)] {
+                let note: Option<Element<'_, Msg>> = match &o.registered[kind as usize] {
                     Some(Ok(())) if narrow => Some(kit::tip(l, icon(icons::CHECK, l.accent), t!("Registrado", "Registered"))),
                     Some(Ok(())) => Some(kit::status(l, l.accent, t!("Registrado", "Registered"))),
                     Some(Err(e)) if narrow => Some(kit::tip(l, icon(icons::WARNING, l.critical()), e.as_str())),
@@ -352,6 +349,7 @@ impl Nilo {
             let id2 = id.clone();
             geral.push(option_row(l, t!("Monitor desta ilha", "This island's display"), kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
         }
+        geral.extend(self.update_rows(l));
         // O assistente (WSL, Docker, terminal, agentes) é do app: só a mensagem sai daqui.
         geral.push(option_row(l, t!("Configuração", "Setup"), action(l, icons::SETTINGS, t!("Revisar", "Review"), Some(Msg::OpenSetup), false).width(kit::BUTTON_WIDE_W).into()));
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, t!("Geral", "General"), status, None), geral));
@@ -425,6 +423,14 @@ impl Nilo {
         let mut pastas = vec![option_row_fill(l, t!("Projetos (Windows)", "Projects (Windows)"), folder(self.raw.projects.clone(), Folder::Windows, true))];
         if self.eff.wsl {
             pastas.push(option_row_fill(l, t!("Projetos (WSL)", "Projects (WSL)"), folder(self.raw.projects_wsl.clone(), Folder::Wsl, self.wsl_ready())));
+        }
+        // Editor: só com mais de um na máquina.
+        if self.eff.editors.len() > 1 {
+            let cur = self.eff.editor.as_ref().map(|e| e.kind.name().to_owned());
+            let names: Vec<String> = self.eff.editors.iter().map(|e| e.kind.name().to_owned()).collect();
+            let kinds: Vec<_> = self.eff.editors.iter().map(|e| e.kind).collect();
+            let set_editor = move |v: String| set(Change::NiloText("editor", kinds.iter().find(|k| k.name() == v).map_or("auto", |k| k.key()).into()));
+            pastas.push(option_row(l, t!("Abrir projetos com", "Open projects with"), kit::select(l, names, cur, SELECT_W, set_editor)));
         }
         panels.push(kit::panel(l, kit::header(l, icons::FOLDER, t!("Pastas", "Folders"), None, None), pastas));
         // Aparência.

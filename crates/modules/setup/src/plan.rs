@@ -1,7 +1,7 @@
 //! O rascunho do assistente (o que a pessoa escolheu) e o que o "Aplicar" e a "Manutenção" fazem (bloqueiam:
 //! rodam fora da UI). Puro onde dá: `layout`, `folder_value`, `Draft::plan`.
-use crate::{Line, Maint, Mode, SETUP_VERSION, Side, TAREFAS};
-use agents::Kind;
+use crate::{Line, Maint, Mode, SETUP_VERSION, Side, tarefas, tarefas_known};
+use agents::{COUNT, Kind};
 use frog_devland_config::edit::{Change, IslandSpec, SetupPlan};
 use frog_devland_config::{Config, DOCKER_VALUES, LANGUAGES, MONITOR_VALUES, TERMINAL_VALUES};
 use frog_devland_env::Env;
@@ -43,19 +43,40 @@ pub struct Draft {
     /// Pasta de projetos no WSL (caminho Linux).
     pub projects_wsl: String,
     /// Registrar o MCP, por agente (`Kind as usize`).
-    pub mcp: [bool; 2],
+    pub mcp: PerAgent,
+    /// Registrar a ponte do MCP nos agentes de dentro da distro ([`WslAgents`]).
+    pub mcp_wsl: [bool; 2],
     /// Instalar `/tarefas`, por agente.
-    pub skill: [bool; 2],
+    pub skill: PerAgent,
     /// Exigir token no MCP.
     pub token: bool,
     /// Ilhas ligadas (`ISLANDS`).
     pub islands: [bool; 4],
     /// Monitor das ilhas.
     pub monitor: &'static str,
-    /// Avisar quando sair versão nova.
-    pub updates: bool,
+    /// O que fazer com versão nova.
+    pub updates: frog_devland_config::UpdateMode,
     /// Ligar a nossa status line no Claude Code (limites na ilha dos agentes).
     pub statusline: bool,
+}
+
+/// Uma escolha por agente (`Kind as usize`).
+pub type PerAgent = [bool; COUNT];
+
+/// A skill vai uma vez por pasta (`~/.agents/skills` serve a vários agentes): se `k` é o primeiro dos marcados e
+/// encontrados que usa a pasta, os nomes de todos eles. Puro.
+pub(crate) fn skill_for(k: Kind, skill: PerAgent, env: &Env) -> Option<String> {
+    let dir = |k: Kind| k.skills_dir(Path::new("~"));
+    let mut all = Kind::ALL.into_iter().filter(|x| skill[*x as usize] && x.exe(env).is_some() && dir(*x) == dir(k)).peekable();
+    (all.peek() == Some(&k)).then(|| names(&all.map(Kind::name).collect::<Vec<_>>()))
+}
+
+/// "a", "a e b", "a, b e c". Puro.
+pub(crate) fn names(v: &[&str]) -> String {
+    match v {
+        [rest @ .., last] if !rest.is_empty() => format!("{} {} {last}", rest.join(", "), t!("e", "and")),
+        _ => v.concat(),
+    }
 }
 
 fn known(v: &str, list: &[&'static str]) -> &'static str {
@@ -78,12 +99,13 @@ impl Draft {
             terminal: known(&n.terminal, TERMINAL_VALUES),
             projects: n.projects.clone(),
             projects_wsl: n.projects_wsl.clone(),
-            mcp: [true; 2],
-            skill: [true; 2],
+            mcp: [true; COUNT],
+            mcp_wsl: [false; 2],
+            skill: [true; COUNT],
             token: mode == Mode::First || !cfg.mcp.token.is_empty(),
             islands: ISLANDS.map(has),
             monitor: known(monitor, MONITOR_VALUES),
-            updates: cfg.updates,
+            updates: cfg.update_mode(),
             statusline: false,
         }
     }
@@ -98,21 +120,31 @@ impl Draft {
         if !env.distros.iter().any(|d| d.name.eq_ignore_ascii_case(&self.distro)) {
             self.distro = env.default_distro().unwrap_or_default().to_owned();
         }
-        let found = [env.claude.is_some(), env.codex.is_some()];
+        let found = Kind::ALL.map(|k| k.exe(env).is_some());
         self.statusline &= found[0];
         for (i, f) in found.iter().enumerate() {
             self.mcp[i] &= f;
             self.skill[i] &= f;
         }
-        if mode == Mode::First && (found[0] || found[1]) {
+        // O Antigravity sozinho não liga a ilha: as sessões dele não aparecem.
+        if mode == Mode::First && Kind::ALL.iter().any(|k| *k != Kind::Antigravity && found[*k as usize]) {
             self.islands[2] = true;
         }
     }
 
+    /// Os agentes da distro chegaram: na 1ª execução marca os que ainda não têm a ponte; em
+    /// "Revisar", nenhum (o que já está lá aparece como registrado).
+    pub fn fill_from_wsl(&mut self, w: &WslAgents, mode: Mode) {
+        self.mcp_wsl = match &w.state {
+            WslState::Ready { found, registered, taken } if mode == Mode::First => std::array::from_fn(|i| found[i] && !registered[i] && !taken[i]),
+            _ => [false; 2],
+        };
+    }
+
     /// "Revisar": MCP e skill partem do que já está nos agentes (só fica marcado o que já é nosso). Junta-se
     /// com `fill_from_env` em qualquer ordem (os dois só desmarcam).
-    pub fn fill_from_agents(&mut self, mcp: [bool; 2], skill: [bool; 2]) {
-        for i in 0..2 {
+    pub fn fill_from_agents(&mut self, mcp: PerAgent, skill: PerAgent) {
+        for i in 0..COUNT {
             self.mcp[i] &= mcp[i];
             self.skill[i] &= skill[i];
         }
@@ -130,14 +162,169 @@ pub(crate) fn statusline_default(l: Option<&claude::StatusLine>, mode: Mode) -> 
 
 /// O que já está nos agentes (lido fora da UI, só para o "Revisar"): MCP registrado e skill nossa, por
 /// agente (`Kind as usize`). Bloqueia (disco).
-pub(crate) fn integrations() -> ([bool; 2], [bool; 2]) {
-    let Some(home) = frog_devland_win::system::user_profile() else { return ([false; 2], [false; 2]) };
+pub(crate) fn integrations() -> (PerAgent, PerAgent) {
+    let Some(home) = frog_devland_win::system::user_profile() else { return ([false; COUNT], [false; COUNT]) };
     let name = frog_devland_win::app::app_name();
     (Kind::ALL.map(|k| agents::is_registered(k, home, name)), Kind::ALL.map(|k| agents::skill_is_ours(k, home, "tarefas")))
 }
 
-impl Draft {
+/// O que há nos agentes de dentro da distro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WslState {
+    /// Desligada: nada foi lido (o app não liga o WSL).
+    Off,
+    /// Ligada, mas não respondeu (o motivo).
+    Failed(String),
+    /// Lida, por agente (`Kind as usize`).
+    Ready {
+        /// Instalado lá dentro.
+        found: [bool; 2],
+        /// Já tem a ponte.
+        registered: [bool; 2],
+        /// Já tem um servidor de outra origem com o nosso nome (nunca trocado).
+        taken: [bool; 2],
+    },
+}
 
+/// Os agentes da distro, lidos ao entrar no passo Agentes (fora da UI).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WslAgents {
+    /// Distro lida.
+    pub distro: String,
+    /// O que respondeu.
+    pub state: WslState,
+}
+
+/// A distro, se está rodando agora. Bloqueia.
+fn open_distro(distro: &str) -> Result<agents::wsl::Distro, WslState> {
+    match nilo::distro_running_checked(distro) {
+        Some(true) => {}
+        Some(false) => return Err(WslState::Off),
+        None => return Err(WslState::Failed(t!("o WSL não respondeu", "WSL didn't respond").into())),
+    }
+    claude::wsl_user_home(distro).and_then(|h| nilo::agents_distro(distro, h)).ok_or_else(|| WslState::Failed(t!("não deu para ler a pasta do usuário", "couldn't read the user folder").into()))
+}
+
+/// Lê [`WslAgents`]. Bloqueia.
+pub(crate) fn wsl_agents(distro: String) -> WslAgents {
+    use agents::wsl::{Entry, entry, probe};
+    let read = |d: agents::wsl::Distro| -> Result<WslState, String> {
+        let p = probe(&d)?;
+        let mut e = [Entry::Missing, Entry::Missing];
+        for k in Kind::WSL {
+            e[k as usize] = entry(&d, &p, k, frog_devland_win::app::app_name())?;
+        }
+        let registered = e.each_ref().map(|e| matches!(e, Entry::Bridge(_)));
+        Ok(WslState::Ready { found: Kind::WSL.map(|k| p.exe[k as usize].is_some() || registered[k as usize]), registered, taken: e.map(|e| e == Entry::Other) })
+    };
+    let state = open_distro(&distro).map_or_else(|e| e, |d| read(d).unwrap_or_else(WslState::Failed));
+    WslAgents { distro, state }
+}
+
+/// Distros onde o app pôs a ponte, uma por linha (`%LOCALAPPDATA%\<app>\ponte-wsl.txt`): "Remover" e "Reparar"
+/// acham a de uma distro que não é mais a da config.
+fn bridge_file() -> Option<std::path::PathBuf> {
+    frog_devland_win::app::local_dir().map(|d| d.join("ponte-wsl.txt"))
+}
+
+fn bridge_distros() -> Vec<String> {
+    let text = bridge_file().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).take(32).map(str::to_owned).collect()
+}
+
+fn remember_bridge(distro: &str, on: bool) -> Result<(), String> {
+    let mut v = bridge_distros();
+    v.retain(|d| d != distro);
+    if on {
+        v.push(distro.to_owned());
+    }
+    let p = bridge_file().ok_or(t!("pasta do app indisponível", "app folder unavailable"))?;
+    std::fs::write(&p, v.join("\n")).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// Onde pode haver uma ponte: as guardadas e a da config.
+fn bridge_places(config: Option<&str>) -> Vec<String> {
+    let mut v = bridge_distros();
+    if let Some(c) = config.filter(|c| !v.iter().any(|d| d == c)) {
+        v.push(c.to_owned());
+    }
+    v
+}
+
+fn wsl_line(ok: &'static str, bad: &'static str, k: Kind, distro: &str, r: Result<(), String>) -> Line {
+    match r {
+        Ok(()) => line(true, fmt(ok, &[&k.name(), &distro])),
+        Err(e) => line(false, fmt(bad, &[&k.name(), &distro, &e])),
+    }
+}
+
+fn state_text(s: WslState) -> String {
+    match s {
+        WslState::Failed(e) => e,
+        _ => t!("a distro está desligada", "the distro is off").into(),
+    }
+}
+
+/// Registra a ponte nos agentes marcados da distro. Bloqueia.
+fn agents_in_wsl(distro: &str, mcp: [bool; 2], out: &mut Vec<Line>) {
+    if mcp == [false; 2] {
+        return;
+    }
+    let ready = open_distro(distro).map_err(state_text).and_then(|d| agents::wsl::probe(&d).map(|p| (d, p)));
+    let mut any = false;
+    for k in Kind::WSL.into_iter().filter(|k| mcp[*k as usize]) {
+        let r = ready.as_ref().map_err(Clone::clone).and_then(|(d, p)| agents::wsl::register(d, p, k, frog_devland_win::app::app_name()));
+        any |= r.is_ok();
+        out.push(wsl_line(t!("MCP registrado no {} · {}", "MCP registered in {} · {}"), t!("{} · {}: MCP não registrado ({})", "{} · {}: MCP not registered ({})"), k, distro, r));
+    }
+    // Sem a anotação, "Remover" só acharia esta distro enquanto ela fosse a da config.
+    if let Some(e) = any.then(|| remember_bridge(distro, true)).and_then(Result::err) {
+        out.push(line(false, fmt(t!("{}: a ponte foi registrada, mas não anotada ({})", "{}: the bridge was registered, but not noted down ({})"), &[&distro, &e])));
+    }
+}
+
+/// Registra de novo onde já há a ponte. Bloqueia.
+fn repair_wsl(config: Option<&str>, out: &mut Vec<Line>) {
+    let known = bridge_distros();
+    for distro in bridge_places(config) {
+        match wsl_agents(distro.clone()).state {
+            WslState::Ready { registered, .. } => agents_in_wsl(&distro, registered, out),
+            s if known.contains(&distro) => out.push(line(false, fmt(t!("{}: a ponte de lá não foi conferida ({})", "{}: the bridge there wasn't checked ({})"), &[&distro, &state_text(s)]))),
+            _ => {}
+        }
+    }
+}
+
+/// Tira a ponte dos agentes de cada distro (desligada: só avisa, se o app pôs uma lá). Bloqueia.
+fn remove_from_wsl(config: Option<&str>, name: &str, out: &mut Vec<Line>) {
+    let known = bridge_distros();
+    for distro in bridge_places(config) {
+        let ready = open_distro(&distro).map_err(state_text).and_then(|d| agents::wsl::probe(&d).map(|p| (d, p)));
+        let (d, p) = match ready {
+            Ok(x) => x,
+            Err(e) => {
+                if known.contains(&distro) {
+                    out.push(line(false, fmt(t!("{}: a ponte continua lá ({}). Com a distro ligada, remova de novo", "{}: the bridge is still there ({}). With the distro running, remove again"), &[&distro, &e])));
+                }
+                continue;
+            }
+        };
+        let mut clean = true;
+        for k in Kind::WSL {
+            let r = agents::wsl::unregister(&d, &p, k, name);
+            clean &= r.is_ok();
+            if r != Ok(false) {
+                out.push(wsl_line(t!("MCP retirado do {} · {}", "MCP removed from {} · {}"), t!("{} · {}: MCP não retirado ({})", "{} · {}: MCP not removed ({})"), k, &distro, r.map(|_| ())));
+            }
+        }
+        if clean {
+            // Se ficar anotada, o próximo "Remover" confere de novo e não acha nada.
+            let _ = remember_bridge(&distro, false);
+        }
+    }
+}
+
+impl Draft {
     /// O plano para a config. `orig` = ilhas ao abrir (o layout só é refeito se o conjunto mudou ou na 1ª
     /// execução); `token` = o token novo (se for ligar agora).
     pub fn plan(&self, mode: Mode, orig: [bool; 4], token: Option<String>) -> SetupPlan {
@@ -204,15 +391,11 @@ fn line(ok: bool, text: String) -> Line {
 }
 
 /// Registra o MCP e a skill nos agentes marcados (os que existem). Bloqueia.
-fn agents(env: &Env, mcp: [bool; 2], skill: [bool; 2], port: u16, token: Option<&str>, out: &mut Vec<Line>) {
+fn agents(env: &Env, mcp: PerAgent, skill: PerAgent, port: u16, token: Option<&str>, out: &mut Vec<Line>) {
     let Some(home) = frog_devland_win::system::user_profile() else { return };
     let name = frog_devland_win::app::app_name();
     for k in Kind::ALL {
-        let exe = match k {
-            Kind::Claude => env.claude.as_deref(),
-            Kind::Codex => env.codex.as_deref(),
-        };
-        let Some(exe) = exe else { continue };
+        let Some(exe) = k.exe(env) else { continue };
         if mcp[k as usize] {
             match agents::register_mcp(k, exe, home, name, &nilo::mcp_url(port), token) {
                 Ok(()) => out.push(line(true, fmt(t!("MCP registrado no {}", "MCP registered in {}"), &[&k.name()]))),
@@ -220,12 +403,16 @@ fn agents(env: &Env, mcp: [bool; 2], skill: [bool; 2], port: u16, token: Option<
             }
         }
         // As pastas de skills são de todas as instâncias: a de teste não mexe nelas.
-        if skill[k as usize] && !frog_devland_win::app::is_default() {
-            out.push(line(true, fmt(t!("{}: skill não instalada (instância de teste)", "{}: skill not installed (test instance)"), &[&k.name()])));
-        } else if skill[k as usize] {
-            match agents::install_skill(k, home, "tarefas", TAREFAS) {
-                Ok(p) => out.push(line(true, fmt(t!("Skill /tarefas no {}: {}", "/tarefas skill in {}: {}"), &[&k.name(), &p.display()]))),
-                Err(e) => out.push(line(false, fmt(t!("{}: skill não instalada ({})", "{}: skill not installed ({})"), &[&k.name(), &e]))),
+        let Some(who) = skill_for(k, skill, env) else { continue };
+        if !frog_devland_win::app::is_default() {
+            out.push(line(true, fmt(t!("{}: skill não instalada (instância de teste)", "{}: skill not installed (test instance)"), &[&who])));
+        } else {
+            match agents::install_skill(k, home, "tarefas", tarefas(), &tarefas_known()) {
+                Ok(p) if p.extension().is_some_and(|x| x == "novo") => {
+                    out.push(line(true, fmt(t!("Skill /tarefas no {}: a sua versão ficou; a nova está em {}", "/tarefas skill in {}: your version stayed; the new one is in {}"), &[&who, &p.display()])));
+                }
+                Ok(p) => out.push(line(true, fmt(t!("Skill /tarefas no {}: {}", "/tarefas skill in {}: {}"), &[&who, &p.display()]))),
+                Err(e) => out.push(line(false, fmt(t!("{}: skill não instalada ({})", "{}: skill not installed ({})"), &[&who, &e]))),
             }
         }
     }
@@ -251,6 +438,9 @@ pub(crate) fn apply(d: &Draft, mode: Mode, orig: [bool; 4], had_token: bool, env
     // O token que vale agora (o novo, ou o que já estava na config).
     let current = token.filter(|t| !t.is_empty()).or_else(|| frog_devland_config::load(dir).ok().map(|l| l.config.mcp.token).filter(|t| !t.is_empty()));
     agents(env, d.mcp, d.skill, port, current.as_deref(), &mut out);
+    if d.wsl {
+        agents_in_wsl(&d.distro, d.mcp_wsl, &mut out);
+    }
     if d.statusline && env.claude.is_some() && !matches!(claude::statusline_state(), Ok(claude::StatusLine::Ours)) {
         match claude::statusline_on() {
             Ok(()) => out.push(line(true, t!("Status line do Claude Code ligada (a anterior foi guardada)", "Claude Code status line turned on (the previous one was saved)").into())),
@@ -260,15 +450,16 @@ pub(crate) fn apply(d: &Draft, mode: Mode, orig: [bool; 4], had_token: bool, env
     out
 }
 
-/// "Manutenção". Bloqueia.
-pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16) -> Vec<Line> {
+/// "Manutenção" (`distro` = a da config, `None` sem WSL). Bloqueia.
+pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16, distro: Option<&str>) -> Vec<Line> {
     let mut out = Vec::new();
     match a {
         Maint::Repair => {
             // Só onde já há algo nosso: Reparar não liga nada que a pessoa não escolheu.
             let token = frog_devland_config::load(dir).ok().map(|l| l.config.mcp.token).filter(|t| !t.is_empty());
             let (mcp, skill) = integrations();
-            if mcp == [false; 2] && skill == [false; 2] {
+            repair_wsl(distro, &mut out);
+            if !mcp.contains(&true) && !skill.contains(&true) && out.is_empty() {
                 out.push(line(true, t!("Nada nosso registrado nos agentes: use o passo Agentes", "Nothing of ours registered in the agents: use the Agents step").into()));
             }
             agents(env, mcp, skill, port, token.as_deref(), &mut out);
@@ -277,24 +468,27 @@ pub(crate) fn maintain(a: Maint, env: &Env, dir: &Path, port: u16) -> Vec<Line> 
             let home = frog_devland_win::system::user_profile();
             let name = frog_devland_win::app::app_name();
             for k in Kind::ALL {
-                let exe = match k {
-                    Kind::Claude => env.claude.as_deref(),
-                    Kind::Codex => env.codex.as_deref(),
-                };
-                if let (Some(exe), Some(home)) = (exe, home) {
-                    let ok = agents::unregister_mcp(k, exe, home, name).is_ok();
-                    let text = if ok { t!("MCP retirado do {}", "MCP removed from {}") } else { t!("MCP não retirado do {} (talvez não estivesse lá)", "MCP not removed from {} (maybe it wasn't there)") };
-                    out.push(line(ok, fmt(text, &[&k.name()])));
+                // Nos agentes novos, só onde há registro (nos outros, a busca no arquivo pode não ver uma pasta própria).
+                let there = |h: &Path| agents::is_registered(k, h, name);
+                if let Some(home) = home.filter(|h| there(h) || (Kind::WSL.contains(&k) && k.exe(env).is_some())) {
+                    out.push(match agents::unregister_mcp(k, k.exe(env), home, name) {
+                        Ok(()) => line(true, fmt(t!("MCP retirado do {}", "MCP removed from {}"), &[&k.name()])),
+                        Err(e) if there(home) => line(false, fmt(t!("MCP não retirado do {}: {}", "MCP not removed from {}: {}"), &[&k.name(), &e])),
+                        Err(_) => line(false, fmt(t!("MCP não retirado do {} (talvez não estivesse lá)", "MCP not removed from {} (maybe it wasn't there)"), &[&k.name()])),
+                    });
                 }
                 // A nossa (com a marca) e a cópia `.novo` que ficou ao lado da do usuário.
-                if let Some(home) = home.filter(|_| frog_devland_win::app::is_default()) {
-                    match agents::remove_skill(k, home, "tarefas") {
-                        Ok(true) => out.push(line(true, fmt(t!("Skill /tarefas retirada do {}", "/tarefas skill removed from {}"), &[&k.name()]))),
-                        Ok(false) => {}
-                        Err(e) => out.push(line(false, fmt(t!("Skill /tarefas não retirada do {} ({})", "/tarefas skill not removed from {} ({})"), &[&k.name(), &e]))),
+                if let Some(home) = home.filter(|_| frog_devland_win::app::is_default() && Kind::SKILL_DIRS.contains(&k)) {
+                    let place = k.skills_dir(Path::new("~")).display().to_string();
+                    match agents::remove_skill(k, home, "tarefas", &tarefas_known()) {
+                        Ok(Some(true)) => out.push(line(true, fmt(t!("Skill /tarefas retirada de {}; a sua versão ficou em SKILL.md.bak", "/tarefas skill removed from {}; your version was kept as SKILL.md.bak"), &[&place]))),
+                        Ok(Some(false)) => out.push(line(true, fmt(t!("Skill /tarefas retirada de {}", "/tarefas skill removed from {}"), &[&place]))),
+                        Ok(None) => {}
+                        Err(e) => out.push(line(false, fmt(t!("Skill /tarefas não retirada de {} ({})", "/tarefas skill not removed from {} ({})"), &[&place, &e]))),
                     }
                 }
             }
+            remove_from_wsl(distro, name, &mut out);
             if frog_devland_win::registry::autostart_enabled() {
                 let ok = frog_devland_win::registry::set_autostart(false).is_ok();
                 out.push(line(ok, t!("Iniciar com o Windows desligado", "Start with Windows turned off").into()));
@@ -319,8 +513,8 @@ fn diagnostics(env: &Env) -> Line {
     let mut s = format!("Frog Devland {}\n", env!("CARGO_PKG_VERSION"));
     s.push_str(&format!("Windows UI: {}\n", frog_devland_win::system::locale_name().unwrap_or("?")));
     s.push_str(&format!("WSL: {} distro(s) {:?}\n", env.distros.len(), env.distros.iter().map(|d| format!("{} v{}", d.name, d.version)).collect::<Vec<_>>()));
-    s.push_str(&format!("Docker (Windows): {}\nWindows Terminal: {}\n", env.docker_windows.is_some(), env.wt.is_some()));
-    s.push_str(&format!("Shells: {:?}\nVS Code: {}\nClaude Code: {}\nCodex: {}\n", env.shells.iter().map(|x| x.kind).collect::<Vec<_>>(), env.vscode.is_some(), env.claude.is_some(), env.codex.is_some()));
+    s.push_str(&format!("Containers (Windows): {}\nWindows Terminal: {}\n", env.containers.as_ref().map_or("-", |(e, _)| e.name()), env.wt.is_some()));
+    s.push_str(&format!("Shells: {:?}\nEditors: {:?}\nAgents: {:?}\n", env.shells.iter().map(|x| x.kind).collect::<Vec<_>>(), env.editors.iter().map(|e| e.kind.key()).collect::<Vec<_>>(), Kind::ALL.into_iter().filter(|k| k.exe(env).is_some()).map(Kind::id).collect::<Vec<_>>()));
     let log = std::fs::read_to_string(dir.join("frog-devland.log")).unwrap_or_default();
     let tail: Vec<&str> = log.lines().rev().take(200).collect();
     s.push_str("\n--- log ---\n");
@@ -437,12 +631,22 @@ mod tests {
         // Em qualquer ordem: os dois só desmarcam.
         let mut a = Draft::from_config(&cfg, Mode::Review);
         a.fill_from_env(&env, Mode::Review);
-        a.fill_from_agents([true, false], [false, true]);
+        // Pasta de skills dividida: uma linha só, no primeiro marcado que existe, com os nomes de todos.
+        let e = Env { copilot: Some("c".into()), opencode: Some("o".into()), ..Env::default() };
+        assert_eq!(Kind::ALL.map(|k| skill_for(k, [true; COUNT], &e).is_some()), [false, false, true, false, false]);
+        assert!(skill_for(Kind::Copilot, [true; COUNT], &e).unwrap().ends_with(" opencode"));
+        assert_eq!((names(&["a"]), names(&[])), ("a".into(), String::new()));
+        assert_eq!(skill_for(Kind::Copilot, [false; COUNT], &e), None);
+        a.fill_from_agents([true, false, false, false, false], [false, true, false, false, false]);
         let mut b = Draft::from_config(&cfg, Mode::Review);
-        b.fill_from_agents([true, false], [false, true]);
+        b.fill_from_agents([true, false, false, false, false], [false, true, false, false, false]);
         b.fill_from_env(&env, Mode::Review);
-        assert_eq!((a.mcp, a.skill), ([true, false], [false, true]));
+        assert_eq!((a.mcp, a.skill), ([true, false, false, false, false], [false, true, false, false, false]));
         assert_eq!(a, b);
+        let w = WslAgents { distro: "Ubuntu".into(), state: WslState::Ready { found: [true, true], registered: [false, true], taken: [false, false] } };
+        a.fill_from_wsl(&w, Mode::Review);
+        b.fill_from_wsl(&w, Mode::First);
+        assert_eq!((a.mcp_wsl, b.mcp_wsl), ([false, false], [true, false]), "1ª execução: só onde falta; Revisar: nada");
         use claude::StatusLine as S;
         assert!(statusline_default(Some(&S::None), Mode::First) && statusline_default(Some(&S::Ours), Mode::First));
         assert!(!statusline_default(Some(&S::None), Mode::Review), "Revisar: só se já é a nossa");
@@ -477,7 +681,7 @@ mod tests {
         let env = Env { claude: Some("C:\\c.exe".into()), ..Env::default() };
         d.fill_from_env(&env, Mode::First);
         assert!(!d.wsl, "sem distro, sem WSL");
-        assert_eq!((d.mcp, d.islands), ([true, false], [true, true, true, false]), "Codex ausente; ilha dos agentes ligada");
+        assert_eq!((d.mcp, d.islands), ([true, false, false, false, false], [true, true, true, false]), "Codex ausente; ilha dos agentes ligada");
         let p = d.plan(Mode::First, d.islands, Some("tok".into()));
         assert_eq!(p.setup, Some(SETUP_VERSION));
         // Sem WSL na máquina: fica `auto` (quem instalar depois vê o WSL); nada de distro nem perfil.

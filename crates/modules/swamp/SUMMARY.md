@@ -1,6 +1,6 @@
 # swamp: Swamp Land (o Wooglet)
 
-A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o Wooglet, um sapo fantoche de pixel que atua atrás de uma vitória-régia (o "Palco"). Sem `unsafe` (FFI em `frog-devland-win`). Referências: tela em `docs/DESIGN.md` (Swamp Land), sapo em `docs/swamp/BIBLIA.md`, processo e prazos no ADR 0004, protocolo em `docs/swamp/SPIKE.md`. Textos da tela em pt-BR e inglês (`t!`, ADR 0006); a persona, o `home/` e o que vai ao `claude -p` (respostas de cartão, `/diario`) ficam em pt-BR.
+A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o Wooglet, um sapo fantoche de pixel que atua atrás de uma vitória-régia (o "Palco"). Sem `unsafe` (FFI em `frog-devland-win`). Referências: tela em `docs/DESIGN.md` (Swamp Land), sapo em `docs/swamp/BIBLIA.md`, processo e prazos no ADR 0004, protocolo em `docs/swamp/SPIKE.md`. Textos da tela em pt-BR e inglês (`t!`, ADR 0006); a persona, o `home/` e as respostas de cartão seguem o mesmo idioma (`for_model`/`m!`).
 
 ## Módulos
 | Módulo | O que faz |
@@ -12,7 +12,7 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 | `session` | `Brain` (quem roda por trás: só `Claude` na 1.0; `args`/`remove_env`/`parse`). O processo: `spawn_duplex` num `Job` próprio (a árvore morre no `kill`/`Drop`), sem as variáveis de credencial (lista em ARCHITECTURE › Invariantes), config do app por flag, modo explícito. Threads `devland-swamp-out`/`-in` |
 | `home` | `effective_dir(cfg)`: o lar de `[swamp] home` (só dentro do perfil, nunca o próprio perfil; a instância de teste ignora) ou, vazio, `app::swamp_home`. Instala o lar (`CLAUDE.md`, skills, memória; editado vai para `.novo`; pasta alheia recusada) e a config do app (`%LOCALAPPDATA%\<app>\swamp`, fora do cwd e sempre regravada); `transcripts_dir`/`prune_transcripts`: apaga as conversas de dias anteriores que são do lar (efêmeras; o que importa fica no diário) |
 | `island` | Estado iced e `update`/`subscription` (abaixo) |
-| `selectable` | Falas selecionáveis: `text_editor` só de leitura (sem edição) + "Markdown leve" (`flatten` com `pulldown-cmark`, marcas por linha num `Highlighter`); nas capturas, a cópia em texto rico (a foto não desenha editor) |
+| `selectable` | Falas selecionáveis: `text_editor` só de leitura (sem edição) + "Markdown leve" (`flatten` com `pulldown-cmark`, marcas por linha num `Highlighter`); Ctrl+clique abre o link ou a URL sob o cursor (`url_at`, só `http(s)://`; o Ctrl vem de `tools::ctrl_down`, a ilha não tem o foco) |
 | `view`, `scene`, `edges` | A tela, a cena em dois canvas (o sapo, 44 × 30 px em pixel de 3, com os corações em texto `<3`: cache por quadro; o lago até a borda: cache por tema, escala e tamanho; `Fit`: pixel 2 na ilha estreita, sem o céu na ilha baixa) e as bordas do chat que esmaecem (leem a rolagem no redesenho, sem mensagem) |
 
 ### `island`
@@ -31,10 +31,10 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 |---|---|
 | `sprites/wooglet.txt` | O sprite final: o fantoche Palco (gerado por `art/r8/v3/gen.pl` + `examples/px.rs`; ~360 quadros, ~0,7 MB embutido) |
 | `art/rN/vK/` | As rodadas de design (ferramenta, fora do runtime). Regerar o sprite: `perl art/r8/v3/gen.pl` (folha `b`; `PADV=a`/`c` geram as outras) (o Perl do Git Bash serve) → `cargo run -p swamp --example px -- <pasta>\wooglet-b.px <pasta>\wooglet-b.txt` → copiar o `wooglet-b.txt` para `sprites/wooglet.txt` (com o comentário da 1ª linha) |
-| `home/lar`, `home/app` | O lar (`CLAUDE.md`, skill `diario`, `memoria/`) e a config do app (`settings.json` com hooks, `allow` de leitura do MCP e `deny` da própria config; `persona.md`; `mcp.json`, com `Authorization: Bearer` quando há token) |
+| `home/lar`, `home/app` | O lar (`CLAUDE.md`, skill `diario`, `memoria/`) e a config do app (`settings.json` com hooks, `allow` de leitura do MCP e `deny` da própria config; `persona.md`; `mcp.json`, com `Authorization: Bearer` quando há token). Textos em par `X.md`/`X.en.md`, pelo `Params.lang` (vale na próxima sessão) |
 | `tests/fixtures/*.jsonl` | Stream real do spike, sem dados pessoais |
 
 Ferramentas em `examples/`: `px` (pixel → sprite), `preview` (página das rodadas), `island` (mock R4), `probe` (sonda do protocolo sem gastar token; rode a cada versão nova do Claude Code).
 
 ## `frog-swamp-hook` (bin, `app/frog-swamp-hook`)
-- Ao lado do `frog-devland.exe` (sem ele, settings sem hooks). `session-start <lar>`: `memoria/agora.md` + diário de ontem e hoje (≤ 4 mil por arquivo, 9 mil no total); lar do argumento ou da API, nunca do `cwd`. `pre-compact`: o que preservar. Só lê.
+- Ao lado do `frog-devland.exe` (sem ele, settings sem hooks). `session-start <lar>`: `memoria/agora.md` + diário de ontem e hoje (≤ 4 mil por arquivo, 9 mil no total); lar do argumento ou da API, nunca do `cwd`. `pre-compact`: o que preservar. `en` no fim do comando = inglês. Só lê.

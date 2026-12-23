@@ -5,7 +5,8 @@
 version = 2
 language = "auto"            # auto (o idioma do Windows) | pt-BR | en
 setup = 0                    # assistente de configuração concluído (0 = abre na próxima vez)
-updates = false              # avisar quando sair versão nova (consulta o GitHub ao abrir)
+updates = false              # procurar versão nova no GitHub (ao abrir e, após 24 h, ao desbloquear a tela) e avisar
+auto_update = false          # com updates = true: baixar, conferir a assinatura e pedir ok para reiniciar
 
 # area = [coluna, linha, largura, altura] na grade 12×8 da área de trabalho (0-based); ilhas não se sobrepõem.
 #   Arrume puxando as bordas ou com Win+Shift+G (modo layout).
@@ -28,7 +29,7 @@ module = "tasks"
 wsl = "auto"                 # auto (usa se estiver instalado) | off (esconde tudo do WSL)
 distro = ""                  # distro do WSL (cartão, Docker, pastas e sessões); vazio ou inexistente = a padrão do WSL
 terminal_profile = ""        # perfil do Windows Terminal (aparência) do WSL; vazio = o padrão do WT
-docker = "auto"              # auto | windows (Docker Desktop/docker.exe) | wsl (dentro da distro) | off
+docker = "auto"              # auto | windows (Docker Desktop, Podman, Rancher) | wsl (dentro da distro) | off
 terminal = "auto"            # auto (Windows Terminal se houver, senão console) | wt | console
 msys_profile = ""            # perfil de um shell extra no Windows Terminal (ex.: "Git Bash", "MSYS2"); vazio = aparece se o MSYS2 for detectado
 projects = ''                # pasta de projetos no Windows (ex.: 'C:\Users\eu\projects' ou '\\wsl.localhost\Ubuntu\home\eu\projects'); vazio = esconde
@@ -36,11 +37,12 @@ projects_wsl = ""            # pasta de projetos na distro (ex.: "/home/eu/proje
 android_sdk = ''             # vazio = %LOCALAPPDATA%\Android\Sdk
 android_studio = ''          # vazio = C:\Program Files\Android\Android Studio
 vscode = ''                  # Code.exe; vazio = detectar
+editor = "auto"              # abre os projetos: auto (VS Code, senão o 1º achado) | vscode | vscode-insiders | idea | pycharm | webstorm | phpstorm | goland | rider | clion | rustrover | rubymine
 claude = ''                  # claude.exe (Claude Code); vazio = detectar
 
 # Agentes de IA.
 [agents]
-codex = ''                   # codex.exe (Codex CLI); vazio = detectar
+codex = ''                   # codex.exe (Codex CLI); vazio = detectar (os outros agentes são só detectados)
 wooglet = "claude"           # cérebro do Wooglet (Swamp Land; na 1.0, só claude)
 
 # Swamp Land.

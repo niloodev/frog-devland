@@ -10,7 +10,7 @@ use crate::proto::{self, Event};
 use crate::session::{Out, Session, Spec};
 use crate::sprite::{self, Sprite};
 use crate::{home, view};
-use frog_devland_i18n::{decimal, fmt, t};
+use frog_devland_i18n::{decimal, fmt, m, t};
 use frog_devland_ui::Look;
 use iced::widget::{canvas::Cache, markdown, text_editor};
 use iced::{Element, Subscription, Task};
@@ -510,9 +510,9 @@ impl Swamp {
 
     /// Aplica a config. A 1ª vez instala o lar (fora da UI).
     pub fn configure(&mut self, cfg: Cfg, visible: bool) -> Task<Msg> {
-        let changed = cfg != self.cfg;
-        // A config pode ter trocado o idioma: a lista do `/` acompanha.
+        // A config pode ter trocado o idioma: a lista do `/` acompanha, e o lar é regravado (vale na próxima sessão).
         let lang = frog_devland_i18n::lang();
+        let changed = cfg != self.cfg || lang != self.native_lang;
         if lang != self.native_lang {
             self.native_lang = lang;
             self.native_cmds = native_list();
@@ -535,12 +535,12 @@ impl Swamp {
                 let r = (|| {
                     let root = home::effective_dir(&home_cfg).ok_or(t!("pasta do lar inválida (precisa ficar dentro da pasta do usuário)", "invalid home folder (it must be inside your user folder)"))?;
                     let app = home::app_dir().ok_or(t!("pasta de dados do app", "app data folder"))?;
-                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                    let exe = frog_devland_win::app::exe().map_err(|e| e.to_string())?;
                     let dir = exe.parent().ok_or(t!("pasta do app", "app folder"))?;
                     let hook = dir.join("frog-swamp-hook.exe");
                     let line = dir.join(claude_status::EXE);
                     let notes = nilo::limpeza::notes_dir().ok_or(t!("pasta das notas", "notes folder"))?;
-                    let p = home::Params { hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, mcp_token: &token, notes: &notes };
+                    let p = home::Params { lang, hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, mcp_token: &token, notes: &notes };
                     home::install(&root, &app, &p)?;
                     // O exe do Claude é procurado aqui (PATH e pastas conhecidas): nunca na thread de UI.
                     Ok::<_, String>(Ready { lar: root, app, mcp: port.is_some(), claude: nilo::claude_exe(&claude_cfg), resume: read_day() })
@@ -844,11 +844,6 @@ impl Swamp {
     /// O plano pendente em Markdown (resumo ou inteiro, conforme "Ver o plano inteiro").
     pub(crate) fn plan_md(&self, id: &str) -> Option<&markdown::Content> {
         self.plan_md.as_ref().filter(|(i, _, _)| i == id).map(|(_, short, full)| if self.plan_open { full } else { short })
-    }
-
-    /// Dados fixos (capturas): a foto do renderer não desenha `text_editor`, então as falas vão como texto.
-    pub(crate) fn is_fixed(&self) -> bool {
-        self.fixed
     }
 
     pub(crate) fn sel_of(&self, id: u64) -> Option<&crate::selectable::Sel> {
@@ -1308,7 +1303,7 @@ impl Swamp {
             }
             Msg::Deny(id) => {
                 if let Some(ask) = self.ask_of(&id) {
-                    let why = if ask.tool == "AskUserQuestion" { "A pessoa preferiu não responder." } else { "A pessoa não permitiu." };
+                    let why = if ask.tool == "AskUserQuestion" { m!("A pessoa preferiu não responder.", "The person preferred not to answer.") } else { crate::chat::denied() };
                     self.reply(&id, proto::deny(&ask, why));
                     self.emote(crate::mascot::Mood::Envergonhado);
                 }
@@ -1328,7 +1323,7 @@ impl Swamp {
                     } else {
                         let text = self.composer.text().trim().to_string();
                         self.composer = text_editor::Content::new();
-                        let why = if text.is_empty() { "Ajuste o plano: a pessoa quer mudanças. Pergunte o que mudar.".to_string() } else { format!("Ajuste o plano: {text}") };
+                        let why = if text.is_empty() { m!("Ajuste o plano: a pessoa quer mudanças. Pergunte o que mudar.", "Adjust the plan: the person wants changes. Ask what to change.").to_string() } else { fmt(m!("Ajuste o plano: {}", "Adjust the plan: {}"), &[&text]) };
                         self.reply(&id, proto::deny(&ask, &why));
                     }
                 }
@@ -1491,11 +1486,18 @@ impl Swamp {
                     SelKey::Woo(id) => self.md.get_mut(&id).map(|m| &mut m.sel),
                     SelKey::User(i) => self.users.get_mut(&i),
                 };
+                // O Ctrl é lido do teclado: a ilha não tem o foco, o iced não sabe dele.
+                let open = matches!(a, iced::widget::text_editor::Action::Click(_)) && frog_devland_win::tools::ctrl_down();
+                let mut url = None;
                 if let Some(s) = sel {
                     s.perform(a);
                     self.sel_focus = true;
+                    url = open.then(|| s.url_at_cursor()).flatten();
                 }
-                Task::none()
+                match url {
+                    Some(u) => self.update(Msg::Url(u)),
+                    None => Task::none(),
+                }
             }
             Msg::Url(u) => {
                 let u = u.to_string();

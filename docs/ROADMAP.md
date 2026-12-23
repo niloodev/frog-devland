@@ -36,19 +36,20 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | E3 | Textos de todas as ilhas e do modo layout em pt-BR + inglês (`t!` lado a lado; datas e números pelo idioma; ADR 0006) | capturas em pt-BR idênticas à base; `en` e `pseudo` capturados | ✅ |
 | E4 | Detecção do ambiente (crate `frog-devland-env`: distros pelo registro, Docker, WT, shells, VS Code, Claude Code, Codex) | sem ligar o WSL; regras puras testadas | ✅ |
 | E5 | Ilha Dev adaptável (WSL opcional e WSL1, Docker no Windows ou no WSL, terminal WT ou console, atalhos conforme a máquina, pasta WSL por UNC, mesma pasta uma vez) | cenários `no-wsl`, `docker-win`, `no-docker`, `no-wt` capturados; `base` igual fora das Opções | ✅ |
-| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL (registrada à mão lá dentro) | `tools/list` pela ponte com token; sem token = 401 | ✅ |
+| E6 | Camada de agentes (`crates/agents`; ADR 0007): MCP e `/tarefas` no Claude Code e no Codex, token do MCP, ponte `frog-mcp-bridge` para o WSL (registrada pelo assistente desde a v1.3) | `tools/list` pela ponte com token; sem token = 401 | ✅ |
 | E7 | Aviso de versão nova (opt-in, WinHTTP), Reparar / Remover integrações, Exportar diagnóstico anonimizado | diagnóstico sem usuário nem caminhos (teste) | ✅ |
 | E8 | Janela de configuração (`crates/modules/setup`): assistente da 1ª execução e "Revisar configuração" | abre sozinha sem config; "Aplicar" grava tudo numa edição | ✅ |
 | E9 | Agent Land: sessões e limites do Codex (rollouts), "Retomar" do Codex | fixture com sessões dos dois agentes | ✅ |
-| E10 | Wooglet: o cérebro atrás de `Brain` (Claude Code hoje; Codex na 1.1), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
+| E10 | Wooglet: o cérebro atrás de `Brain` (só o Claude Code; Codex adiado, ver v1.3), lar escolhido (`[swamp] home`, dentro da pasta do usuário) | comportamento igual | ✅ |
 | E11–E13 | Inglês revisado, vestígios do PC do autor (distro vazia = padrão), docs, versão 1.0.0, QA por cenário | `docs/VALIDAR.md` (Windows Sandbox fica com o usuário) | 🟡 |
 
 ## v1.3 (tarefa F-16 da Task Land)
 | # | Entrega | Critério | Status |
 |---|---|---|---|
-| 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | ⬜ |
-| 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | ⬜ |
-| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece | ⬜ |
-| 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | ⬜ |
-| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ⬜ |
-| 6 | winget e ARM64 | atualizar pelo winget não quebra status line, autostart nem MCP | ⬜ (falta decidir a assinatura) |
+| 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | 🟡 feito; falta validar |
+| 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | 🟡 feito; falta validar |
+| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches de pacotes (npm/Yarn/uv/pip, pnpm, Gradle, NuGet e cargo) | o que não existe na máquina não aparece; Podman, Rancher, Cygwin e JetBrains só por teste puro e cenário `podman` | ✅ (validar) |
+| 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | 🟡 feito e testado com os CLIs de verdade, sem login (Antigravity sem sessões: a lista pede login); falta validar |
+| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ⏸ fora da 1.3: spike feito (`swamp/SPIKE-CODEX.md`), regras ok com configuração estrita; os termos do login não dizem se um app novo pode usá-lo |
+| 6 | winget (ARM64 fica para depois) | atualizar pelo winget não quebra status line, autostart nem MCP | ◐ manifesto pronto (`scripts/winget-manifest.ps1`); depois da release: teste local de instalar e o PR no `winget-pkgs`; atualizar, só na versão seguinte |
+| 7 | Atualização pelo app, com assinatura própria do projeto (ADR 0008) | baixa, confere e pede ok; versão que não abre volta sozinha; nada entra sem assinatura | ◐ chave gerada; falta a 1ª troca real (a versão seguinte à 1.3.0) |

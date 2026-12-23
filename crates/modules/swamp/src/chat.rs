@@ -3,7 +3,7 @@
 
 use crate::mascot::{Activity, Mood, Tool};
 use crate::proto::{Ask, Event, MoodTag, ToolUse};
-use frog_devland_i18n::{fmt, t};
+use frog_devland_i18n::{fmt, m, t};
 use serde_json::Value;
 
 /// Estado de uma linha de ferramenta.
@@ -123,6 +123,11 @@ fn s(v: &Value, k: &str) -> String {
 
 fn file_name(p: &str) -> String {
     p.rsplit(['\\', '/']).next().unwrap_or(p).to_string()
+}
+
+/// O que vai ao modelo quando a pessoa nega uma ferramenta (volta como erro dela; a tela fala com a pessoa).
+pub(crate) fn denied() -> &'static str {
+    m!("A pessoa não permitiu.", "The person didn't allow it.")
 }
 
 fn short(t: &str, max: usize) -> String {
@@ -668,7 +673,7 @@ impl Chat {
             }
             Event::ToolResult { tool_use_id, is_error, summary } => {
                 let checked = self.row(tool_use_id).is_some_and(|r| r.tool == Tool::Command && CHECKS.iter().any(|w| r.label.contains(w)));
-                self.set_run(tool_use_id, if *is_error { Run::Failed(short(summary, 80)) } else { Run::Done });
+                self.set_run(tool_use_id, if *is_error { Run::Failed(if summary.contains(denied()) { t!("Você não permitiu", "You didn't allow it").into() } else { short(summary, 80) }) } else { Run::Done });
                 // Reações: falhou = preocupado; teste ou checagem que passou = orgulhoso.
                 Some(match (*is_error, checked) {
                     (true, _) => Beat::Emote(Activity::Thinking, Mood::Preocupado),

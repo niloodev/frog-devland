@@ -14,8 +14,8 @@
 | `Tasks::{update, view, subscription, set_visible, set_dark, set_width, store, data_dir, debug_steps, debug_step, fixture}` | contrato de módulo (`MODULES.md`) | capturas: `debug_step` (4 telas); `fixture` (feature): quadro fictício em memória, hoje = 2026-12-12, leitura do disco ignorada, nada gravado |
 | `Tasks::apply_external` / `mcp::{tools, owns, call, image_name, append_image, archive_render, archive_apply, ArchiveJob}` | MCP | `tasks_*` (ver `frog-devland-mcp`); `task` = id (número ou texto) ou chave (`"F-12"`), respostas com `key`; `tasks_list_boards` dá `archive_dir` e `archive_dir_wsl` (`/mnt/…`, `launch::mnt_path`); imagens e arquivadas gravadas pelo app fora da UI (`read_png`, `store_png`, `write_archive`) |
 | `io` | `load`, `save` (tmp + rename), `store_rgba`/`store_png` (PNG; MCP grava os bytes originais), `load_rgba` (descrição no painel ≤ 1600 px e ~3 Mpx), `delete_images` (também as `.thumb.png` antigas), `paste`, `archive_dir`/`write_archive` (`arquivadas\`, nunca por cima: `… (2).md`) | só `img\` com nome `[0-9a-f]{1,32}.png`; `symlink_metadata` (não segue link); PNG ≤ 32 MiB e ≤ 16 Mpx (recusado antes de alocar) |
-| Textos | `t!` (pt-BR/inglês, `frog-devland-i18n`) | nomes padrão (quadro, colunas, "Sem título") nascem no idioma de agora; ferramentas do MCP, skill e o quadro do `fixture` ficam em pt-BR |
-| `assets/tarefas/SKILL.md` | skill global `/tarefas` | instalada pelo assistente (`setup`) nos agentes marcados (a instância de teste não instala); o fluxo de colunas está na própria skill |
+| Textos | `t!` (pt-BR/inglês, `frog-devland-i18n`) | nomes padrão (quadro, colunas, "Sem título") nascem no idioma de agora; ferramentas do MCP e a skill seguem o idioma (`m!`); só o quadro do `fixture` fica em pt-BR |
+| `assets/tarefas/SKILL.md` e `SKILL.en.md` | skill global `/tarefas` | instalada pelo assistente (`setup`) nos agentes marcados (a instância de teste não instala); o fluxo de colunas está na própria skill |
 
 ## Telas
 - **Quadro** (`board.rs`): visual em `docs/DESIGN.md` › Task Land; `col_width` divide a largura (260–480; menos que isso rola na horizontal), cada coluna rola na vertical; hover do cartão por `widget::hover` (sem mensagem); "+ Nova tarefa" (link) vira cartão no lugar.
@@ -25,7 +25,7 @@
 
 ## Invariantes
 - Campo e descrição gravam na tarefa em que abriram (`body_of`), antes de trocar de tarefa ou quadro (trocar de quadro, também pelo MCP, fecha o painel). Sem mudança no campo, nada é gravado; descrição mudada por fora durante a edição: junta ou ficam as duas versões, com aviso (`merge_body`).
-- Store só na UI; disco em `devland-io`; gravação 400 ms depois da última mudança (uma por vez; falha tenta de novo).
+- Store só na UI; disco em `devland-io`; gravação 400 ms depois da última mudança (uma por vez; falha tenta de novo). `last_save()`: o app vai fechar para atualizar; fecha os campos e devolve a gravação pendente (rodar fora da UI).
 - Imagens decodificadas uma por vez (sem paralelo), só da tarefa aberta (painel); falha não é tentada de novo até a descrição mudar; o resto é solto.
 - Limites totais: 5000 tarefas e 16 MiB de descrições no store (abaixo do teto de leitura).
 - Excluir tarefa/coluna/quadro (ou tirar a imagem do texto) apaga os PNG que ninguém mais cita.

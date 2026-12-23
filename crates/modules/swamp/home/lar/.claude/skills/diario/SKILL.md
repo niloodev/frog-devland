@@ -19,5 +19,5 @@ triagem, não um registro de tudo.
 3. Se houver algo, acrescente ao diário de hoje em poucos tópicos (**Pedido**, **Decidido**, **Pendente**,
    **Aprendi**), só as seções que tiverem conteúdo. Se nada importou, não escreva no diário.
 4. Atualize `memoria/agora.md`: entra o que vale para os próximos dias (preferências, pendências, decisões e o
-   catálogo; crie a seção se faltar); sai o que já foi resolvido. Máximo de 80 linhas.
+   catálogo; crie a seção se faltar e mantenha os nomes e o idioma das que já existem); sai o que já foi resolvido. Máximo de 80 linhas.
 5. Responda com uma linha só, no seu jeito, dizendo o que guardou (ou que não tinha nada que valesse).

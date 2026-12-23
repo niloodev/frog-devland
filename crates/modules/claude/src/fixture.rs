@@ -3,6 +3,7 @@
 use crate::data::{Alerts, SessionRow, Usage};
 use crate::settings::Line;
 use crate::{Claude, Place, STEPS, STEP_CONFIRM, Shown, WslSide};
+use agents::Kind;
 use claude_status::{Status, Window};
 use frog_devland_i18n::t;
 use std::path::PathBuf;
@@ -23,16 +24,17 @@ struct Fake {
     wsl: bool,
     live: Option<bool>,
     pinned: bool,
+    kind: Kind,
 }
 
-/// ~6 sessões: 2 fixadas (uma do WSL), 1 aberta trabalhando, uma sem título.
+/// ~6 sessões: 2 fixadas (uma do WSL), 1 aberta trabalhando, uma sem título, uma do Copilot e uma do opencode.
 const SESSIONS: [Fake; 6] = [
-    Fake { id: "3f2a9c1e-0b7d-4e21-9a55-1c0d8e6b7a01", title: "Checkout com Pix e cartão", project: "loja-web", cwd: r"C:\Users\dev\projects\loja-web", model: "Opus 5.5", ago: 180, wsl: false, live: None, pinned: true },
-    Fake { id: "8b41d07c-6e3f-4a92-b1c8-5d2e9f0a3b02", title: "Webhooks de estorno", project: "api-pagamentos", cwd: "/home/dev/projects/api-pagamentos", model: "Opus 5.5", ago: 1_220, wsl: true, live: None, pinned: true },
-    Fake { id: "c7e5a2b9-1d40-4f6e-8c3a-9b7f2e1d0c03", title: "Corrigir testes do carrinho", project: "loja-web", cwd: r"C:\Users\dev\projects\loja-web", model: "Opus 5.5", ago: 1, wsl: false, live: Some(true), pinned: false },
-    Fake { id: "1a9d6f3b-7c2e-4b85-a0d1-6e4c8b2f5d04", title: "Tela de login com biometria", project: "app-mobile", cwd: r"C:\Users\dev\projects\app-mobile", model: "Sonnet 4.6", ago: 50, wsl: false, live: None, pinned: false },
-    Fake { id: "e4b8c1d7-2f5a-4c93-9e06-3a7d1b8c2e05", title: "", project: "app-mobile", cwd: r"C:\Users\dev\projects\app-mobile", model: "Sonnet 4.6", ago: 2_785, wsl: false, live: None, pinned: false },
-    Fake { id: "5d0f7a2c-9b8e-4d16-b3f4-8c1e6a9d7f06", title: "Migrar banco para Postgres 17", project: "api-pagamentos", cwd: "/home/dev/projects/api-pagamentos", model: "Opus 5.5", ago: 7_450, wsl: true, live: None, pinned: false },
+    Fake { id: "3f2a9c1e-0b7d-4e21-9a55-1c0d8e6b7a01", title: "Checkout com Pix e cartão", project: "loja-web", cwd: r"C:\Users\dev\projects\loja-web", model: "Opus 5.5", ago: 180, wsl: false, live: None, pinned: true, kind: Kind::Claude },
+    Fake { id: "8b41d07c-6e3f-4a92-b1c8-5d2e9f0a3b02", title: "Webhooks de estorno", project: "api-pagamentos", cwd: "/home/dev/projects/api-pagamentos", model: "Opus 5.5", ago: 1_220, wsl: true, live: None, pinned: true, kind: Kind::Claude },
+    Fake { id: "c7e5a2b9-1d40-4f6e-8c3a-9b7f2e1d0c03", title: "Corrigir testes do carrinho", project: "loja-web", cwd: r"C:\Users\dev\projects\loja-web", model: "Opus 5.5", ago: 1, wsl: false, live: Some(true), pinned: false, kind: Kind::Claude },
+    Fake { id: "1a9d6f3b-7c2e-4b85-a0d1-6e4c8b2f5d04", title: "Tela de login com biometria", project: "app-mobile", cwd: r"C:\Users\dev\projects\app-mobile", model: "", ago: 50, wsl: false, live: None, pinned: false, kind: Kind::Copilot },
+    Fake { id: "ses_d5f979e14ffeQROKICbBOwN0av", title: "", project: "app-mobile", cwd: r"C:\Users\dev\projects\app-mobile", model: "", ago: 2_785, wsl: false, live: None, pinned: false, kind: Kind::Opencode },
+    Fake { id: "5d0f7a2c-9b8e-4d16-b3f4-8c1e6a9d7f06", title: "Migrar banco para Postgres 17", project: "api-pagamentos", cwd: "/home/dev/projects/api-pagamentos", model: "Opus 5.5", ago: 7_450, wsl: true, live: None, pinned: false, kind: Kind::Claude },
 ];
 
 impl Claude {
@@ -87,7 +89,7 @@ impl Claude {
                 wsl: f.wsl,
                 live: f.live,
                 pinned: f.pinned,
-                codex: false,
+                kind: f.kind,
             })
             .collect();
         match step {

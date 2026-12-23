@@ -1,9 +1,10 @@
 //! Sessões e limites do Codex CLI, para a ilha dos agentes: os "rollouts" em
-//! `$CODEX_HOME/sessions/AAAA/MM/DD/rollout-*.jsonl` (padrão `~/.codex`). Leitura tolerante (linha que não
+//! `$CODEX_HOME/sessions/AAAA/MM/DD/rollout-*.jsonl` (padrão `~/.codex`) e, no WSL, `~/.codex/sessions` da distro. Leitura tolerante (linha que não
 //! entende é pulada), só o começo (id, pasta, 1ª mensagem) e o fim (última atividade, modelo, limites) de cada
 //! arquivo, com teto. Sem processo: nada de `codex app-server` vivo. Bloqueia: fora da UI.
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
+use crate::index::Session;
 use std::path::{Path, PathBuf};
 
 /// Bytes lidos do começo e do fim de cada rollout.
@@ -12,19 +13,54 @@ const TAIL: u64 = 64 * 1024;
 /// Rollouts lidos (os mais recentes).
 const MAX_FILES: usize = 60;
 
-/// Uma sessão do Codex.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Session {
-    /// Id (UUID) para `codex resume <id>`.
-    pub id: String,
-    /// Pasta de trabalho.
-    pub cwd: String,
-    /// 1ª mensagem do usuário (encurtada), como título.
-    pub title: String,
-    /// Modelo (o último visto).
-    pub model: String,
-    /// Última atividade (unix).
-    pub last: i64,
+/// O que há numa pasta do Codex: sessões (mais recentes primeiro) e os limites mais novos.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Snapshot {
+    /// Sessões.
+    pub sessions: Vec<Session>,
+    /// Limites.
+    pub limits: Option<Limits>,
+}
+
+/// As duas origens guardadas entre as varreduras (cada etapa relê só a sua).
+#[derive(Debug, Default)]
+pub struct Cache {
+    windows: Option<Snapshot>,
+    wsl: Option<(String, Snapshot)>,
+}
+
+/// O que reler do Codex numa varredura.
+#[derive(Debug, Clone, Copy)]
+pub enum Scan<'a> {
+    /// Nada (vale o que já foi lido).
+    Keep,
+    /// O do Windows.
+    Windows,
+    /// O da distro: a pasta do usuário dela em UNC (`None` = parada; fica o que já foi lido dela).
+    Wsl(&'a str, Option<&'a Path>),
+}
+
+impl Cache {
+    /// Relê o que `scan` pede. Bloqueia (disco).
+    pub fn refresh(&mut self, scan: Scan) {
+        if matches!(scan, Scan::Windows) || self.windows.is_none() {
+            self.windows = Some(home().map(|h| read(&h, false)).unwrap_or_default());
+        }
+        if let Scan::Wsl(distro, user) = scan {
+            match user {
+                Some(u) => self.wsl = Some((distro.to_owned(), read(&u.join(".codex"), true))),
+                None if self.wsl.as_ref().is_some_and(|(d, _)| d != distro) => self.wsl = None,
+                None => {}
+            }
+        }
+    }
+
+    /// Todas as sessões e os limites vistos por último (a conta costuma ser a mesma dos dois lados).
+    pub fn all(&self) -> (Vec<&Session>, Option<Limits>) {
+        let parts = [self.windows.as_ref(), self.wsl.as_ref().map(|(_, r)| r)];
+        let sessions = parts.iter().flatten().flat_map(|r| &r.sessions).collect();
+        (sessions, parts.iter().flatten().filter_map(|r| r.limits).max_by_key(|l| l.at))
+    }
 }
 
 /// Uma janela de limite (`used_percent` 0..100 e quando renova, unix).
@@ -180,19 +216,18 @@ pub fn parse(head: &str, tail: &str) -> (Option<Session>, Option<Limits>) {
             }
         }
     }
-    let session = id.filter(|i| agents::session_id_ok(i)).map(|id| Session { id, cwd: cwd.unwrap_or_default(), title: title.unwrap_or_default(), model, last });
+    let session = id.filter(|i| agents::session_id_ok(i)).map(|id| Session { id, cwd: cwd.unwrap_or_default(), title: title.unwrap_or_default(), model, last, wsl: false, kind: agents::Kind::Codex });
     (session, limits)
 }
 
-/// Sessões (mais recentes primeiro) e os limites mais novos. Bloqueia.
-pub fn read() -> (Vec<Session>, Option<Limits>) {
-    let Some(home) = home() else { return (Vec::new(), None) };
+/// Lê a pasta do Codex `home` (`wsl` = da distro, por UNC). Bloqueia.
+fn read(home: &Path, wsl: bool) -> Snapshot {
     let mut sessions = Vec::new();
     let mut best: Option<Limits> = None;
-    for p in rollouts(&home) {
+    for p in rollouts(home) {
         let Some((h, t)) = head_tail(&p) else { continue };
         let (s, l) = parse(&h, &t);
-        sessions.extend(s);
+        sessions.extend(s.map(|s| Session { wsl, ..s }));
         if let Some(l) = l
             && best.is_none_or(|b| l.at > b.at)
         {
@@ -200,7 +235,7 @@ pub fn read() -> (Vec<Session>, Option<Limits>) {
         }
     }
     sessions.sort_by_key(|s| std::cmp::Reverse(s.last));
-    (sessions, best)
+    Snapshot { sessions, limits: best }
 }
 
 #[cfg(test)]
@@ -235,6 +270,29 @@ quebrada
         // Linha que o filtro pula ainda conta para a última atividade.
         let tail = r#"{"timestamp":"2026-12-01T13:00:00Z","type":"response_item","payload":{"type":"reasoning"}}"#;
         assert_eq!(parse(head, tail).0.unwrap().last, 1_796_126_400 + 3600);
+    }
+
+    #[test]
+    fn as_duas_origens() {
+        let dir = std::env::temp_dir().join(format!("devland-codex-wsl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let day = dir.join(".codex/sessions/2026/12/01");
+        std::fs::create_dir_all(&day).unwrap();
+        let line = r#"{"timestamp":"2026-12-01T12:00:00Z","type":"session_meta","payload":{"id":"0199aa11-2233","cwd":"/home/dev/loja"}}
+{"timestamp":"2026-12-01T12:05:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":42.0}}}}"#;
+        std::fs::write(day.join("rollout-a.jsonl"), line).unwrap();
+        // O do Windows já lido (fixo, para o teste não olhar o perfil de quem roda).
+        let old = Limits { at: 10, ..Limits::default() };
+        let mut c = Cache { windows: Some(Snapshot { sessions: Vec::new(), limits: Some(old) }), wsl: None };
+        c.refresh(Scan::Wsl("Ubuntu", Some(&dir)));
+        let (s, l) = c.all();
+        assert!(s.len() == 1 && s[0].wsl && s[0].cwd == "/home/dev/loja");
+        assert!(l.unwrap().at > old.at, "vale o visto por último");
+        c.refresh(Scan::Wsl("Ubuntu", None));
+        assert_eq!(c.all().0.len(), 1, "distro parada: fica o que já foi lido");
+        c.refresh(Scan::Wsl("Debian", None));
+        assert!(c.all().0.is_empty(), "outra distro");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

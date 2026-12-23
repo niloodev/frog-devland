@@ -70,6 +70,9 @@ pub fn load(dir: &Path) -> Loaded {
 
 /// Grava `json` (tmp + rename).
 pub fn save(dir: &Path, json: &str) -> Result<(), String> {
+    // Uma por vez: a gravação da saída não disputa o temporário com a de rotina.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let p = json_path(dir);
     let tmp = dir.join(format!("tasks.json.{}.tmp", std::process::id()));

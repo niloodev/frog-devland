@@ -40,6 +40,7 @@ Skill do Frog Devland. As tarefas vivem na ilha Task Land e são lidas e alterad
   - Não divida uma demanda em várias tarefas que dependem umas das outras. A ordem entre as partes é a ordem do checklist.
   - Tarefa separada só para outra demanda: outro objetivo, outra branch ou PR, ou outro tipo de trabalho (ex.: "testar em staging" depois de "desenvolver").
   - A demanda mudou de rumo no meio (outra solução, partes descartadas): atualize a mesma tarefa (título, contexto, checklist). Não crie outra ao lado.
+- **Idioma:** escreva no idioma que o quadro já usa; as seções que já existem numa tarefa mantêm o nome.
 - **Título:** `Projeto - verbo + objeto` (ex.: `Emendas - Corrigir filtro de repasses`).
   - O projeto vem do pedido ou do repositório atual.
   - Na dúvida, veja os prefixos já usados no quadro ou pergunte.

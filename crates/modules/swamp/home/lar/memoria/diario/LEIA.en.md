@@ -1,0 +1,1 @@
+One file per day (`YYYY-MM-DD.md`), written by the `diario` skill: only what matters (what the person asked to remember, decisions, pending items, what Wooglet learned). The conversations themselves are ephemeral.

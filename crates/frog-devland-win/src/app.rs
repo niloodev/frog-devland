@@ -28,11 +28,50 @@ pub fn is_default() -> bool {
     instance().is_none()
 }
 
+/// O `.exe` deste processo, com os links resolvidos: o do winget abre pelo atalho em `WinGet\Links`, e ao lado do
+/// link não estão os outros exes nem o caminho que vale gravar. Sem `\\?\`. Calculado uma vez.
+pub fn exe() -> std::io::Result<PathBuf> {
+    static E: OnceLock<Option<PathBuf>> = OnceLock::new();
+    E.get_or_init(|| std::env::current_exe().ok().map(|p| resolve_link(&p))).clone().ok_or_else(|| std::io::ErrorKind::NotFound.into())
+}
+
+/// `p`, ou o arquivo para onde ele aponta, se for um link. O caminho sem link fica como veio (unidade mapeada
+/// não vira UNC).
+fn resolve_link(p: &Path) -> PathBuf {
+    if !std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+        return p.to_path_buf();
+    }
+    let Ok(real) = p.canonicalize() else { return p.to_path_buf() };
+    match real.to_string_lossy().strip_prefix(r"\\?\") {
+        Some(s) if !s.starts_with(r"UNC\") => PathBuf::from(s),
+        _ => p.to_path_buf(),
+    }
+}
+
+/// Id do pacote no winget (`scripts/winget-manifest.ps1`).
+pub const WINGET_ID: &str = "niloodev.FrogDevland";
+
+/// Este exe foi instalado pelo winget? Quem atualiza é ele: pela pasta padrão dele ou, com outra (`--location`),
+/// pelo registro de programas instalados.
+pub fn is_winget(exe: &Path) -> bool {
+    use crate::registry::{Hive, string_value};
+    // Nome que o winget dá à chave de um pacote portátil: `<id>_<origem>`.
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{WINGET_ID}_Microsoft.Winget.Source_8wekyb3d8bbwe");
+    let here = |h| string_value(h, &key, Some("InstallLocation")).zip(exe.parent()).is_some_and(|(d, p)| d.trim_end_matches('\\').eq_ignore_ascii_case(&p.to_string_lossy()));
+    in_winget_packages(exe) || here(Hive::User) || here(Hive::Machine)
+}
+
+/// `…\WinGet\Packages\…`. Puro.
+fn in_winget_packages(exe: &Path) -> bool {
+    let c: Vec<_> = exe.components().map(|c| c.as_os_str().to_ascii_lowercase()).collect();
+    c.windows(2).any(|w| w[0] == "winget" && w[1] == "packages")
+}
+
 /// O exe de agora é uma instalação de verdade da instância padrão: só ela pode atualizar sozinha os caminhos que
 /// o app gravou fora dele (Run, status line). `helper` = um exe do pacote, que precisa estar ao lado (aberto de
 /// dentro do zip, o Explorer extrai só um). Bloqueia (disco).
 pub fn installed(helper: &str) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+    let Ok(exe) = exe() else { return false };
     // O caminho real de uma unidade de rede mapeada começa com `\\?\UNC\`.
     let network = exe.canonicalize().map_or(true, |p| p.to_string_lossy().starts_with(r"\\?\UNC\"));
     is_default() && !cfg!(debug_assertions) && !network && lasting_dir(&exe, &std::env::temp_dir()) && exe.with_file_name(helper).is_file()
@@ -150,6 +189,22 @@ mod tests {
             assert!(!lasting_dir(Path::new(bad), temp), "{bad}");
         }
         assert!(!installed("nao-existe.exe"), "build de teste");
+    }
+
+    #[test]
+    fn winget_and_links() {
+        assert!(in_winget_packages(Path::new(r"C:\Users\eu\AppData\Local\Microsoft\WinGet\Packages\Niloo.FrogDevland_x\frog-devland.exe")));
+        assert!(!in_winget_packages(Path::new(r"C:\Users\eu\winget\frog-devland.exe")));
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(resolve_link(&me), me, "sem link: o caminho como veio");
+        // Criar link pede o modo de desenvolvedor ou admin: sem isso, só a parte acima.
+        let link = std::env::temp_dir().join(format!("devland-link-{}.exe", std::process::id()));
+        if std::os::windows::fs::symlink_file(&me, &link).is_ok() {
+            let r = resolve_link(&link);
+            let _ = std::fs::remove_file(&link);
+            assert_eq!(r.file_name(), me.file_name());
+            assert!(!r.to_string_lossy().starts_with(r"\\?\"), "{r:?}");
+        }
     }
 
     #[test]

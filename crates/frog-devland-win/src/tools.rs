@@ -190,6 +190,13 @@ pub fn listening_ports() -> Vec<(u16, u32)> {
     out
 }
 
+/// Ctrl apertado agora? Lido do teclado (vale com a ilha sem foco).
+pub fn ctrl_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+    // SAFETY: só consulta o estado de uma tecla.
+    unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) < 0 }
+}
+
 /// Erro de acesso negado (ex.: encerrar processo de administrador sem elevação).
 pub fn is_access_denied(e: &windows::core::Error) -> bool {
     e.code() == windows::Win32::Foundation::E_ACCESSDENIED

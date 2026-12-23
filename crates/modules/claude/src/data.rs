@@ -49,9 +49,9 @@ pub mod wsl {
         distro_ok(distro) && nilo::distro_running_checked(distro) == Some(true)
     }
 
-    /// `~/.claude` do usuário padrão da distro, pelo `\\wsl.localhost`. `None` com a distro parada ou sem
-    /// Claude Code lá. O `$HOME` fica em cache por distro (não muda); o "rodando" nunca. Bloqueia: fora da UI.
-    pub fn home(distro: &str) -> Option<PathBuf> {
+    /// `~` do usuário padrão da distro, pelo `\\wsl.localhost`. `None` com a distro parada.
+    /// O `$HOME` fica em cache por distro (não muda); o "rodando" nunca. Bloqueia: fora da UI.
+    pub fn user_home(distro: &str) -> Option<PathBuf> {
         static HOMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
         if !running(distro) {
             return None;
@@ -65,8 +65,12 @@ pub mod wsl {
                 h
             }
         };
-        let p = PathBuf::from(format!(r"\\wsl.localhost\{distro}{}", h.replace('/', "\\"))).join(".claude");
-        p.is_dir().then_some(p)
+        Some(PathBuf::from(format!(r"\\wsl.localhost\{distro}{}", h.replace('/', "\\"))))
+    }
+
+    /// `~/.claude` da distro ([`user_home`]); `None` também sem Claude Code lá.
+    pub fn home(distro: &str) -> Option<PathBuf> {
+        user_home(distro).map(|h| h.join(".claude")).filter(|p| p.is_dir())
     }
 
     /// Transcript do WSL (caminho Linux vindo da status line) pelo `\\wsl.localhost`. Só um `.jsonl` dentro
@@ -189,8 +193,8 @@ pub struct SessionRow {
     pub live: Option<bool>,
     /// Fixada pelo usuário (seção "Fixadas").
     pub pinned: bool,
-    /// Sessão do Codex (as outras são do Claude Code).
-    pub codex: bool,
+    /// De qual agente.
+    pub kind: agents::Kind,
 }
 
 impl SessionRow {
@@ -317,15 +321,13 @@ pub fn norm_cwd(p: &str) -> String {
 }
 
 /// Monta as sessões a partir do índice, sem as das pastas em `hide` (já passadas por [`norm_cwd`]).
-pub fn summarize(i: &Index, codex: &[crate::codex::Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
-    // As do Codex entram como sessões comuns (sem WSL), marcadas para o "Retomar" certo.
-    let cx: Vec<Session> = codex.iter().map(|c| Session { id: c.id.clone(), cwd: c.cwd.clone(), title: c.title.clone(), model: c.model.clone(), last: c.last, wsl: false }).collect();
-    let is_codex = |id: &str| codex.iter().any(|c| c.id == id);
+pub fn summarize(i: &Index, others: &[&Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
+    // As dos outros agentes (`others`) entram como sessões comuns; o `kind` escolhe o "Retomar".
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
     let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty() && !hide.contains(&norm_cwd(&s.cwd));
-    let mut pinned: Vec<&Session> = i.sessions.values().chain(cx.iter()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
+    let mut pinned: Vec<&Session> = i.sessions.values().chain(others.iter().copied()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
     pinned.sort_by_key(|s| std::cmp::Reverse(s.last));
-    let mut recent: Vec<&Session> = i.sessions.values().chain(cx.iter()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
+    let mut recent: Vec<&Session> = i.sessions.values().chain(others.iter().copied()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
     recent.sort_by_key(|s| (live.iter().all(|l| l.id != s.id), std::cmp::Reverse(s.last)));
     let sessions = pinned
         .into_iter()
@@ -341,7 +343,7 @@ pub fn summarize(i: &Index, codex: &[crate::codex::Session], live: &[Live], now:
             when: moment(s.last, now),
             wsl: s.wsl,
             live: live.iter().find(|l| l.id == s.id).map(|l| l.busy),
-            codex: is_codex(&s.id),
+            kind: s.kind,
         })
         .collect();
     Usage { sessions, codex: None }
@@ -443,10 +445,10 @@ pub fn read_small(p: &Path) -> Option<Vec<u8>> {
 /// Máximo de sessões fixadas.
 pub const MAX_PINS: usize = 24;
 
-/// `pins.json`: ids das sessões fixadas (só hex e `-`, até [`MAX_PINS`]).
+/// `pins.json`: ids das sessões fixadas (de qualquer agente, até [`MAX_PINS`]).
 pub fn read_pins(data: &Path) -> Vec<String> {
     let v: Vec<String> = read_small(&data.join("pins.json")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    v.into_iter().filter(|id| nilo::session_id_ok(id)).take(MAX_PINS).collect()
+    v.into_iter().filter(|id| agents::session_id_any(id)).take(MAX_PINS).collect()
 }
 
 /// Grava `pins.json` (tmp + rename). Falha volta como erro para a ilha avisar.

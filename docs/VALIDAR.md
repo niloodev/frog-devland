@@ -1,5 +1,26 @@
 # Validação visual (acumulada)
 
+## 1.3.0: atualização pelo app (2026-12-22)
+Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real pelo app será a da versão seguinte à 1.3.0. Com o app instalado:
+- [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".
+- [ ] **Aviso**: com uma versão nova, o cartão aparece no topo da Geral e chega um toast; "Depois" esconde até a próxima abertura e "Reiniciar" continua em Opções.
+- [ ] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
+- [ ] **Assistente**: no 1º passo, o seletor de versões novas e a legenda de cada escolha.
+
+## 1.3.0: Wooglet, WSL e ferramentas (2026-12-22)
+- [ ] **Ctrl+clique**: nas falas do Wooglet, Ctrl+clique num link (no texto ou no endereço) abre o navegador; sem Ctrl, só seleciona; no vazio da linha, nada.
+- [ ] **Agente no WSL**: com a distro rodando, Opções › Revisar configuração › Agentes de IA › "Dentro do WSL": ligar um agente, aplicar e, de dentro do WSL, chamar `tasks_list_boards`. Quem já tem um servidor `frog-devland` próprio vê o aviso, e ele fica como está. Com a distro desligada, a tela diz e nada a liga.
+- [ ] **Retomar no WSL**: uma sessão do Claude Code abre rápido, na pasta certa. Com o Codex instalado na distro, as dele aparecem com "Codex · WSL" e também retomam.
+- [ ] **Inglês**: com o app em inglês, uma conversa nova do Wooglet responde em inglês e mantém o humor; de volta ao português, tudo como antes. `/tarefas` num agente e `/limpeza-pc` pela Dev seguem o idioma.
+- [ ] **Skill editada**: mudar uma linha da `/tarefas` instalada e trocar o idioma: ela fica igual. "Aplicar" no assistente põe a nova em `SKILL.md.novo`; "Remover integrações" guarda a sua em `SKILL.md.bak`.
+- [ ] **Caches de pacotes** (Limpeza): tamanhos batem com o Explorer; segurar num deles apaga só aquele; com o Android Studio aberto, o Gradle é recusado com o motivo. "npm, Yarn, uv, pip" fica aqui, não em Caches; com a ilha estreita (~400), o nome aparece inteiro.
+- [ ] **Passo Agentes** do assistente: o token vem primeiro; "Encontrado" no cabeçalho mostra o caminho inteiro na dica, também na janela mínima e em inglês.
+- [ ] **Editor padrão**: com mais de um editor, Opções › Pastas › "Abrir projetos com" troca o botão dos Projetos e o atalho.
+- [ ] **Sem máquina para testar**: Podman, Rancher (moby e containerd), Cygwin e JetBrains foram feitos pela documentação e só passaram em teste puro e na captura `podman`. Quem tiver um deles: a aba Docker lista, reage a iniciar/parar, e nada liga o WSL.
+- [ ] **Copilot, Antigravity e opencode**: instalar um (`winget install GitHub.Copilot`, `Google.AntigravityCLI` ou `Anomaly.OpenCode`), entrar na conta e, em Revisar configuração › Agentes de IA, registrar; nele, pedir "liste os quadros da Task Land" e rodar `/tarefas`. As sessões do Copilot e do opencode aparecem na Agent Land (a lista é relida quando a ilha volta à tela, no máximo a cada 5 min) e "Retomar" abre a certa.
+- [ ] **Negar uma ferramenta** ao Wooglet: a linha diz "Você não permitiu".
+- [ ] **winget** (depois da release, antes do PR): gerar com `scripts/winget-manifest.ps1 -Version 1.3.0`, ligar `winget settings --enable LocalManifestFiles`, instalar com `--manifest`, conferir status line, autostart e MCP, desinstalar e desligar a opção. A atualização de verdade só dá para conferir na versão seguinte.
+
 ## 1.2.3: troca de versão (2026-12-22)
 Conferido por teste. Com o app instalado:
 - [ ] **Versão nova noutra pasta**: abrir a nova, apagar a pasta da antiga e conferir que os limites seguem atualizando (Windows e WSL) e que o app inicia com o Windows.
@@ -55,8 +76,6 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **MCP com token** (instalação nova): `claude mcp list` mostra o servidor e as ferramentas funcionam; sem o cabeçalho, 401.
 - [ ] **Assistente pelo teclado**: Enter avança (e aplica no Resumo), Esc fecha sem gravar (o idioma volta); "Remover integrações" só vai segurando 0,9 s e também desliga a nossa status line (volta a anterior).
 - [ ] **Wooglet com token**: em instalação nova (token no MCP), o Wooglet usa o MCP (ex.: `tasks_list_boards`) sem 401.
-- [ ] **Agente no WSL**: o app não registra a ponte; dentro do WSL, rodar `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` e chamar `tasks_list_boards`.
-- [ ] **Aviso de versão nova**: com `updates = true`, nada acontece enquanto a release do GitHub for igual ou mais antiga (só uma linha no log).
 - [ ] **Instância de teste** (`scripts/run-dev.ps1`): sobe ao lado da sua, sem atalhos globais, MCP na 7458; `scripts/guard.ps1` não acusa nada.
 - [ ] **Sem Android** (máquina sem Android Studio, SDK nem emulador): Dev › Desenvolvimento › Windows e Limpeza não mostram os cartões do Android.
 - [ ] **Task Land**: rolar a página da tarefa com o checklist não deixa mais a linha clara (fantasma) nos checkboxes.

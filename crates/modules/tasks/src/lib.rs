@@ -474,6 +474,17 @@ impl Tasks {
         wait(SAVE_AFTER)
     }
 
+    /// O app vai fechar: fecha os campos abertos e devolve a gravação do que falta (disco: rodar fora da UI).
+    pub fn last_save(&mut self) -> Option<impl FnOnce() -> Result<(), String> + Send + 'static> {
+        let _ = self.keyboard_lost();
+        if !(self.dirty || self.saving) || !self.writable {
+            return None;
+        }
+        let (dir, json) = (self.dir.clone()?, serde_json::to_string(self.store.as_ref()?).map_err(|e| e.to_string()));
+        self.dirty = false;
+        Some(move || io::save(&dir, &json?))
+    }
+
     fn save_now(&mut self) -> Task<Msg> {
         self.save_wait = false;
         if let Some(t) = self.changed_at
@@ -1150,6 +1161,24 @@ mod tests {
 
     fn titles(t: &Tasks) -> Vec<String> {
         t.store.as_ref().and_then(Store::active_board).unwrap().columns.iter().flat_map(|c| c.tasks.iter().map(|x| x.title.clone())).collect()
+    }
+
+    /// Reiniciar na versão nova: o que falta gravar vai ao disco antes de sair, com o campo aberto junto.
+    #[test]
+    fn the_last_save_takes_what_is_pending() {
+        let dir = std::env::temp_dir().join(format!("tasks-last-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut t, col) = tasks();
+        (t.dir, t.writable) = (Some(dir.clone()), true);
+        assert!(t.last_save().is_none(), "nada a gravar");
+        let _ = t.update(Msg::StartEdit(Edit::NewTask(col, "Aberta".into())));
+        t.last_save().expect("há o que gravar")().unwrap();
+        assert!(std::fs::read_to_string(dir.join("tasks.json")).unwrap().contains("Aberta"));
+        assert!(t.last_save().is_none(), "já gravado");
+        (t.dirty, t.writable) = (true, false);
+        assert!(t.last_save().is_none(), "só leitura: o arquivo não é tocado");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

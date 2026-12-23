@@ -21,13 +21,15 @@ pub struct Nilo {
     pub android_studio: String,
     /// `Code.exe` do VS Code (vazio = instalação do usuário).
     pub vscode: String,
+    /// Editor que abre os projetos: `auto` (VS Code, ou o 1º que existir) ou uma chave de `EDITOR_VALUES`.
+    pub editor: String,
     /// `claude.exe` do Claude Code (vazio = PATH, `~\.local\bin` ou MSYS).
     pub claude: String,
     /// Notificações do Windows (container caiu, emulador pronto, WSL desligou).
     pub notify: bool,
     /// WSL: `auto` (usa se estiver instalado) | `off` (esconde tudo do WSL).
     pub wsl: String,
-    /// Onde está o Docker: `auto` | `windows` (`docker.exe` do Windows, ex.: Docker Desktop) | `wsl` (na distro) | `off`.
+    /// Onde estão os containers: `auto` | `windows` (Docker Desktop, Podman, Rancher) | `wsl` (na distro) | `off`.
     pub docker: String,
     /// Terminal: `auto` (Windows Terminal se houver, senão console) | `wt` | `console`.
     pub terminal: String,
@@ -44,6 +46,7 @@ impl Default for Nilo {
             android_sdk: String::new(),
             android_studio: String::new(),
             vscode: String::new(),
+            editor: "auto".into(),
             claude: String::new(),
             notify: true,
             wsl: "auto".into(),

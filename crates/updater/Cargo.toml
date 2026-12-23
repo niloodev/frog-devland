@@ -1,0 +1,16 @@
+[package]
+name = "updater"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+frog-devland-win.workspace = true
+serde_json = "1"
+
+[features]
+# Teste de ponta a ponta (scripts/test-update.ps1): origem numa pasta e chave de teste. Nunca na release.
+test-source = []
+
+[lints]
+workspace = true

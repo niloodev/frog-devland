@@ -33,7 +33,9 @@ impl Nilo {
     /// Painéis da aba Geral.
     pub(crate) fn general(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let s = self.last.unwrap_or_default();
-        vec![self.system_panel(l, &s), self.ports_panel(l)]
+        let mut v: Vec<_> = self.update_notice(l).into_iter().collect();
+        v.extend([self.system_panel(l, &s), self.ports_panel(l)]);
+        v
     }
 
     /// Painel WSL; `extra` = linhas de informação entre o estado e os botões (largura toda).
@@ -162,9 +164,9 @@ impl Nilo {
         let port = r.port();
         // Quem: processo do Windows, container (Docker) ou repasse do WSL sem container conhecido.
         let (who, target, tip) = match r {
-            PortRow::Docker(_, c) => (format!("{} · Docker", c.name), Some(Target::Container(c.id.clone())), t!("Segure para parar o container", "Hold to stop the container")),
+            PortRow::Docker(_, c) => (format!("{} · {}", c.name, self.engine_name()), Some(Target::Container(c.id.clone())), t!("Segure para parar o container", "Hold to stop the container")),
             // Repasse do WSL ou do Docker Desktop (com o Docker no Windows, é dele).
-            PortRow::Win(p) if crate::is_wsl_port(p) => (crate::port_owner(&p.name, matches!(self.eff.docker, frog_devland_env::Docker::Windows(_)), self.eff.wsl).to_owned(), None, ""),
+            PortRow::Win(p) if crate::is_wsl_port(p) => (crate::port_owner(&p.name, self.windows_engine(), self.eff.wsl).to_owned(), None, ""),
             PortRow::Win(p) => (p.name.trim_end_matches(".exe").to_owned(), Some(Target::Process(p.pid)), t!("Segure para encerrar o processo", "Hold to end the process")),
         };
         let text = Row::new()

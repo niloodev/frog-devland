@@ -2,6 +2,7 @@
 //! (limites do Claude pela status line; sessões dos transcripts, Windows e WSL). Sem timer: vigia de
 //! arquivos, um despertador por janela de limite e `window::frames` só enquanto o esqueleto aparece.
 mod codex;
+mod others;
 mod data;
 #[cfg(feature = "fixture")]
 mod fixture;
@@ -67,8 +68,12 @@ pub enum Msg {
     Retry,
     /// Índice lido; o WSL visto só vem na etapa [`Stage::Wsl`].
     Usage(Box<Usage>, Option<WslSide>, Stage),
+    /// Sessões do Copilot e do opencode consultadas (`true` = mudaram: resume de novo).
+    Others(bool),
     /// Status line do WSL conferida depois de o app mudar de pasta (trocou ou não).
     Followed(Result<bool, String>),
+    /// A ponte do MCP da distro já aponta para este app.
+    BridgeOk(String),
     /// Arquivos mudaram (vigia).
     Changed(Burst),
     /// "Ligar" → pede confirmação.
@@ -146,6 +151,8 @@ pub struct Claude {
     wsl: Option<WslSide>,
     /// Distro cuja status line já foi conferida nesta sessão (ver `follow_wsl`).
     followed: Option<String>,
+    /// Distro cuja ponte do MCP já foi conferida (ver `follow_bridge`).
+    bridge_ok: Option<String>,
     status: Option<Status>,
     /// Primeira leitura feita.
     ready: bool,
@@ -160,6 +167,8 @@ pub struct Claude {
     indexing: bool,
     /// Varredura completa pendente (início, volta de escondida, rajada grande).
     full: bool,
+    /// Última consulta aos CLIs do Copilot e do opencode.
+    others_at: Option<std::time::Instant>,
     /// Só a etapa do WSL pendente (a distro mudou).
     wsl_only: bool,
     /// `claude.exe` encontrado (resolvido fora da UI): sem ele, a parte do Claude nos limites some.
@@ -218,9 +227,12 @@ fn toast(title: String, body: String) {
     });
 }
 
+/// Sessões do Copilot e do opencode, da última consulta.
+static OTHERS: Mutex<Vec<index::Session>> = Mutex::new(Vec::new());
+
 /// Com o índice (carregado na 1ª vez): `f`, grava (sempre com `force`, senão no máximo a cada
-/// [`SAVE_EVERY`]) e resume. `codex` = reler o Codex (só na varredura do Windows). Bloqueia (disco): fora da UI.
-fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, codex: bool, f: impl FnOnce(&mut index::Index)) -> Usage {
+/// [`SAVE_EVERY`]) e resume. `codex` = o que reler do Codex. Bloqueia (disco): fora da UI.
+fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, codex: codex::Scan, f: impl FnOnce(&mut index::Index)) -> Usage {
     // Pins lidos do disco antes da 1ª poda (senão uma fixada antiga sairia do índice).
     let pins = pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| paths::data().map(|d| data::read_pins(&d)).unwrap_or_default()).clone();
     static SAVED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -234,15 +246,17 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
         index::save(idx, &path);
         *last = Some(std::time::Instant::now());
     }
-    // Codex (só do Windows): relido nas varreduras completas (início, voltar a aparecer), não a cada rajada
-    // do vigia nem na etapa do WSL.
-    static CODEX: Mutex<Option<(Vec<codex::Session>, Option<codex::Limits>)>> = Mutex::new(None);
+    // Codex: relido nas varreduras completas (início, distro trocada, rajada grande; cada etapa, a sua origem), não a
+    // cada rajada do vigia.
+    static CODEX: Mutex<Option<codex::Cache>> = Mutex::new(None);
     let mut cx = CODEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if codex || cx.is_none() {
-        *cx = Some(codex::read());
-    }
-    let (sessions, limits) = cx.as_ref().map(|(s, l)| (s.as_slice(), *l)).unwrap_or_default();
-    let mut u = data::summarize(idx, sessions, &data::read_live(), data::now(), &pins, hide);
+    let cx = cx.get_or_insert_with(Default::default);
+    cx.refresh(codex);
+    let (mut sessions, limits) = cx.all();
+    // Copilot e opencode: o que a última consulta trouxe ([`Claude::ask_others`]).
+    let others = OTHERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    sessions.extend(others.iter());
+    let mut u = data::summarize(idx, &sessions, &data::read_live(), data::now(), &pins, hide);
     u.codex = limits;
     u
 }
@@ -290,7 +304,8 @@ impl Claude {
 
     /// Ilha visível (não coberta, tela acesa). Ao voltar: lê o que ficou pendente e dispara resets que
     /// venceram enquanto o PC dormia (o `sleep` não conta a suspensão).
-    pub fn set_visible(&mut self, v: bool) -> Task<Msg> {
+    /// `on` = a ilha está na config (sem ela, nada abre os CLIs dos outros agentes).
+    pub fn set_visible(&mut self, v: bool, on: bool) -> Task<Msg> {
         self.visible = v;
         if !v {
             return Task::none();
@@ -298,6 +313,9 @@ impl Claude {
         let now = data::now();
         let mut t: Vec<Task<Msg>> = [Kind::Session, Kind::Week].into_iter().filter_map(|k| self.scheduled[k as usize].filter(|at| *at <= now).map(|at| Task::done(Msg::Reset(k, at)))).collect();
         t.push(self.drain());
+        if on {
+            t.push(self.ask_others());
+        }
         Task::batch(t)
     }
 
@@ -362,10 +380,12 @@ impl Claude {
             self.pending.clear();
             self.resummarize = false;
             self.indexing = true;
-            return bg(move || {
+            let others = self.ask_others();
+            let scan = bg(move || {
                 let Some(home) = paths::claude_home() else { return Msg::Usage(Box::default(), None, Stage::Wsl) };
-                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, true, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
+                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, codex::Scan::Windows, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
             });
+            return Task::batch([scan, others]);
         }
         if std::mem::take(&mut self.wsl_only) {
             self.indexing = true;
@@ -384,7 +404,19 @@ impl Claude {
             if let Some(p) = wsl_path.and_then(|p| data::wsl::unc(&distro, &p)) {
                 files.push((p, true));
             }
-            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, false, |i| index::read_paths(i, &files))), None, Stage::Quick)
+            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, codex::Scan::Keep, |i| index::read_paths(i, &files))), None, Stage::Quick)
+        })
+    }
+
+    /// Pergunta as sessões aos CLIs do Copilot e do opencode: no início e ao voltar à tela. A varredura não espera por eles.
+    fn ask_others(&mut self) -> Task<Msg> {
+        if self.fixed() || self.others_at.is_some_and(|t| t.elapsed() < others::EVERY) {
+            return Task::none();
+        }
+        self.others_at = Some(std::time::Instant::now());
+        bg(|| {
+            let v = others::read();
+            Msg::Others(others::merge(&mut OTHERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner), v))
         })
     }
 
@@ -395,10 +427,11 @@ impl Claude {
         let hide = self.hide.clone();
         let distro = self.cfg.distro.clone();
         bg(move || {
-            // Só com a distro rodando (`home` não toca o `\\wsl.localhost` com ela parada).
-            let home = data::wsl::home(&distro);
+            // Só com a distro rodando (`user_home` não toca o `\\wsl.localhost` com ela parada).
+            let user = data::wsl::user_home(&distro);
+            let home = user.as_ref().map(|u| u.join(".claude")).filter(|p| p.is_dir());
             let roots: Vec<_> = home.iter().map(|h| (h.join("projects"), true)).collect();
-            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), false, |i| index::scan(i, &roots));
+            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), codex::Scan::Wsl(&distro, user.as_deref()), |i| index::scan(i, &roots));
             let wsl = home.map(|h| WslSide { line: settings::read(&h.join("settings.json")).map(|(v, _)| settings::state(&v)), home: h });
             Msg::Usage(Box::new(usage), wsl, Stage::Wsl)
         })
@@ -418,6 +451,22 @@ impl Claude {
             let Some(h) = data::wsl::home(&distro) else { return Msg::Followed(Ok(false)) };
             let r = paths::local().ok_or_else(|| t!("pasta local indisponível", "local folder unavailable").to_string());
             Msg::Followed(r.and_then(|d| settings::follow_app(&d, &h.join("settings.json"), &settings::wsl_tag(&distro), || settings::wsl(&h, &distro).map(|t| t.command))))
+        })
+    }
+
+    /// App noutra pasta: a ponte do MCP já registrada na distro segue a de agora, uma vez por distro (parada: tenta
+    /// na próxima leitura do WSL).
+    fn follow_bridge(&mut self) -> Task<Msg> {
+        let distro = self.cfg.distro.clone();
+        if !self.cfg.follow || distro.is_empty() || self.bridge_ok.as_ref() == Some(&distro) {
+            return Task::none();
+        }
+        bg(move || {
+            let Some(d) = data::wsl::user_home(&distro).and_then(|h| nilo::agents_distro(&distro, h)) else { return Msg::Picked(0) };
+            match agents::wsl::follow_app(&d, frog_devland_win::app::app_name()) {
+                Ok(_) => Msg::BridgeOk(distro),
+                Err(e) => Msg::Error(Place::Limits, t!("Não deu para atualizar a ponte do MCP no WSL (Opções › Revisar configuração › Reparar)", "Couldn't update the MCP bridge in WSL (Options › Review settings › Repair)"), e),
+            }
         })
     }
 
@@ -559,7 +608,13 @@ impl Claude {
                 }
                 self.indexing = false;
                 let follow = self.follow_wsl();
-                Task::batch([follow, self.drain()])
+                let bridge = if stage == Stage::Wsl { self.follow_bridge() } else { Task::none() };
+                Task::batch([follow, bridge, self.drain()])
+            }
+            Msg::Others(false) => Task::none(),
+            Msg::Others(true) => {
+                self.resummarize = true;
+                self.drain()
             }
             Msg::Changed(b) => {
                 let mut t = Vec::new();
@@ -597,6 +652,10 @@ impl Claude {
                 Task::none()
             }
             Msg::TurnOn => self.toggle(Toggle::On),
+            Msg::BridgeOk(d) => {
+                self.bridge_ok = Some(d);
+                Task::none()
+            }
             Msg::Followed(Ok(_)) => Task::none(),
             Msg::Followed(Err(e)) => self.fail(Place::Limits, t!("Não deu para atualizar a status line do WSL", "Couldn't update the WSL status line"), e),
             Msg::Toggled(r) => {
@@ -665,19 +724,17 @@ impl Claude {
                 let Some(row) = self.usage.as_ref().and_then(|u| u.sessions.iter().find(|s| s.id == id)).cloned() else { return Task::none() };
                 let cfg = self.cfg.clone();
                 bg(move || {
-                    let r = if row.codex {
-                        match nilo::codex_exe(&cfg.codex) {
-                            Some(exe) => nilo::codex_resume(exe, row.cwd.clone(), &row.id, &row.label()),
-                            None => Err(t!("codex.exe não encontrado", "codex.exe not found").into()),
-                        }
-                    } else if row.wsl {
-                        nilo::claude_resume_wsl(&cfg.profile, &cfg.distro, &row.cwd.to_string_lossy(), &row.id)
+                    let r = if row.wsl {
+                        nilo::agent_resume_wsl(row.kind, &cfg.profile, &cfg.distro, &row.cwd.to_string_lossy(), &row.id)
                     } else {
-                        match nilo::claude_exe(&cfg.claude) {
-                            Some(exe) => {
-                                let title = row.label();
-                                nilo::claude_resume(exe, row.cwd, &row.id, &title)
-                            }
+                        let path = match row.kind {
+                            agents::Kind::Claude => cfg.claude.as_str(),
+                            agents::Kind::Codex => cfg.codex.as_str(),
+                            _ => "",
+                        };
+                        match nilo::agent_exe(row.kind, path) {
+                            Some(exe) => nilo::agent_resume(row.kind, exe, row.cwd.clone(), &row.id, &row.label()),
+                            None if row.kind != agents::Kind::Claude => Err(fmt(t!("{} não encontrado: confira se ainda está instalado", "{} not found: check that it is still installed"), &[&row.kind.name()])),
                             None => Err(t!("claude.exe não encontrado: informe o caminho em [dev] claude na config.", "claude.exe not found: set its path in [dev] claude in the config.").into()),
                         }
                     };
@@ -826,6 +883,8 @@ pub fn statusline_off() -> Result<(), String> {
     settings::turn_off(&local, &path, "").map(|_| ())
 }
 
+/// Pasta do usuário da distro em UNC, só com ela rodando (para o assistente). Bloqueia.
+pub use data::wsl::user_home as wsl_user_home;
 /// Estado da status line do Claude Code no Windows (ver [`statusline_state`]).
 pub use settings::Line as StatusLine;
 

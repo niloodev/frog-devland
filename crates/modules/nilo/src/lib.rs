@@ -16,22 +16,23 @@ mod mcp;
 mod options;
 mod procs;
 mod projects;
+pub mod updates;
 mod views;
 mod views_cleanup;
 mod views_dev;
 mod views_procs;
 
-pub use actions::{bg, claude_exe, claude_resume, claude_resume_wsl, codex_exe, codex_resume, distro_running_checked, wsl_home};
+pub use actions::{agent_exe, agent_resume, agent_resume_wsl, agents_distro, bg, claude_exe, distro_running_checked, wsl_home};
 /// A regra é a do crate `agents` (reexportada para a Swamp Land, que não depende dele).
 pub use agents::session_id_ok;
 /// Limpeza compartilhada com o Wooglet (lar em `swamp`): a skill, as notas da máquina e a escrita segura.
 pub mod limpeza {
-    pub use crate::cleanup::{SKILL, ensure_notes, notes_dir, real_dir, write_if_changed};
+    pub use crate::cleanup::{ensure_notes, notes_dir, real_dir, skill, write_if_changed};
 }
 pub use options::{Ctx, linux_path, mcp_url};
 
 use frog_devland_config::Nilo as Cfg;
-use frog_devland_env::{Docker as Backend, ShellKind, Terminal};
+use frog_devland_env::{Docker as Backend, Editor, EditorKind, ShellKind, Terminal};
 use frog_devland_ui::kit::{self, Badge};
 use frog_devland_ui::{self as ui, Look};
 use frog_devland_win::sysinfo::{Apps, Sample, Sampler, Wsl};
@@ -137,7 +138,7 @@ pub enum Msg {
     Tab(Tab),
     /// Abrir o terminal do WSL (`wsl -d <distro>`).
     Terminal,
-    /// Abrir um atalho do cartão Windows (shell, Terminal, VS Code).
+    /// Abrir um atalho do cartão Windows (shell, Terminal, editor).
     Shortcut(dev::Shortcut),
     /// Ligar o WSL (abre o terminal da distro).
     StartWsl,
@@ -173,6 +174,8 @@ pub enum Msg {
     Procs(procs::Msg),
     /// Portas TCP em escuta: (porta, pid, processo).
     Ports(Vec<Port>),
+    /// Atualização do app: tratada pelo app, não chega ao `update`.
+    Update(updates::Ask),
     /// Pedido ao Wooglet (Swamp Land): o app entrega o texto à ilha. Ex.: a Limpeza manda `/limpeza-pc`.
     AskWooglet(String),
 }
@@ -243,8 +246,10 @@ pub(crate) struct Eff {
     pub terminal: Terminal,
     /// Atalhos do cartão Windows, na ordem.
     pub shortcuts: Vec<dev::Shortcut>,
-    /// `Code.exe` (config, detectado ou o caminho padrão antes da detecção).
-    pub vscode: Option<PathBuf>,
+    /// Editores desta máquina (o VS Code no caminho da config, se houver).
+    pub editors: Vec<Editor>,
+    /// O editor padrão: o da config, se existir, ou o 1º.
+    pub editor: Option<Editor>,
 }
 
 /// `wt.exe` no lugar padrão (antes da detecção; não confere o disco).
@@ -273,9 +278,9 @@ pub(crate) fn compute(raw: &Cfg, env: Option<&frog_devland_env::Env>) -> (Cfg, E
             v1 = d.version == 1;
         }
     }
-    let docker = frog_devland_env::docker_backend(&raw.docker, env.and_then(|e| e.docker_windows.as_deref()), wsl);
+    let docker = frog_devland_env::docker_backend(&raw.docker, env.and_then(|e| e.containers.as_ref()), wsl);
     let docker_cmd = match &docker {
-        Backend::Windows(p) => Some(docker::Cmd::windows(p.clone())),
+        Backend::Windows(e, p) => Some(docker::Cmd::windows(*e, p.clone())),
         Backend::Wsl => actions::wsl_exe().and_then(|w| docker::Cmd::wsl(w, &cfg.distro)),
         Backend::Off => None,
     };
@@ -292,34 +297,38 @@ pub(crate) fn compute(raw: &Cfg, env: Option<&frog_devland_env::Env>) -> (Cfg, E
         Some(projects::Side::Wsl) => cfg.projects.clear(),
         None => {}
     }
-    let vscode = if raw.vscode.is_empty() { env.map_or_else(default_vscode, |e| e.vscode.clone()) } else { Some(PathBuf::from(&raw.vscode)) };
+    let wanted = EditorKind::from_key(&raw.editor);
+    // Antes da detecção: o escolhido (só o nome importa) ou o VS Code, para o botão não aparecer depois.
+    let mut editors = env.map_or_else(
+        || vec![Editor { kind: wanted.unwrap_or(EditorKind::VsCode), exe: default_vscode().filter(|_| wanted.is_none_or(|w| w == EditorKind::VsCode)).unwrap_or_default() }],
+        |e| e.editors.clone(),
+    );
+    if !raw.vscode.is_empty() {
+        editors.retain(|e| e.kind != EditorKind::VsCode);
+        editors.insert(0, Editor { kind: EditorKind::VsCode, exe: PathBuf::from(&raw.vscode) });
+    }
+    let editor = editors.iter().find(|e| Some(e.kind) == wanted).or_else(|| editors.first()).cloned();
     let has = |k: ShellKind| env.is_some_and(|e| e.shells.iter().any(|s| s.kind == k));
     let wt_on = matches!(terminal, Terminal::Wt(_));
     let mut shortcuts = Vec::new();
-    // Git Bash só sem o atalho do MSYS2 (quem já usava o MSYS2 vê a mesma tela de antes).
+    // Git Bash só sem o MSYS2 (quem já usava um dos dois vê o mesmo de antes); o Cygwin soma.
     let msys = (wt_on && !raw.msys_profile.is_empty()) || has(ShellKind::Msys2);
-    if has(ShellKind::GitBash) && !msys {
-        shortcuts.push(dev::Shortcut::Shell(ShellKind::GitBash));
-    }
-    if msys {
-        shortcuts.push(dev::Shortcut::Shell(ShellKind::Msys2));
-    }
+    let unix = [(ShellKind::GitBash, !msys && has(ShellKind::GitBash)), (ShellKind::Msys2, msys), (ShellKind::Cygwin, has(ShellKind::Cygwin))];
+    shortcuts.extend(unix.into_iter().filter(|(_, on)| *on).map(|(k, _)| dev::Shortcut::Shell(k)));
     // Com o WT, "Terminal" (o perfil padrão dele); sem, o 1º PowerShell num console.
     if wt_on {
         shortcuts.push(dev::Shortcut::Terminal);
     } else if let Some(k) = [ShellKind::Pwsh, ShellKind::WindowsPowerShell].into_iter().find(|k| has(*k)) {
         shortcuts.push(dev::Shortcut::Shell(k));
     }
-    if vscode.is_some() {
-        shortcuts.push(dev::Shortcut::Code);
-    }
-    (cfg, Eff { wsl, v1, docker, docker_cmd, terminal, shortcuts, vscode })
+    shortcuts.extend(editor.as_ref().map(|e| dev::Shortcut::Editor(e.kind)));
+    (cfg, Eff { wsl, v1, docker, docker_cmd, terminal, shortcuts, editors, editor })
 }
 
 /// Quem está por trás de uma porta de repasse (`wslrelay`, `vmmemWSL`, `com.docker.backend`): o Docker
-/// Desktop (Docker no Windows) ou o WSL. Puro.
-pub(crate) fn port_owner(name: &str, docker_windows: bool, wsl: bool) -> &'static str {
-    if docker_windows && (name.eq_ignore_ascii_case("com.docker.backend.exe") || !wsl) { "Docker" } else { "WSL" }
+/// Desktop, o Podman ou o Rancher (`engine` = o motor do Windows em uso) ou o WSL. Puro.
+pub(crate) fn port_owner(name: &str, engine: Option<&'static str>, wsl: bool) -> &'static str {
+    engine.filter(|_| is_engine_relay(name) || !wsl).unwrap_or("WSL")
 }
 
 /// Estado da ilha.
@@ -338,6 +347,8 @@ pub struct Nilo {
     launch_error: Option<String>,
     /// A Swamp Land está no layout: a Limpeza pede ao Wooglet em vez de abrir o Windows Terminal.
     pub wooglet: bool,
+    /// Atualização do app (preenchida pelo app).
+    pub updates: updates::Updates,
     /// "WSL · <distro>" (montado na config, não por view).
     title: String,
     last: Option<Sample>,
@@ -396,6 +407,7 @@ impl Default for Nilo {
             eff,
             launch_error: None,
             wooglet: false,
+            updates: updates::Updates::default(),
             title: String::new(),
             last: None,
             cpu: Ring::default(),
@@ -533,9 +545,13 @@ impl Nilo {
         self.eff.wsl && self.distro_up && (self.eff.v1 || self.wsl().running) && !matches!(self.wsl_op, WslOp::Stopping(_))
     }
 
-    /// Dá para chamar o Docker agora: o do Windows sempre; o do WSL só com ele pronto.
+    /// Dá para chamar o Docker agora: o do Windows sempre (o `nerdctl` do Rancher, não com o WSL desligando); o do
+    /// WSL só com ele pronto.
     fn docker_ready(&self) -> bool {
-        self.eff.docker_cmd.as_ref().is_some_and(|c| !c.is_wsl() || self.wsl_ready())
+        self.eff.docker_cmd.as_ref().is_some_and(|c| {
+            let leaving = c.engine == frog_devland_env::Engine::Nerdctl && matches!(self.wsl_op, WslOp::Stopping(_));
+            if c.is_wsl() { self.wsl_ready() } else { !leaving }
+        })
     }
 
     /// Como chamar o Docker agora (`None` = sem Docker ou WSL não pronto).
@@ -548,7 +564,7 @@ impl Nilo {
         self.eff.docker_cmd.as_ref().is_some_and(docker::Cmd::is_wsl)
     }
 
-    /// `docker.exe` do Windows parado ou ausente: o vigia fica parado até o "Tentar de novo", abrir a aba
+    /// Motor do Windows parado ou ausente: o vigia fica parado até o "Tentar de novo", abrir a aba
     /// Docker ou redetectar o ambiente (voltar a ficar visível não chama o `docker` de novo).
     fn docker_parked(&self) -> bool {
         !self.docker_in_wsl() && matches!(self.docker.state, docker::State::Failed(docker::Error::Down | docker::Error::Missing))
@@ -561,10 +577,30 @@ impl Nilo {
         }
     }
 
+    /// Nome do motor do Windows em uso (`None` = nenhum, ou o Docker do WSL).
+    fn windows_engine(&self) -> Option<&'static str> {
+        if let Backend::Windows(e, _) = &self.eff.docker { Some(e.name()) } else { None }
+    }
+
+    /// Nome do motor de containers em uso.
+    fn engine_name(&self) -> &'static str {
+        self.eff.docker_cmd.as_ref().map_or("Docker", |c| c.engine.name())
+    }
+
+    /// Há Podman ou nerdctl no Windows (que o `auto` só usa sem WSL).
+    fn windows_other_engine(&self) -> bool {
+        self.env.as_ref().and_then(|e| e.containers.as_ref()).is_some_and(|(e, _)| *e != frog_devland_env::Engine::Docker)
+    }
+
+    /// Nome do editor padrão (dicas dos botões).
+    fn editor_name(&self) -> &'static str {
+        self.eff.editor.as_ref().map_or("VS Code", |e| e.kind.name())
+    }
+
     /// Com o que a aba Projetos abre as pastas.
     fn openers(&self) -> projects::Openers {
         let shell = self.env.as_ref().and_then(|e| e.shells.iter().find(|s| matches!(s.kind, ShellKind::Pwsh | ShellKind::WindowsPowerShell))).map(|s| s.exe.clone());
-        projects::Openers { term: self.eff.terminal.clone(), shell, vscode: self.eff.vscode.clone() }
+        projects::Openers { term: self.eff.terminal.clone(), shell, editor: self.eff.editor.clone() }
     }
 
     /// `exe` do shell detectado `k`.
@@ -594,9 +630,9 @@ impl Nilo {
         let term = self.eff.terminal.clone();
         let missing = |n: &str| Err::<(), String>(fmt(t!("{} não encontrado", "{} not found"), &[&n]));
         let job: Box<dyn FnOnce() -> Result<(), String> + Send> = match s {
-            dev::Shortcut::Code => match self.eff.vscode.clone() {
-                Some(exe) => Box::new(move || open_exe(&exe, Vec::new())),
-                None => Box::new(move || missing("VS Code")),
+            dev::Shortcut::Editor(k) => match self.eff.editor.clone() {
+                Some(e) => Box::new(move || open_exe(&e.exe, Vec::new())),
+                None => Box::new(move || missing(k.name())),
             },
             // Perfil padrão do WT.
             dev::Shortcut::Terminal => Box::new(move || open_terminal(&term, &Run::default())),
@@ -605,15 +641,19 @@ impl Nilo {
                 Box::new(move || open_terminal(&term, &r))
             }
             dev::Shortcut::Shell(ShellKind::Msys2) => match self.shell_exe(ShellKind::Msys2) {
-                Some(m) => Box::new(move || actions::open_mintty(&m)),
+                Some(m) => Box::new(move || actions::open_mintty(&m, false)),
                 None => Box::new(move || missing("MSYS2")),
+            },
+            dev::Shortcut::Shell(ShellKind::Cygwin) => match self.shell_exe(ShellKind::Cygwin) {
+                Some(m) => Box::new(move || actions::open_mintty(&m, true)),
+                None => Box::new(move || missing("Cygwin")),
             },
             // O Git Bash abre a própria janela.
             dev::Shortcut::Shell(ShellKind::GitBash) => match self.shell_exe(ShellKind::GitBash) {
                 Some(g) => Box::new(move || open_exe(&g, vec!["--cd-to-home".into()])),
                 None => Box::new(move || missing("Git Bash")),
             },
-            dev::Shortcut::Shell(k) => match self.shell_exe(k) {
+            dev::Shortcut::Shell(k @ (ShellKind::Pwsh | ShellKind::WindowsPowerShell)) => match self.shell_exe(k) {
                 Some(exe) => {
                     let r = Run { exe: Some(exe), dir: frog_devland_win::system::user_profile().map(std::path::Path::to_path_buf), ..Run::default() };
                     Box::new(move || open_terminal(&term, &r))
@@ -725,7 +765,7 @@ impl Nilo {
         self.hold.is_some()
             || self.tab_at.is_some()
             || match self.tab {
-                Tab::General => false,
+                Tab::General => self.updates.state == updates::State::Restarting,
                 Tab::Dev => wsl_busy || self.dev.busy() || ((self.dev.sub == dev::Sub::Windows || !self.eff.wsl) && self.android.busy()),
                 Tab::Options => self.options.saving,
                 Tab::Cleanup => self.cleanup.busy() || self.android.loading(),
@@ -811,7 +851,7 @@ impl Nilo {
                 self.env_loading = false;
                 self.options.distros = e.distros.iter().map(|d| d.name.clone()).collect();
                 self.env = Some(*e);
-                // Redetectou (o Docker Desktop pode ter aberto): o do Windows parado tenta de novo.
+                // Redetectou (o motor pode ter aberto): o do Windows parado tenta de novo.
                 self.unpark_docker();
                 return self.rederive();
             }
@@ -823,7 +863,7 @@ impl Nilo {
                 self.launch_error = r.err().map(|e| e.chars().filter(|c| !c.is_control()).take(160).collect());
             }
             // O app intercepta antes (abre o assistente).
-            Msg::OpenSetup => {}
+            Msg::OpenSetup | Msg::Update(_) => {}
             Msg::HoldStart(t) if self.hold.is_none() && self.can_hold(&t) => {
                 let now = Instant::now();
                 self.now = now;
@@ -959,6 +999,8 @@ impl Nilo {
             Target::Process(pid) => self.ports.as_ref().is_some_and(|v| v.iter().any(|p| p.pid == *pid && !is_wsl_port(p))),
             Target::Emulator(serial) => self.android.running.iter().any(|r| r.serial.as_deref() == Some(serial.as_str()) && r.booted && self.android.op(&r.name).is_none()),
             Target::Caches => self.cleanup.job.is_none(),
+            // Só depois de medido: a medição em curso traria de volta o tamanho de antes.
+            Target::Pack(i) => self.cleanup.job.is_none() && self.cleanup.packs.as_ref().is_some_and(|v| v.iter().any(|(x, b)| x == i && b.is_some())),
             Target::Prune => self.cleanup.job.is_none() && self.docker_ready() && matches!(self.cleanup.docker, Some(Ok(_))),
             Target::Wipe(n) => self.cleanup.job.is_none() && self.avd_dir(n).is_some() && !self.android.running.iter().any(|r| &r.name == n) && self.android.op(n).is_none(),
             Target::Group(n) => self.procs.find(n).is_some() && !procs::is_critical(n),
@@ -1075,6 +1117,7 @@ impl Nilo {
                     return self.procs.service_action(n, false).map(Msg::Procs);
                 }
             }
+            Target::Pack(i) => return self.cleanup.run(cleanup::Job::Pack(i), None, None).map(Msg::Cleanup),
             Target::Caches => return self.cleanup.run(cleanup::Job::Caches, None, None).map(Msg::Cleanup),
             Target::Prune => {
                 if let Some(cmd) = self.docker_cmd().cloned() {
@@ -1215,9 +1258,15 @@ fn escape(e: iced::Event, _: iced::event::Status, _: iced::window::Id) -> Option
     use iced::keyboard::{Event as K, Key, key::Named};
     matches!(e, iced::Event::Keyboard(K::KeyPressed { key: Key::Named(Named::Escape), .. })).then_some(Msg::Procs(procs::Msg::SearchEnd))
 }
-/// Porta vinda do WSL (repasse do `wslrelay`) ou do Docker Desktop: não dá para encerrar pelo Windows.
+/// Porta vinda do WSL (repasse do `wslrelay`) ou do motor de containers (Docker Desktop, Rancher, Podman): encerrar o
+/// repasse derrubaria a rede dele.
 pub(crate) fn is_wsl_port(p: &Port) -> bool {
-    ["wslrelay.exe", "com.docker.backend.exe", "vmmemWSL"].iter().any(|n| p.name.eq_ignore_ascii_case(n))
+    p.name.eq_ignore_ascii_case("wslrelay.exe") || p.name.eq_ignore_ascii_case("vmmemWSL") || is_engine_relay(&p.name)
+}
+
+/// Repasse de portas de um motor de containers do Windows.
+fn is_engine_relay(name: &str) -> bool {
+    ["com.docker.backend.exe", "host-switch.exe", "gvproxy.exe", "win-sshproxy.exe"].iter().any(|n| name.eq_ignore_ascii_case(n))
 }
 
 /// Portas lidas a cada N coletas (5 s).
@@ -1566,7 +1615,7 @@ mod tests {
 
     #[test]
     fn compute_adapts_to_the_machine() {
-        use frog_devland_env::Env;
+        use frog_devland_env::{Engine, Env};
         let raw = Cfg { distro: "Ubuntu".into(), projects: r"C:\p".into(), projects_wsl: "/mnt/c/p".into(), ..Cfg::default() };
         // Sem distro escrita, o WSL só entra depois da detecção.
         assert!(!compute(&Cfg { distro: String::new(), ..raw.clone() }, None).1.wsl);
@@ -1574,9 +1623,9 @@ mod tests {
         let (_, e) = compute(&raw, None);
         assert!(e.wsl && e.docker == Backend::Wsl && matches!(e.terminal, Terminal::Wt(_)));
         // Sem distro: nada do WSL; Docker do Windows direto; sem WT, console e PowerShell.
-        let env = Env { docker_windows: Some(PathBuf::from(r"C:\D\docker.exe")), ..Env::default() };
+        let env = Env { containers: Some((Engine::Docker, PathBuf::from(r"C:\D\docker.exe"))), ..Env::default() };
         let (c, e) = compute(&raw, Some(&env));
-        assert!(!e.wsl && matches!(e.docker, Backend::Windows(_)) && e.terminal == Terminal::Console);
+        assert!(!e.wsl && matches!(e.docker, Backend::Windows(..)) && e.terminal == Terminal::Console);
         assert!(c.projects_wsl.is_empty(), "sem o lado WSL");
         assert!(e.docker_cmd.as_ref().is_some_and(|c| !c.is_wsl()));
         assert!(!e.shortcuts.contains(&dev::Shortcut::Terminal), "sem WT, sem o botão Terminal");
@@ -1595,6 +1644,17 @@ mod tests {
         let has_git = |e: &Env| compute(&raw, Some(e)).1.shortcuts.contains(&dev::Shortcut::Shell(ShellKind::GitBash));
         assert!(has_git(&sh(&[ShellKind::GitBash])));
         assert!(!has_git(&sh(&[ShellKind::GitBash, ShellKind::Msys2])));
+        assert_eq!(compute(&raw, Some(&sh(&[ShellKind::GitBash, ShellKind::Cygwin]))).1.shortcuts, [dev::Shortcut::Shell(ShellKind::GitBash), dev::Shortcut::Shell(ShellKind::Cygwin)], "o Cygwin não tira o Git Bash");
+        // Editor: o escolhido se existir; senão, o 1º. O `vscode` da config vale como VS Code.
+        let ed = |k| Editor { kind: k, exe: PathBuf::from(r"C:\e.exe") };
+        let env = Env { editors: vec![ed(EditorKind::VsCode), ed(EditorKind::JetBrains(0))], ..Env::default() };
+        let pick = |raw: &Cfg, env: &Env| compute(raw, Some(env)).1.editor.map(|e| e.kind.key());
+        assert_eq!(pick(&Cfg { editor: "idea".into(), ..raw.clone() }, &env), Some("idea"));
+        assert_eq!(pick(&Cfg { editor: "rider".into(), ..raw.clone() }, &env), Some("vscode"));
+        assert_eq!(pick(&raw, &Env::default()), None);
+        assert_eq!(pick(&Cfg { vscode: r"D:\Code.exe".into(), ..raw.clone() }, &Env::default()), Some("vscode"));
+        assert!(frog_devland_config::EDITOR_VALUES[1..].iter().all(|k| EditorKind::from_key(k).is_some()) && frog_devland_config::EDITOR_VALUES.len() == 3 + frog_devland_env::JETBRAINS.len());
+        let env = Env { distros: vec![distro("Debian", 1, true)], ..Env::default() };
         // `\\wsl.localhost` sem WSL: a pasta não vale (tocá-la ligaria o WSL).
         let unc = Cfg { wsl: "off".into(), projects: r"\\wsl.localhost\Ubuntu\home\eu".into(), ..Cfg::default() };
         assert!(compute(&unc, Some(&env)).0.projects.is_empty());
@@ -1602,10 +1662,11 @@ mod tests {
 
     #[test]
     fn ports_of_docker_desktop_say_docker() {
-        assert_eq!(port_owner("com.docker.backend.exe", true, true), "Docker");
-        assert_eq!(port_owner("wslrelay.exe", true, true), "WSL", "com WSL, o repasse é do WSL");
-        assert_eq!(port_owner("wslrelay.exe", true, false), "Docker", "sem WSL, só o motor do Docker Desktop");
-        assert_eq!(port_owner("com.docker.backend.exe", false, true), "WSL");
+        let d = Some("Docker");
+        assert_eq!(port_owner("com.docker.backend.exe", d, true), "Docker");
+        assert_eq!(port_owner("wslrelay.exe", d, true), "WSL", "com WSL, o repasse é do WSL");
+        assert_eq!(port_owner("wslrelay.exe", d, false), "Docker", "sem WSL, só o motor do Docker Desktop");
+        assert_eq!(port_owner("com.docker.backend.exe", None, true), "WSL");
     }
 
     #[test]
@@ -1635,7 +1696,7 @@ mod tests {
     #[test]
     fn docker_do_windows_parado_espera() {
         let mut n = Nilo::default();
-        let _ = n.update(Msg::Env(Box::new(frog_devland_env::Env { docker_windows: Some(PathBuf::from(r"C:\D\docker.exe")), ..Default::default() })));
+        let _ = n.update(Msg::Env(Box::new(frog_devland_env::Env { containers: Some((frog_devland_env::Engine::Docker, PathBuf::from(r"C:\D\docker.exe"))), ..Default::default() })));
         let _ = n.update(Msg::Docker(docker::Msg::Listed(Err(docker::Error::Down))));
         assert!(n.docker_parked(), "voltar a ficar visível não relista");
         let _ = n.update(Msg::Tab(Tab::Docker));

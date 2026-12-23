@@ -149,7 +149,7 @@ pub struct Target {
 
 /// `frog-statusline.exe` ao lado do app, num caminho que pode ir no comando.
 pub fn exe() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(claude_status::EXE);
+    let exe = frog_devland_win::app::exe().map_err(|e| e.to_string())?.with_file_name(claude_status::EXE);
     if !exe.is_file() {
         return Err(fmt(t!("{} não encontrado ao lado do Frog Devland", "{} not found next to Frog Devland"), &[&claude_status::EXE]));
     }

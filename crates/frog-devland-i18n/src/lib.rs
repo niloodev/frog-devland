@@ -64,6 +64,19 @@ pub fn pick(pt: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+/// Texto que vai ao modelo (MCP, persona, skills): `m!("português", "english")`. Só estes dois: o pseudo-idioma é da tela.
+#[macro_export]
+macro_rules! m {
+    ($pt:expr, $en:expr $(,)?) => {
+        $crate::for_model($crate::lang(), $pt, $en)
+    };
+}
+
+/// O texto para o modelo no idioma `l` (inglês só com a interface em inglês). Puro.
+pub fn for_model(l: Lang, pt: &'static str, en: &'static str) -> &'static str {
+    if l == Lang::En { en } else { pt }
+}
+
 /// Pseudo-tradução de `s`, guardada (cada texto é alongado uma vez só).
 fn pseudo(s: &'static str) -> &'static str {
     use std::collections::HashMap;

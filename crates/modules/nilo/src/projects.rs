@@ -35,7 +35,7 @@ pub struct Entry {
 /// Como abrir uma pasta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opener {
-    /// VS Code (WSL: Remote-WSL).
+    /// O editor padrão (VS Code no WSL: Remote-WSL).
     Code,
     /// Windows Terminal na pasta.
     Terminal,
@@ -62,7 +62,7 @@ pub enum Msg {
     Open(Opener, Option<usize>),
     /// Reler.
     Refresh,
-    /// Terminal/VS Code abriu (ou o erro, mostrado no painel).
+    /// Terminal/editor abriu (ou o erro, mostrado no painel).
     Opened(Result<(), String>),
 }
 
@@ -73,8 +73,8 @@ pub struct Openers {
     pub term: Terminal,
     /// 1º PowerShell detectado (terminal do lado Windows sem o WT).
     pub shell: Option<PathBuf>,
-    /// `Code.exe` (config ou detectado).
-    pub vscode: Option<PathBuf>,
+    /// O editor padrão.
+    pub editor: Option<frog_devland_env::Editor>,
 }
 
 /// Lista da pasta atual.
@@ -106,7 +106,7 @@ pub struct Projects {
     shown: Option<(Side, Vec<String>)>,
     /// Linha sob o mouse.
     pub hover: Option<usize>,
-    /// Erro ao abrir o terminal/VS Code (até a próxima ação).
+    /// Erro ao abrir o terminal/editor (até a próxima ação).
     pub open_error: Option<String>,
 }
 
@@ -392,7 +392,7 @@ pub(crate) fn terminal_run(cfg: &frog_devland_config::Nilo, o: &Openers, side: S
     }
 }
 
-/// Abre a pasta (VS Code, Terminal ou Explorer); terminal e VS Code devolvem o resultado.
+/// Abre a pasta (editor, Terminal ou Explorer); terminal e editor devolvem o resultado.
 fn open_dir(cfg: &frog_devland_config::Nilo, o: &Openers, how: Opener, side: Side, segs: &[String]) -> Task<Msg> {
     match how {
         Opener::Explorer => {
@@ -407,9 +407,11 @@ fn open_dir(cfg: &frog_devland_config::Nilo, o: &Openers, how: Opener, side: Sid
             Err(e) => Task::done(Msg::Opened(Err(e))),
         },
         Opener::Code => {
-            let Some(exe) = o.vscode.clone() else { return Task::done(Msg::Opened(Err(t!("VS Code não encontrado", "VS Code not found").into()))) };
-            let args = match linux_target(cfg, side, segs) {
+            let Some(e) = o.editor.clone() else { return Task::done(Msg::Opened(Err(t!("Nenhum editor encontrado", "No editor found").into()))) };
+            let exe = e.exe;
+            let args = match linux_target(cfg, side, segs).filter(|_| e.kind.is_vscode()) {
                 Some((distro, linux)) => vec!["--folder-uri".into(), wsl_uri(&distro, &linux)],
+                // As IDEs do JetBrains abrem a pasta do WSL pelo `\\wsl.localhost`.
                 None => vec![win_path(cfg, side, segs).to_string_lossy().into_owned()],
             };
             actions::bg(move || Msg::Opened(actions::open_exe(&exe, args)))
@@ -445,7 +447,7 @@ mod tests {
     }
 
     fn openers(term: Terminal) -> Openers {
-        Openers { term, shell: Some(PathBuf::from(r"C:\PS\pwsh.exe")), vscode: None }
+        Openers { term, shell: Some(PathBuf::from(r"C:\PS\pwsh.exe")), editor: None }
     }
 
     #[test]

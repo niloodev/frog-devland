@@ -6,17 +6,18 @@
 //!   `persona.md` e `mcp.json`. Fora do cwd e **sempre regravados**: o modelo não pode plantar um hook ou
 //!   uma permissão (as regras `deny` também proíbem editar `.claude/` e a própria config).
 
-use frog_devland_i18n::{fmt, t};
+use frog_devland_i18n::{Lang, fmt, for_model, t};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const CLAUDE_MD: &str = include_str!("../home/lar/CLAUDE.md");
-const DIARIO: &str = include_str!("../home/lar/.claude/skills/diario/SKILL.md");
-const AGORA: &str = include_str!("../home/lar/memoria/agora.md");
-const DIARIO_LEIA: &str = include_str!("../home/lar/memoria/diario/LEIA.md");
+/// (português, inglês) de cada texto do lar.
+const CLAUDE_MD: [&str; 2] = [include_str!("../home/lar/CLAUDE.md"), include_str!("../home/lar/CLAUDE.en.md")];
+const DIARIO: [&str; 2] = [include_str!("../home/lar/.claude/skills/diario/SKILL.md"), include_str!("../home/lar/.claude/skills/diario/SKILL.en.md")];
+const AGORA: [&str; 2] = [include_str!("../home/lar/memoria/agora.md"), include_str!("../home/lar/memoria/agora.en.md")];
+const DIARIO_LEIA: [&str; 2] = [include_str!("../home/lar/memoria/diario/LEIA.md"), include_str!("../home/lar/memoria/diario/LEIA.en.md")];
 /// A personalidade (vai por `--append-system-prompt-file`).
-pub const PERSONA: &str = include_str!("../home/app/persona.md");
+const PERSONA: [&str; 2] = [include_str!("../home/app/persona.md"), include_str!("../home/app/persona.en.md")];
 const SETTINGS: &str = include_str!("../home/app/settings.json");
 const MCP: &str = include_str!("../home/app/mcp.json");
 /// Marcador de que o lar é do Wooglet (e registro do que o app instalou).
@@ -26,6 +27,8 @@ const LEGACY: [&str; 3] = [r".claude\settings.json", ".mcp.json", "persona.md"];
 
 /// O que o modelo precisa desta máquina.
 pub struct Params<'a> {
+    /// Idioma do que vai ao modelo (vale na próxima sessão).
+    pub lang: Lang,
     /// `frog-swamp-hook.exe` (hooks de memória); `None` se não estiver ao lado do app.
     pub hook: Option<&'a Path>,
     /// `frog-statusline.exe`, se estiver ao lado do app (a Claude Land também vê o uso do Wooglet).
@@ -110,6 +113,11 @@ fn settings(p: &Params, lar: &Path, app: &Path) -> Result<String, String> {
     replace_strings(&mut v, "mcp__frog-devland__", &format!("mcp__{}__", frog_devland_win::app::app_name()));
     match p.hook {
         Some(h) => {
+            // Em português o comando é o de sempre; em inglês o idioma vai no fim.
+            if p.lang == Lang::En {
+                replace_strings(&mut v, "session-start __LAR__", "session-start __LAR__ en");
+                replace_strings(&mut v, "__HOOK__ pre-compact", "__HOOK__ pre-compact en");
+            }
             replace_strings(&mut v, "__HOOK__", &quoted(h)?);
             replace_strings(&mut v, "__LAR__", &quoted(lar)?);
         }
@@ -142,12 +150,13 @@ fn settings(p: &Params, lar: &Path, app: &Path) -> Result<String, String> {
 
 fn lar_files(p: &Params) -> Vec<(&'static str, String, Kind)> {
     let notes = p.notes.join("NOTAS.md");
+    let text = |x: [&'static str; 2]| for_model(p.lang, x[0], x[1]);
     vec![
-        ("CLAUDE.md", CLAUDE_MD.replace("__NOTAS__", &notes.display().to_string()).replace("__BACKUPS__", &p.notes.display().to_string()), Kind::Managed),
-        (r".claude\skills\diario\SKILL.md", DIARIO.to_string(), Kind::Managed),
-        (r".claude\skills\limpeza-pc\SKILL.md", nilo::limpeza::SKILL.to_string(), Kind::Managed),
-        (r"memoria\agora.md", AGORA.to_string(), Kind::Seed),
-        (r"memoria\diario\LEIA.md", DIARIO_LEIA.to_string(), Kind::Seed),
+        ("CLAUDE.md", text(CLAUDE_MD).replace("__NOTAS__", &notes.display().to_string()).replace("__BACKUPS__", &p.notes.display().to_string()), Kind::Managed),
+        (r".claude\skills\diario\SKILL.md", text(DIARIO).to_string(), Kind::Managed),
+        (r".claude\skills\limpeza-pc\SKILL.md", nilo::limpeza::skill(p.lang).to_string(), Kind::Managed),
+        (r"memoria\agora.md", text(AGORA).to_string(), Kind::Seed),
+        (r"memoria\diario\LEIA.md", text(DIARIO_LEIA).to_string(), Kind::Seed),
     ]
 }
 
@@ -275,7 +284,7 @@ pub fn install(root: &Path, app: &Path, p: &Params) -> Result<Report, String> {
 
     // Config do app: sempre a do repo.
     let app_base = std::fs::canonicalize(app).map_err(|e| format!("{}: {e}", app.display()))?;
-    let mut app_files = vec![("settings.json", settings(p, root, app)?), ("persona.md", PERSONA.to_string())];
+    let mut app_files = vec![("settings.json", settings(p, root, app)?), ("persona.md", for_model(p.lang, PERSONA[0], PERSONA[1]).to_string())];
     match p.mcp_port {
         Some(port) => app_files.push(("mcp.json", mcp_json(port, frog_devland_win::app::app_name(), p.mcp_token))),
         None => {
@@ -359,7 +368,7 @@ mod tests {
         let base = tmp("a");
         let (root, app, notes) = (base.join("swamp"), base.join("app"), base.join("notas"));
         let hook = Path::new(r"C:\Program Files\Frog Devland\frog-swamp-hook.exe");
-        let mut p = Params { hook: Some(hook), statusline: None, mcp_port: Some(7457), mcp_token: "", notes: &notes };
+        let mut p = Params { lang: Lang::PtBr, hook: Some(hook), statusline: None, mcp_port: Some(7457), mcp_token: "", notes: &notes };
         let r = install(&root, &app, &p).unwrap();
         assert!(r.written.iter().any(|f| f == "CLAUDE.md"));
         let s = std::fs::read_to_string(app.join("settings.json")).unwrap();
@@ -379,6 +388,19 @@ mod tests {
         assert_eq!(server["headers"]["Authorization"], "Bearer abcdefghijklmnop_-12");
         assert_eq!(server["url"], "http://127.0.0.1:7457/mcp");
         p.mcp_token = "";
+        // Outro idioma: tudo o que ninguém editou troca, a memória fica; e volta igual.
+        let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap();
+        let (pt, agora) = (read("CLAUDE.md"), read(r"memoria\agora.md"));
+        p.lang = Lang::En;
+        assert_eq!(install(&root, &app, &p).unwrap().kept, Vec::<String>::new());
+        assert!(read("CLAUDE.md").starts_with("# ") && read("CLAUDE.md") != pt && read(r"memoria\agora.md") == agora);
+        assert_eq!(std::fs::read_to_string(app.join("persona.md")).unwrap(), PERSONA[1]);
+        let en = std::fs::read_to_string(app.join("settings.json")).unwrap();
+        assert!(en.contains("pre-compact en\"") && en.contains(r#"\" en""#), "{en}");
+        p.lang = Lang::PtBr;
+        install(&root, &app, &p).unwrap();
+        assert_eq!(read("CLAUDE.md"), pt);
+        assert_eq!(std::fs::read_to_string(app.join("settings.json")).unwrap(), s, "em português, igual ao de sempre");
         // O usuário edita o CLAUDE.md e a memória; o modelo (ou alguém) mexe na config do app.
         std::fs::write(root.join("CLAUDE.md"), "minhas regras").unwrap();
         std::fs::write(root.join(r"memoria\agora.md"), "minhas pendências").unwrap();
@@ -443,7 +465,7 @@ mod tests {
         let (root, app, notes) = (base.join("swamp"), base.join("app"), base.join("notas"));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("meu.txt"), "x").unwrap();
-        let p = Params { hook: None, statusline: None, mcp_port: None, mcp_token: "", notes: &notes };
+        let p = Params { lang: Lang::PtBr, hook: None, statusline: None, mcp_port: None, mcp_token: "", notes: &notes };
         assert!(install(&root, &app, &p).unwrap_err().contains("não é do Wooglet"));
         let evil = Path::new(r"C:\x$(calc)\frog-swamp-hook.exe");
         assert!(quoted(evil).is_err());

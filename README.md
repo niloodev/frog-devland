@@ -23,13 +23,13 @@
 - A **Dev island** that lives on the desktop (it doesn't replace the taskbar), with a side rail of tabs:
   - **General**: CPU / GPU / memory, and listening ports (including Docker's) with hold-to-stop.
   - **Development**: WSL (state, memory use vs. limit, virtual disk usage and compaction, distro tools) and Windows (shells, Android Studio and emulators, tool versions, environment variables).
-  - **Docker**: containers grouped by compose project, start / restart / logs / hold-to-stop, driven by `docker events` (no polling). Works with Docker on Windows (Docker Desktop) or inside a WSL distro.
+  - **Docker**: containers grouped by compose project, start / restart / logs / hold-to-stop, driven by `docker events` (no polling). Works with Docker, Podman or Rancher Desktop on Windows, or Docker inside a WSL distro.
   - **Projects**: one or two project folders (Windows and/or WSL), with git branch.
   - **Processes**: apps, processes and services.
-  - **Cleanup**: system drive space, known caches, Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
+  - **Cleanup**: system drive space, known caches, package caches (npm, pnpm, Gradle, NuGet, cargo), Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - A **Task Land island**: kanban boards (multiple boards, drag-and-drop, Markdown descriptions with pasted images, labels, priority, due dates, checklists, short task keys like `F-12`, archiving done tasks to Markdown files).
-- An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code and Codex), with pinning and "Resume" in a terminal.
+- An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code, Codex, Copilot CLI and opencode), with pinning and "Resume" in a terminal.
 - A **Swamp Land island**: Wooglet, a pixel frog that fronts a headless Claude Code session (approvals, questions, plan mode, queue, daily memory).
 - A **setup assistant** on first run: language, what it found on your machine, project folders, AI agents and islands. Nothing is written until you press Apply.
 - A **12 × 8 grid** for the islands. Resize by dragging an edge, or press **Win+Shift+G** for layout mode; **Win+Shift+D** brings the islands to the front.
@@ -43,7 +43,7 @@
 1. Download `frog-devland-<version>-windows-x64.zip` from the [latest release](https://github.com/niloodev/frog-devland/releases/latest) (check it against `SHA256SUMS.txt` if you like).
 2. Extract the four files (`frog-devland.exe`, `frog-statusline.exe`, `frog-swamp-hook.exe`, `frog-mcp-bridge.exe`) into a folder of your own, e.g. `%LOCALAPPDATA%\Programs\frog-devland\`, and keep them together. They are unsigned, so SmartScreen may ask for confirmation on the first run.
 3. Run `frog-devland.exe`: the setup assistant opens. You can run it again any time from **Dev › Options › Review settings**, which also has **Repair integrations**, **Remove integrations** and **Export diagnostics**.
-4. To update, close the app and replace the four files; your settings in `%APPDATA%\frog-devland` stay. Optionally the app can tell you when a new version is out (off by default).
+4. **Updates** (off by default; choose in the assistant or in **Dev › Options › General**): *Notify* tells you and downloads only when you ask; *Automatic* downloads the new version from GitHub, checks its signature and asks to restart (if you don't click, it switches next time the app opens). If the new version doesn't open, the previous one comes back. By hand: close the app and replace the four files. Your settings in `%APPDATA%\frog-devland` always stay.
 
 ## Your setup
 
@@ -51,11 +51,12 @@
 |---|---|
 | Windows 11 x64 | Officially supported. Windows 10 works on a best-effort basis. |
 | WSL 2 (optional) | Any distro (the default one is picked). Without WSL, the WSL parts stay hidden. |
-| Docker (optional) | Docker Desktop (or any `docker.exe`) on Windows, or Docker Engine inside a WSL distro. `auto` prefers the Windows one. |
+| Containers (optional) | Docker Desktop, Podman or Rancher Desktop on Windows, or Docker Engine inside a WSL distro. `auto` prefers `docker.exe` on Windows, then Docker in WSL, then Podman or nerdctl. |
 | Windows Terminal (optional) | Without it, terminals open in a regular console window. |
-| Shells | PowerShell 7 / Windows PowerShell, Git Bash and MSYS2 are detected. |
+| Shells | PowerShell 7 / Windows PowerShell, Git Bash, MSYS2 and Cygwin are detected. |
+| Editor (optional) | VS Code, VS Code Insiders or a JetBrains IDE; pick the default in Options. |
 | Android SDK (optional) | Emulators and Android Studio. |
-| Claude Code / Codex (optional) | See [AI agents](#ai-agents). |
+| AI agents (optional) | Claude Code, Codex, Copilot CLI, Antigravity, opencode. See [AI agents](#ai-agents). |
 
 ## AI agents
 
@@ -64,15 +65,24 @@
 | Detected | `claude.exe` (PATH, native installer, WinGet, MSYS2 home) | `codex.exe` (PATH, WinGet, the npm package's binary) |
 | MCP registration | `claude mcp add` (with the token header) | `codex mcp add` (token in `~/.codex/config.toml`) |
 | `/tarefas` skill | `~/.claude/skills` | `~/.agents/skills` |
-| Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows sessions only) |
+| Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows and WSL) |
 | Resume a session | `claude --resume <id>` | `codex resume <id>` |
-| Wooglet (Swamp Land) | yes | planned |
+| Wooglet (Swamp Land) | yes | no |
 
-Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking. The app doesn't register it for you: inside WSL, run e.g. `claude mcp add frog-devland -- /mnt/c/<app folder>/frog-mcp-bridge.exe`.
+Also on Windows (from WinGet, their installer or npm):
+
+| | Copilot CLI | Antigravity (`agy`) | opencode |
+|---|---|---|---|
+| MCP registration | yes | yes | yes |
+| `/tarefas` skill | `~/.agents/skills`, one copy shared with Codex | same | same |
+| Sessions and Resume in Agent Land | yes | no (it only lists them after sign-in) | yes |
+| Limits | no | no | no |
+
+Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking. The setup assistant (Options › Review settings › AI agents) registers it in the Claude Code and Codex installed in the distro, while it is running.
 
 ## Configuration
 
-- `%APPDATA%\frog-devland\config.toml` and `theme.toml` (hot-reloaded). Format v2: `[dev]`, `[agents]`, `[swamp]` (`home` must be inside your user folder), `[mcp]`, `language` (`auto`, `pt-BR` or `en`), `updates`.
+- `%APPDATA%\frog-devland\config.toml` and `theme.toml` (hot-reloaded). Format v2: `[dev]`, `[agents]`, `[swamp]` (`home` must be inside your user folder), `[mcp]`, `language` (`auto`, `pt-BR` or `en`), `updates` and `auto_update`.
 - Unknown keys or values only produce a warning in the log, so newer configs keep working.
 - **Upgrading from 0.7.x**: your config is migrated once (values and comments kept) and saved as `config.toml.antes-v1`. To go back to 0.7.x, restore that file.
 - Logs: `%LOCALAPPDATA%\frog-devland\frog-devland.log`.

@@ -1,6 +1,6 @@
 //! A tela do assistente: cabeçalho fixo (título do passo + "Passo 2 de 6"), conteúdo em cartões que rola,
 //! rodapé fixo ("Pular" à esquerda; "Voltar" e o primário à direita). Só tokens de `frog-devland-ui`.
-use crate::plan::{DOCKER, ISLANDS, LANGS, MONITORS, TERMINAL};
+use crate::plan::{DOCKER, ISLANDS, LANGS, MONITORS, TERMINAL, WslState};
 use crate::{Maint, Mode, Msg, Setup, Side, Step};
 use agents::Kind;
 use frog_devland_i18n::{fmt, lang, t, Lang};
@@ -86,7 +86,7 @@ fn footer<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
     if s.step > 0 && !s.busy {
         r = r.push(kit::action(l, icons::ARROW_LEFT, t!("Voltar", "Back"), Some(Msg::Back), false).width(kit::BUTTON_W));
     }
-    let ready = s.env.is_some() && !s.busy;
+    let ready = s.env.is_some() && !s.busy && !(s.current() == Step::Summary && s.reading_wsl());
     r = r.push(kit::action(l, next_icon, primary, ready.then_some(Msg::Next), true).width(kit::BUTTON_WIDE_W));
     container(r).padding([ui::PAD, ui::PAD * 2.0]).width(Length::Fill).into()
 }
@@ -104,8 +104,20 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         panel(
             l,
             icons::REFRESH,
-            t!("Atualizações", "Updates"),
-            vec![row(l, icons::REFRESH, t!("Avisar quando sair versão nova", "Tell me when a new version is out"), t!("Uma consulta ao GitHub quando o app abre; nada é baixado", "One check against GitHub when the app opens; nothing is downloaded"), Some(switch(s.d.updates, Msg::Updates)))],
+            t!("Versões novas", "New versions"),
+            {
+                use frog_devland_config::UpdateMode as U;
+                let sel = U::ALL.iter().position(|m| *m == s.d.updates).unwrap_or(0);
+                // O que cada escolha faz, antes de escolher: só a legenda da atual aparece.
+                let sub = match s.d.updates {
+                    U::Off => t!("O app não procura versões novas", "The app doesn't look for new versions"),
+                    U::Notify => t!("Consulta o GitHub ao abrir e avisa; nada é baixado sem você pedir", "Checks GitHub when the app opens and tells you; nothing is downloaded unless you ask"),
+                    U::Auto => t!("Baixa do GitHub, confere a assinatura e pede para reiniciar; se você não clicar, a troca é na próxima abertura", "Downloads from GitHub, checks the signature and asks to restart; if you don't click, it switches next time the app opens"),
+                };
+                // Cresce com o texto (a do Automático quebra na janela mínima).
+                let note = container(ui::caption(l, sub)).padding(Padding { left: ui::LIST_LEAD + ui::PAD + ui::ROW_PAD, right: ui::ROW_PAD, bottom: ui::GAP, top: 0.0 }).into();
+                vec![seg(kit::segmented(l, &nilo::updates::mode_labels(), sel, Msg::Updates)), note]
+            },
         ),
     ]
 }
@@ -124,16 +136,22 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     } else {
         wsl.push(row(l, icons::TERMINAL, t!("Sem WSL nesta máquina", "No WSL on this machine"), t!("As partes do WSL ficam escondidas", "WSL parts stay hidden"), None));
     }
-    let docker_found = match (&env.docker_windows, env.has_wsl()) {
-        (Some(_), _) => t!("docker.exe no Windows encontrado", "docker.exe found on Windows"),
-        (None, true) => t!("Sem docker.exe no Windows; no WSL, se a distro tiver", "No docker.exe on Windows; in WSL, if the distro has it"),
-        (None, false) => t!("Docker não encontrado", "Docker not found"),
-    };
-    // Só as escolhas que valem nesta máquina (sem WSL não há "WSL"; sem docker.exe, sem "Windows"; sem WT,
-    // sem "Windows Terminal"). A escolhida aparece mesmo assim, para não sumir de baixo da pessoa.
     let wsl_on = env.has_wsl() && s.d.wsl;
+    let docker_found = match (&env.containers, wsl_on) {
+        (Some((e, _)), _) => fmt(t!("{} no Windows encontrado", "{} found on Windows"), &[&e.name()]),
+        (None, true) => t!("Sem Docker no Windows; no WSL, se a distro tiver", "No Docker on Windows; in WSL, if the distro has it").to_owned(),
+        (None, false) => t!("Docker não encontrado", "Docker not found").to_owned(),
+    };
+    let docker_auto = match &env.containers {
+        // O Podman e o nerdctl não passam na frente do Docker da distro.
+        Some((e, _)) if *e != frog_devland_env::Engine::Docker && wsl_on => fmt(t!("Automático usa o Docker do WSL; para o {}, escolha Windows", "Automatic uses Docker in WSL; for {}, choose Windows"), &[&e.name()]),
+        _ if !wsl_on => t!("Automático usa o do Windows, se houver", "Automatic uses the Windows one, if there is one").to_owned(),
+        _ => t!("Automático usa o do Windows se houver; senão, o do WSL", "Automatic prefers the Windows one; otherwise the WSL one").to_owned(),
+    };
+    // Só as escolhas que valem nesta máquina (sem WSL não há "WSL"; sem motor no Windows, sem "Windows"; sem WT,
+    // sem "Windows Terminal"). A escolhida aparece mesmo assim, para não sumir de baixo da pessoa.
     let dvalid = |v: &str| match v {
-        "windows" => env.docker_windows.is_some(),
+        "windows" => env.containers.is_some(),
         "wsl" => wsl_on,
         _ => true,
     };
@@ -146,7 +164,7 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let wt = if env.wt.is_some() { t!("Windows Terminal encontrado", "Windows Terminal found") } else { t!("Sem Windows Terminal: abre no console do Windows", "No Windows Terminal: opens in the Windows console") };
     vec![
         panel(l, icons::TERMINAL, "WSL", wsl),
-        panel(l, icons::PACKAGE, "Docker", vec![row(l, if env.docker_windows.is_some() { icons::CHECK } else { icons::INFO }, docker_found, t!("Automático usa o do Windows se houver; senão, o do WSL", "Automatic prefers the Windows one; otherwise the WSL one"), None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
+        panel(l, icons::PACKAGE, "Docker", vec![row(l, if env.containers.is_some() { icons::CHECK } else { icons::INFO }, docker_found, docker_auto, None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
         panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, if env.wt.is_some() { icons::CHECK } else { icons::INFO }, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, move |j| Msg::Terminal(tidx[j])))]),
     ]
 }
@@ -178,18 +196,20 @@ fn projects<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
 
 fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let Some(env) = &s.env else { return vec![] };
-    let mut out = Vec::new();
+    // Vale para todos: antes dos agentes.
+    let token = row(l, icons::LOCK, t!("Exigir token no MCP", "Require a token on the MCP"), t!("É como os agentes falam com o app. Com token, só os registrados aqui conseguem", "It's how agents talk to the app. With a token, only the ones registered here can"), Some(switch(s.d.token, Msg::Token)));
+    let mut out = vec![panel(l, icons::SERVER, "MCP", vec![token])];
+    let (mut any, mut missing) = (false, Vec::new());
     for k in Kind::ALL {
-        let exe = match k {
-            Kind::Claude => env.claude.as_deref(),
-            Kind::Codex => env.codex.as_deref(),
-        };
-        let rows = match exe {
+        let (exe, rows) = match k.exe(env) {
             Some(p) => {
+                // A pasta de skills de vários: diz com quem é dividida (o interruptor muda junto).
+                let dir = |k: Kind| k.skills_dir(std::path::Path::new("~"));
+                let with: Vec<&str> = Kind::ALL.into_iter().filter(|x| *x != k && x.exe(env).is_some() && dir(*x) == dir(k)).map(Kind::name).collect();
+                let place = if with.is_empty() { dir(k).display().to_string() } else { fmt(t!("{} · vale também para {}", "{} · also applies to {}"), &[&dir(k).display(), &crate::plan::names(&with)]) };
                 let mut rows = vec![
-                    row(l, icons::CHECK, t!("Encontrado", "Found"), p.display(), None),
                     row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
-                    row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), k.skills_dir(std::path::Path::new("~")).display(), Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
+                    row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), place, Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
                 ];
                 // A status line é só do Claude Code.
                 if k == Kind::Claude {
@@ -200,15 +220,62 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                     };
                     rows.push(row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), sub, Some(switch(s.d.statusline, Msg::StatusLine))));
                 }
-                rows
+                (p, rows)
             }
-            None => vec![row(l, icons::INFO, t!("Não encontrado", "Not found"), t!("Instale e volte aqui (Opções › Revisar configuração)", "Install it and come back (Options › Review settings)"), None)],
+            None => {
+                missing.push(k.name());
+                continue;
+            }
         };
-        out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), None, None), rows));
+        any = true;
+        // Onde está o programa: na dica.
+        let found = kit::tip(l, kit::status(l, l.accent, t!("Encontrado", "Found")), exe.to_str().unwrap_or_default());
+        out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), Some(found), None), rows));
     }
-    let token = row(l, icons::LOCK, t!("Exigir token no MCP", "Require a token on the MCP"), t!("Só os agentes registrados aqui conseguem usar", "Only the agents registered here can use it"), Some(switch(s.d.token, Msg::Token)));
-    out.push(panel(l, icons::SERVER, "MCP", vec![token]));
+    if !missing.is_empty() {
+        let title = if !any { t!("Nenhum agente encontrado", "No agent found") } else { t!("Não encontrados", "Not found") };
+        let sub = fmt(t!("{}. Instale e volte aqui (Opções › Configuração › Revisar)", "{}. Install and come back (Options › Setup › Review)"), &[&missing.join(", ")]);
+        let head = if !any { t!("Agentes de IA", "AI agents") } else { t!("Outros agentes", "Other agents") };
+        out.push(panel(l, icons::ROBOT, head, vec![row(l, icons::INFO, title, sub, None)]));
+    }
+    if s.d.wsl && !s.d.distro.is_empty() {
+        out.push(wsl_agents(s, l));
+    }
     out
+}
+
+/// Os agentes de dentro da distro: a ponte do MCP (stdio), um interruptor por agente encontrado.
+fn wsl_agents<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
+    let retry = || Some(kit::action(l, icons::REFRESH, t!("Tentar de novo", "Try again"), Some(Msg::WslRetry), false).width(kit::BUTTON_WIDE_W).into());
+    let warn = |title, sub: String| vec![kit::notice(l, icons::WARNING, title, ui::caption(l, sub).color(l.caution()).into(), retry())];
+    let mut meta = s.d.distro.clone();
+    let rows = match s.wsl_agents.as_ref().map(|w| &w.state) {
+        None => {
+            meta.push_str(t!(" · procurando…", " · searching…"));
+            kit::skeleton_rows(l, 0.0, 2, ui::ROW_H_2 + ui::GAP)
+        }
+        Some(WslState::Off) => warn(t!("A distro está desligada", "The distro is off"), t!("Ligue o WSL e tente de novo (o Frog Devland não liga o WSL sozinho).", "Start WSL and try again (Frog Devland never starts WSL on its own).").into()),
+        Some(WslState::Failed(e)) => warn(t!("Não deu para ler a distro", "Couldn't read the distro"), e.clone()),
+        Some(WslState::Ready { found, .. }) if *found == [false; 2] => {
+            vec![row(l, icons::INFO, t!("Nenhum agente na distro", "No agent in the distro"), t!("Instale o Claude Code ou o Codex nela e tente de novo", "Install Claude Code or Codex in it and try again"), retry())]
+        }
+        Some(WslState::Ready { found, registered, taken }) => Kind::WSL
+            .into_iter()
+            .filter(|k| found[*k as usize])
+            .map(|k| {
+                let i = k as usize;
+                if registered[i] {
+                    return row(l, icons::CHECK, fmt(t!("MCP já registrado no {}", "MCP already registered in {}"), &[&k.name()]), t!("Para tirar: Manutenção › Remover integrações", "To remove it: Maintenance › Remove integrations"), None);
+                }
+                if taken[i] {
+                    return row(l, icons::INFO, fmt(t!("O {} já tem um servidor com o nosso nome", "{} already has a server with our name"), &[&k.name()]), t!("Não é a ponte: fica como está", "It isn't the bridge: left as it is"), None);
+                }
+                let on = Some(switch(s.d.mcp_wsl[i], move |v| Msg::McpWsl(k, v)));
+                row(l, icons::SERVER, fmt(t!("Registrar o MCP no {}", "Register the MCP in {}"), &[&k.name()]), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), on)
+            })
+            .collect(),
+    };
+    kit::panel(l, kit::header(l, icons::TERMINAL, t!("Dentro do WSL", "Inside WSL"), Some(ui::caption(l, meta).color(l.text_secondary()).into()), None), rows)
 }
 
 fn islands<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
@@ -242,36 +309,48 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         return vec![panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), vec![none])];
     }
     // Cada item diz onde grava: fora da pasta do app, só o que a pessoa marcou, com cópia do original.
-    let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, ambiente, pastas e ilhas · config.toml do app", "Language, environment, folders and islands · the app's config.toml"), None)];
+    let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, versões novas, ambiente, pastas e ilhas · config.toml do app", "Language, new versions, environment, folders and islands · the app's config.toml"), None)];
     if s.d.token {
         what.push(row(l, icons::LOCK, t!("Token do MCP", "MCP token"), t!("config.toml do app; vai junto no registro dos agentes", "the app's config.toml; sent along when registering agents"), None));
     }
     if let Some(env) = &s.env {
         for k in Kind::ALL {
-            let found = match k {
-                Kind::Claude => env.claude.is_some(),
-                Kind::Codex => env.codex.is_some(),
-            };
-            if found && s.d.mcp[k as usize] {
+            if k.exe(env).is_some() && s.d.mcp[k as usize] {
                 let file = match k {
                     Kind::Claude => t!("~\\.claude.json, pelo claude mcp add (cópia guardada antes)", "~\\.claude.json, through claude mcp add (copy saved first)"),
                     Kind::Codex => t!("config.toml do Codex, pelo codex mcp add (cópia guardada antes)", "Codex's config.toml, through codex mcp add (copy saved first)"),
+                    Kind::Copilot => t!("mcp-config.json do Copilot, pelo copilot mcp add (cópia guardada antes)", "Copilot's mcp-config.json, through copilot mcp add (copy saved first)"),
+                    Kind::Antigravity => t!("mcp_config.json do Antigravity, pelo agy mcp add (cópia guardada antes)", "Antigravity's mcp_config.json, through agy mcp add (copy saved first)"),
+                    Kind::Opencode => t!("opencode.json (ou .jsonc), pelo opencode mcp add (cópia guardada antes)", "opencode.json (or .jsonc), through opencode mcp add (copy saved first)"),
                 };
                 what.push(row(l, icons::SERVER, fmt(t!("MCP no {}", "MCP in {}"), &[&k.name()]), file, None));
             }
-            if found && s.d.skill[k as usize] {
-                let dir = match k {
-                    Kind::Claude => "~\\.claude\\skills\\tarefas",
-                    Kind::Codex => "~\\.agents\\skills\\tarefas",
-                };
-                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&k.name()]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir]), None));
+            if let Some(who) = crate::plan::skill_for(k, s.d.skill, env) {
+                let dir = k.skills_dir(std::path::Path::new("~")).join("tarefas");
+                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&who]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir.display()]), None));
             }
+        }
+        for k in Kind::WSL.into_iter().filter(|k| s.d.wsl && s.d.mcp_wsl[*k as usize]) {
+            let file = match k {
+                Kind::Claude => t!("~/.claude.json da distro, pelo claude mcp add (cópia guardada antes)", "the distro's ~/.claude.json, through claude mcp add (copy saved first)"),
+                _ => t!("~/.codex/config.toml da distro, pelo codex mcp add (cópia guardada antes)", "the distro's ~/.codex/config.toml, through codex mcp add (copy saved first)"),
+            };
+            what.push(row(l, icons::SERVER, fmt(t!("MCP no {} · {}", "MCP in {} · {}"), &[&k.name(), &s.d.distro]), file, None));
         }
         if s.d.statusline && env.claude.is_some() && !matches!(s.statusline, Some(claude::StatusLine::Ours)) {
             what.push(row(l, icons::GAUGE, t!("Status line do Claude Code", "Claude Code status line"), t!("~\\.claude\\settings.json · a anterior fica guardada para voltar", "~\\.claude\\settings.json · the previous one is kept to restore"), None));
         }
     }
-    vec![panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), what)]
+    if s.reading_wsl() {
+        what.push(row(l, icons::SEARCH, fmt(t!("Procurando agentes na {}…", "Looking for agents in {}…"), &[&s.d.distro]), t!("\"Aplicar\" espera a resposta", "\"Apply\" waits for the answer"), None));
+    }
+    let mut out = Vec::new();
+    // O último "Aplicar" falhou: o motivo em cima, e a lista para tentar de novo.
+    if !s.report.is_empty() {
+        out.push(report(s, l));
+    }
+    out.push(panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), what));
+    out
 }
 
 fn report<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
@@ -307,7 +386,7 @@ fn maintenance<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
             l,
             icons::DELETE,
             t!("Remover integrações", "Remove integrations"),
-            t!("Tira o MCP dos agentes, as skills nossas, a nossa status line e o iniciar com o Windows", "Removes the MCP from agents, our skills, our status line and start with Windows"),
+            t!("Tira o MCP dos agentes (no Windows e no WSL), as skills nossas, a nossa status line e o iniciar com o Windows", "Removes the MCP from agents (on Windows and in WSL), our skills, our status line and start with Windows"),
             Some(remove),
         ),
         row(l, icons::DOC, t!("Exportar diagnóstico", "Export diagnostics"), t!("Ambiente e log, sem nomes nem caminhos pessoais", "Environment and log, without personal names or paths"), Some(act(icons::DOC, t!("Exportar", "Export"), Maint::Diagnostics))),

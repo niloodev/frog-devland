@@ -1,6 +1,6 @@
 [package]
 name = "agents"
-description = "Agentes de IA de terminal (Claude Code, Codex CLI): MCP, skills, instruções e retomar sessão, por agente."
+description = "Agentes de IA de terminal (Claude Code, Codex, Copilot CLI, Antigravity, opencode): MCP, skills, instruções e retomar sessão, por agente."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,9 @@ publish = false
 frog-devland-win.workspace = true
 frog-devland-i18n.workspace = true
 frog-devland-env.workspace = true
+# `preserve_order`: o opencode.json da pessoa volta com as chaves na mesma ordem.
+serde_json = { version = "1", features = ["preserve_order"] }
+serde = { version = "1", features = ["derive"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 
 [lints]
