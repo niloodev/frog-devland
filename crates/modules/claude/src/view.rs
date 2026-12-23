@@ -91,8 +91,8 @@ fn limits_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
                 body.push(kit::notice(
                     l,
                     icons::INFO,
-                    t!("Nenhum agente encontrado", "No agent found"),
-                    ui::caption(l, t!("Os limites do Claude Code e do Codex aparecem aqui.", "Claude Code and Codex limits show up here.")).into(),
+                    t!("Sem limites para mostrar", "No limits to show"),
+                    ui::caption(l, t!("Só o Claude Code e o Codex informam limites.", "Only Claude Code and Codex report limits.")).into(),
                     None,
                 ));
             }
@@ -227,7 +227,7 @@ fn sessions_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
             l,
             icons::INFO,
             t!("Nenhuma sessão ainda", "No sessions yet"),
-            ui::caption(l, t!("As sessões do Claude Code e do Codex aparecem aqui.", "Claude Code and Codex sessions show up here.")).into(),
+            ui::caption(l, t!("As sessões dos seus agentes de IA aparecem aqui.", "Your AI agents' sessions show up here.")).into(),
             None,
         )),
         Some(u) => {
@@ -248,8 +248,8 @@ fn session_row<'a>(l: &Look, s: &'a SessionRow) -> Element<'a, Msg> {
     // Sem título gerado: "Sem título" apagado e o projeto vai para a 2ª linha (desempata sessões iguais).
     let title = if s.title.is_empty() { ui::body(l, t!("Sem título", "Untitled")).color(l.text_secondary()) } else { ui::body(l, s.title.as_str()) };
     let mut parts: Vec<&str> = Vec::new();
-    if s.codex {
-        parts.push("Codex");
+    if s.kind != agents::Kind::Claude {
+        parts.push(s.kind.name());
     }
     if s.wsl {
         parts.push("WSL");

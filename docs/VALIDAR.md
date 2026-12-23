@@ -16,6 +16,7 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Caches de pacotes** (Limpeza): tamanhos batem com o Explorer; segurar num deles apaga só aquele; com o Android Studio aberto, o Gradle é recusado com o motivo.
 - [ ] **Editor padrão**: com mais de um editor, Opções › Pastas › "Abrir projetos com" troca o botão dos Projetos e o atalho.
 - [ ] **Sem máquina para testar**: Podman, Rancher (moby e containerd), Cygwin e JetBrains foram feitos pela documentação e só passaram em teste puro e na captura `podman`. Quem tiver um deles: a aba Docker lista, reage a iniciar/parar, e nada liga o WSL.
+- [ ] **Copilot, Antigravity e opencode**: instalar um (`winget install GitHub.Copilot`, `Google.AntigravityCLI` ou `Anomaly.OpenCode`), entrar na conta e, em Revisar configuração › Agentes de IA, registrar; nele, pedir "liste os quadros da Task Land" e rodar `/tarefas`. As sessões do Copilot e do opencode aparecem na Agent Land (a lista é relida quando a ilha volta à tela, no máximo a cada 5 min) e "Retomar" abre a certa.
 - [ ] **Negar uma ferramenta** ao Wooglet: a linha diz "Você não permitiu".
 
 ## 1.2.3: troca de versão (2026-12-22)

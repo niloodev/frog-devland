@@ -5,12 +5,27 @@ Parte da v1.0.0 (tarefa #194): o app deixa de supor só o Claude Code.
 ## Agentes
 | Antes | Agora |
 |---|---|
-| `claude.exe` procurado em vários lugares de cada ilha; `claude mcp add` nas Opções; `/tarefas` copiada à mão | crate `agents` (`Kind::{Claude, Codex}`): nome, arquivo de instruções (`CLAUDE.md` × `AGENTS.md`), pasta de skills (`~/.claude/skills` × `~/.agents/skills`), `mcp add/remove`, retomar sessão (`--resume <id>` × `resume <id>`); `frog-devland-env` acha os dois exes (PATH, instalador nativo, WinGet, npm e o `~/.local/bin` do MSYS2) |
+| `claude.exe` procurado em vários lugares de cada ilha; `claude mcp add` nas Opções; `/tarefas` copiada à mão | crate `agents` (`Kind`, um por agente): nome, arquivo de instruções (`CLAUDE.md` × `AGENTS.md`), pasta de skills (`~/.claude/skills` × `~/.agents/skills`), `mcp add/remove`, retomar sessão (`--resume <id>` × `resume <id>`); `frog-devland-env` acha os exes (PATH, WinGet; conforme o agente, também instalador, npm e o `~/.local/bin` do MSYS2) |
 
 - Skills que o app instala levam uma marca por idioma (`SKILL_MARKS`). A do usuário com o mesmo nome e, desde a v1.3, a nossa que ele editou nunca são sobrescritas: a nova vai para `SKILL.md.novo` (hash do gravado em `skills.json`).
 - Codex: o `codex.cmd` do npm precisaria de `cmd /c` (proibido); o app usa o `codex.exe` que o pacote traz.
 - Wooglet: na v1.0 só com o Claude Code (o modelo de segurança dele depende de aprovação pelo stdio, `deny` por `--settings` e hooks); o "cérebro" fica atrás de uma interface para o Codex entrar na 1.1.
-- Gemini CLI saiu de cena (jun/2026, virou Antigravity); Copilot, `agy` e opencode entram depois, de preferência por um adaptador ACP.
+- Gemini CLI saiu de cena (jun/2026, virou Antigravity).
+
+### Copilot CLI, Antigravity e opencode (v1.3)
+Um `Kind` por agente, e não um adaptador ACP: registrar MCP, skill e retomar são do CLI de cada um. ACP só como fonte de sessões, onde o CLI não basta. Conferido com os binários reais, sem login.
+
+| | Copilot CLI 1.0.129 | Antigravity (`agy`) 1.6.2 | opencode 2.6.5 |
+|---|---|---|---|
+| MCP | `mcp add`/`remove` | `mcp add`/`remove` | `mcp add --global`; remover = tirar a chave do JSON, com backup |
+| Sessões | `sessions list --json` | **fora**: `session/list` do ACP responde "Authentication required" e `conversations list` não tem JSON | `opencode acp` › `session/list` (o `session list` só mostra o projeto atual e deixa um serviço ligado) |
+| Retomar | `--resume=<id>` | `--conversation <id>` (sem uso enquanto não há lista) | `--session <id>` |
+
+- `~/.agents/skills` é lida pelos três e pelo Codex: uma cópia só da `/tarefas`; uma escolha vale para todos.
+- O VS Code põe no PATH um `copilot.exe` que só chama ou oferece instalar o Copilot CLI (pasta `copilot-shim`): não conta.
+- Risco aceito: o Copilot e o opencode rodam sem clique para listar as sessões, pelo exe achado no PATH. Só com o agente já usado, prazo de 20 s e sem atualização automática.
+- Remover do opencode não regrava arquivo com comentários: a tela diz o que apagar.
+- Os SQLite deles nunca são lidos (formato não documentado). Só no Windows; na distro seguem Claude Code e Codex.
 
 ## Token do MCP
 | Risco | Mitigação |

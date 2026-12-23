@@ -29,7 +29,7 @@
   - **Cleanup**: system drive space, known caches, package caches (pnpm, Gradle, NuGet, cargo), Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - A **Task Land island**: kanban boards (multiple boards, drag-and-drop, Markdown descriptions with pasted images, labels, priority, due dates, checklists, short task keys like `F-12`, archiving done tasks to Markdown files).
-- An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code and Codex), with pinning and "Resume" in a terminal.
+- An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code, Codex, Copilot CLI and opencode), with pinning and "Resume" in a terminal.
 - A **Swamp Land island**: Wooglet, a pixel frog that fronts a headless Claude Code session (approvals, questions, plan mode, queue, daily memory).
 - A **setup assistant** on first run: language, what it found on your machine, project folders, AI agents and islands. Nothing is written until you press Apply.
 - A **12 × 8 grid** for the islands. Resize by dragging an edge, or press **Win+Shift+G** for layout mode; **Win+Shift+D** brings the islands to the front.
@@ -56,7 +56,7 @@
 | Shells | PowerShell 7 / Windows PowerShell, Git Bash, MSYS2 and Cygwin are detected. |
 | Editor (optional) | VS Code, VS Code Insiders or a JetBrains IDE; pick the default in Options. |
 | Android SDK (optional) | Emulators and Android Studio. |
-| Claude Code / Codex (optional) | See [AI agents](#ai-agents). |
+| AI agents (optional) | Claude Code, Codex, Copilot CLI, Antigravity, opencode. See [AI agents](#ai-agents). |
 
 ## AI agents
 
@@ -68,6 +68,15 @@
 | Agent Land | limits through the status line, sessions from transcripts (Windows and WSL) | limits and sessions from its rollout files (Windows and WSL) |
 | Resume a session | `claude --resume <id>` | `codex resume <id>` |
 | Wooglet (Swamp Land) | yes | planned |
+
+Also on Windows (from WinGet, their installer or npm):
+
+| | Copilot CLI | Antigravity (`agy`) | opencode |
+|---|---|---|---|
+| MCP registration | yes | yes | yes |
+| `/tarefas` skill | `~/.agents/skills`, one copy shared with Codex | same | same |
+| Sessions and Resume in Agent Land | yes | no (it only lists them after sign-in) | yes |
+| Limits | no | no | no |
 
 Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bridge.exe` (a stdio bridge started over WSL interop), with no change to WSL networking. The setup assistant (Options › Review settings › AI agents) registers it in the Claude Code and Codex installed in the distro, while it is running.
 

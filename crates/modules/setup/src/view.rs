@@ -197,18 +197,18 @@ fn projects<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
 
 fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let Some(env) = &s.env else { return vec![] };
-    let mut out = Vec::new();
+    let (mut out, mut missing) = (Vec::new(), Vec::new());
     for k in Kind::ALL {
-        let exe = match k {
-            Kind::Claude => env.claude.as_deref(),
-            Kind::Codex => env.codex.as_deref(),
-        };
-        let rows = match exe {
+        let rows = match k.exe(env) {
             Some(p) => {
+                // A pasta de skills de vários: diz com quem é dividida (o interruptor muda junto).
+                let dir = |k: Kind| k.skills_dir(std::path::Path::new("~"));
+                let with: Vec<&str> = Kind::ALL.into_iter().filter(|x| *x != k && x.exe(env).is_some() && dir(*x) == dir(k)).map(Kind::name).collect();
+                let place = if with.is_empty() { dir(k).display().to_string() } else { fmt(t!("{} · vale também para {}", "{} · also applies to {}"), &[&dir(k).display(), &crate::plan::names(&with)]) };
                 let mut rows = vec![
                     row(l, icons::CHECK, t!("Encontrado", "Found"), p.display(), None),
                     row(l, icons::SERVER, t!("Registrar o MCP do Frog Devland", "Register the Frog Devland MCP"), t!("O agente lê o sistema e mexe na Task Land", "The agent reads the system and works on Task Land"), Some(switch(s.d.mcp[k as usize], move |v| Msg::Mcp(k, v)))),
-                    row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), k.skills_dir(std::path::Path::new("~")).display(), Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
+                    row(l, icons::TASKS, t!("Instalar a skill /tarefas", "Install the /tarefas skill"), place, Some(switch(s.d.skill[k as usize], move |v| Msg::Skill(k, v)))),
                 ];
                 // A status line é só do Claude Code.
                 if k == Kind::Claude {
@@ -221,9 +221,18 @@ fn agents_step<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
                 }
                 rows
             }
-            None => vec![row(l, icons::INFO, t!("Não encontrado", "Not found"), t!("Instale e volte aqui (Opções › Revisar configuração)", "Install it and come back (Options › Review settings)"), None)],
+            None => {
+                missing.push(k.name());
+                continue;
+            }
         };
         out.push(kit::panel(l, kit::header(l, icons::ROBOT, k.name(), None, None), rows));
+    }
+    if !missing.is_empty() {
+        let title = if out.is_empty() { t!("Nenhum agente encontrado", "No agent found") } else { t!("Não encontrados", "Not found") };
+        let sub = fmt(t!("{}. Instale e volte aqui (Opções › Configuração › Revisar)", "{}. Install and come back (Options › Setup › Review)"), &[&missing.join(", ")]);
+        let head = if out.is_empty() { t!("Agentes de IA", "AI agents") } else { t!("Outros agentes", "Other agents") };
+        out.push(panel(l, icons::ROBOT, head, vec![row(l, icons::INFO, title, sub, None)]));
     }
     if s.d.wsl && !s.d.distro.is_empty() {
         out.push(wsl_agents(s, l));
@@ -248,7 +257,7 @@ fn wsl_agents<'a>(s: &'a Setup, l: &Look) -> Element<'a, Msg> {
         Some(WslState::Ready { found, .. }) if *found == [false; 2] => {
             vec![row(l, icons::INFO, t!("Nenhum agente na distro", "No agent in the distro"), t!("Instale o Claude Code ou o Codex nela e tente de novo", "Install Claude Code or Codex in it and try again"), retry())]
         }
-        Some(WslState::Ready { found, registered, taken }) => Kind::ALL
+        Some(WslState::Ready { found, registered, taken }) => Kind::WSL
             .into_iter()
             .filter(|k| found[*k as usize])
             .map(|k| {
@@ -304,29 +313,25 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     }
     if let Some(env) = &s.env {
         for k in Kind::ALL {
-            let found = match k {
-                Kind::Claude => env.claude.is_some(),
-                Kind::Codex => env.codex.is_some(),
-            };
-            if found && s.d.mcp[k as usize] {
+            if k.exe(env).is_some() && s.d.mcp[k as usize] {
                 let file = match k {
                     Kind::Claude => t!("~\\.claude.json, pelo claude mcp add (cópia guardada antes)", "~\\.claude.json, through claude mcp add (copy saved first)"),
                     Kind::Codex => t!("config.toml do Codex, pelo codex mcp add (cópia guardada antes)", "Codex's config.toml, through codex mcp add (copy saved first)"),
+                    Kind::Copilot => t!("mcp-config.json do Copilot, pelo copilot mcp add (cópia guardada antes)", "Copilot's mcp-config.json, through copilot mcp add (copy saved first)"),
+                    Kind::Antigravity => t!("mcp_config.json do Antigravity, pelo agy mcp add (cópia guardada antes)", "Antigravity's mcp_config.json, through agy mcp add (copy saved first)"),
+                    Kind::Opencode => t!("opencode.json (ou .jsonc), pelo opencode mcp add (cópia guardada antes)", "opencode.json (or .jsonc), through opencode mcp add (copy saved first)"),
                 };
                 what.push(row(l, icons::SERVER, fmt(t!("MCP no {}", "MCP in {}"), &[&k.name()]), file, None));
             }
-            if found && s.d.skill[k as usize] {
-                let dir = match k {
-                    Kind::Claude => "~\\.claude\\skills\\tarefas",
-                    Kind::Codex => "~\\.agents\\skills\\tarefas",
-                };
-                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&k.name()]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir]), None));
+            if let Some(who) = crate::plan::skill_for(k, s.d.skill, env) {
+                let dir = if k == Kind::Claude { "~\\.claude\\skills\\tarefas" } else { "~\\.agents\\skills\\tarefas" };
+                what.push(row(l, icons::TASKS, fmt(t!("Skill /tarefas no {}", "/tarefas skill in {}"), &[&who]), fmt(t!("{} · uma sua com o mesmo nome nunca é trocada", "{} · one of yours with the same name is never replaced"), &[&dir]), None));
             }
         }
-        for k in Kind::ALL.into_iter().filter(|k| s.d.wsl && s.d.mcp_wsl[*k as usize]) {
+        for k in Kind::WSL.into_iter().filter(|k| s.d.wsl && s.d.mcp_wsl[*k as usize]) {
             let file = match k {
                 Kind::Claude => t!("~/.claude.json da distro, pelo claude mcp add (cópia guardada antes)", "the distro's ~/.claude.json, through claude mcp add (copy saved first)"),
-                Kind::Codex => t!("~/.codex/config.toml da distro, pelo codex mcp add (cópia guardada antes)", "the distro's ~/.codex/config.toml, through codex mcp add (copy saved first)"),
+                _ => t!("~/.codex/config.toml da distro, pelo codex mcp add (cópia guardada antes)", "the distro's ~/.codex/config.toml, through codex mcp add (copy saved first)"),
             };
             what.push(row(l, icons::SERVER, fmt(t!("MCP no {} · {}", "MCP in {} · {}"), &[&k.name(), &s.d.distro]), file, None));
         }

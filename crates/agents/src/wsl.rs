@@ -133,7 +133,7 @@ pub fn resume_script(kind: Kind, id: &str) -> String {
 fn probe_script(bridge: &str) -> String {
     // Sem `IFS`, uma variável sem aspas não é dividida (aspas duplas não passam bem pelo `wsl.exe`).
     let mut s = String::from("IFS=; ");
-    for k in Kind::ALL.map(Kind::id) {
+    for k in Kind::WSL.map(Kind::id) {
         s.push_str(&format!("p={}; [[ -n $p ]] || p=$(type -P {k}); echo {MARK}{k}=$p; [[ -n $p ]] && echo {MARK}{k}-win=$(wslpath -w $(readlink -f $p)); ", known(k)));
     }
     s.push_str(&format!("echo {MARK}claude-dir=$CLAUDE_CONFIG_DIR; echo {MARK}codex-dir=$CODEX_HOME; grep -qs -e CODEX_HOME -e CLAUDE_CONFIG_DIR ~/.bashrc && echo {MARK}env=1; echo {MARK}bridge=$(wslpath -u {bridge}); echo {MARK}end="));
@@ -150,7 +150,7 @@ fn parse_probe(out: &str, distro: &str, home: &Path) -> Option<Probe> {
     let f: BTreeMap<&str, &str> = out.lines().filter_map(|l| l.trim().strip_prefix(MARK)?.split_once('=')).map(|(k, v)| (k, v.trim())).collect();
     f.contains_key("end").then_some(())?;
     let get = |k: &str| f.get(k).copied().filter(|v| !v.is_empty());
-    let exe = Kind::ALL.map(|k| {
+    let exe = Kind::WSL.map(|k| {
         // O do Windows (pelo PATH do interop, ou um link para ele) não conta: gravaria na config de lá.
         let windows = get(&format!("{}-win", k.id())).is_some_and(|w| w.as_bytes().get(1) == Some(&b':'));
         get(k.id()).filter(|p| p.starts_with('/') && !p.starts_with("/mnt/") && !windows && quote(p).is_some()).map(str::to_owned)
@@ -206,7 +206,7 @@ fn entry_in(kind: Kind, text: &str, name: &str) -> Result<Entry, String> {
         servers: BTreeMap<String, Server>,
     }
     let server = match kind {
-        Kind::Claude => serde_json::from_str::<Json>(text).map_err(|e| e.to_string())?.servers.remove(name),
+        Kind::Claude | Kind::Copilot | Kind::Antigravity | Kind::Opencode => serde_json::from_str::<Json>(text).map_err(|e| e.to_string())?.servers.remove(name),
         Kind::Codex => {
             let doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
             doc.get("mcp_servers").and_then(|s| s.get(name)).map(|s| Server {
@@ -231,7 +231,7 @@ pub fn entry(d: &Distro, p: &Probe, kind: Kind, name: &str) -> Result<Entry, Str
 fn add_args(kind: Kind, name: &str, bridge: &[String]) -> Vec<String> {
     let mut a: Vec<String> = match kind {
         Kind::Claude => ["mcp", "add", "--scope", "user", name, "--"].map(str::to_owned).to_vec(),
-        Kind::Codex => ["mcp", "add", name, "--"].map(str::to_owned).to_vec(),
+        _ => ["mcp", "add", name, "--"].map(str::to_owned).to_vec(),
     };
     a.extend_from_slice(bridge);
     a
@@ -312,7 +312,7 @@ pub fn follow_app(d: &Distro, name: &str) -> Result<bool, String> {
     let guess: Vec<String> = frog_devland_win::launch::mnt_path(&exe).into_iter().chain(args).collect();
     let file = |k| if k == Kind::Claude { d.home.join(".claude.json") } else { d.home.join(".codex").join("config.toml") };
     let moved = |k: &Kind| matches!(read(d, &file(*k)).ok().flatten().and_then(|t| entry_in(*k, &t, name).ok()), Some(Entry::Bridge(b)) if b != guess);
-    let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(moved).collect();
+    let kinds: Vec<Kind> = Kind::WSL.into_iter().filter(moved).collect();
     if kinds.is_empty() {
         return Ok(false);
     }

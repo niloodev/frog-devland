@@ -759,10 +759,13 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::DebugTab(n) => {
             let step = |steps: usize| n.min(steps.saturating_sub(1));
-            if let Some((_, s)) = app.setup.as_mut() {
+            let mut size = Task::none();
+            if let Some((id, s)) = app.setup.as_mut() {
                 s.debug_step(n);
+                size = window::resize(*id, iced::Size::new(720.0, s.debug_height(n)));
             }
             let t = Task::batch([
+                size,
                 app.nilo.debug_step(step(app.nilo.debug_steps())).map(Msg::Nilo),
                 app.tasks.debug_step(step(app.tasks.debug_steps())).map(Msg::Tasks),
                 app.claude.debug_step(step(app.claude.debug_steps())).map(Msg::Claude),

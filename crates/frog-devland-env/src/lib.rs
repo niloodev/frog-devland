@@ -137,6 +137,12 @@ pub struct Env {
     pub claude: Option<PathBuf>,
     /// `codex.exe` (Codex CLI).
     pub codex: Option<PathBuf>,
+    /// `copilot.exe` (GitHub Copilot CLI).
+    pub copilot: Option<PathBuf>,
+    /// `agy.exe` (Google Antigravity CLI).
+    pub antigravity: Option<PathBuf>,
+    /// `opencode.exe`.
+    pub opencode: Option<PathBuf>,
 }
 
 impl Env {
@@ -174,6 +180,9 @@ pub fn detect() -> Env {
         editors: editors(local, pf),
         claude: claude_exe(),
         codex: codex_exe(),
+        copilot: copilot_exe(),
+        antigravity: antigravity_exe(),
+        opencode: opencode_exe(),
     }
 }
 
@@ -244,8 +253,17 @@ fn subdirs(d: &Path) -> Vec<PathBuf> {
 
 /// `exe` nas entradas locais do PATH do processo (nada relativo nem de rede).
 fn in_path(exe: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).filter(|d| local_path(d)).map(|d| d.join(exe)).find(|p| p.is_file())
+    // O PATH deste processo é o de quando ele abriu: o do registro traz o que foi instalado depois.
+    let reg = |h, k| registry::string_value(h, k, Some("Path"));
+    let now = std::env::var("PATH").ok();
+    let later = [(Hive::User, "Environment"), (Hive::Machine, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")];
+    let find = |path: String| std::env::split_paths(&path).filter(|d| local_path(d) && !is_shim(d)).map(|d| d.join(exe)).find(|p| p.is_file());
+    now.and_then(find).or_else(|| later.into_iter().filter_map(|(h, k)| reg(h, k)).find_map(find))
+}
+
+/// Pasta que o VS Code põe no PATH com um `copilot.exe` que só chama (ou oferece instalar) o Copilot CLI. Puro.
+fn is_shim(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("copilot-shim"))
 }
 
 /// Caminho absoluto de unidade local (`C:\…`): sem UNC (`\\host`, que autenticaria via SMB), dispositivo
@@ -311,14 +329,50 @@ pub fn claude_exe() -> Option<PathBuf> {
     })
 }
 
+/// Exe de um CLI no PATH ou nos links do WinGet (um PATH velho, de antes da instalação, ainda não os tem).
+fn cli(exe: &str) -> Option<PathBuf> {
+    in_path(exe).or_else(|| first_file([system::local_app_data().map(|l| l.join(r"Microsoft\WinGet\Links").join(exe))]))
+}
+
+/// `node_modules` global do npm: o `prefix=` do `~\.npmrc` (só caminho local absoluto) ou `%APPDATA%\npm`. Os `.cmd` do
+/// npm precisariam de `cmd /c`, que o app não usa: quem chama aponta o `.exe` de dentro do pacote.
+fn npm_modules() -> Option<PathBuf> {
+    let npmrc = system::user_profile().and_then(|h| read_small(&h.join(".npmrc"))).and_then(|t| npmrc_prefix(&t));
+    npmrc.or_else(|| system::roaming_app_data().map(|r| r.join("npm"))).map(|p| p.join("node_modules"))
+}
+
+/// O `.exe` do pacote de plataforma `dep` do pacote npm `pkg`: dentro dele ou ao lado (o npm escolhe).
+fn npm_exe(pkg: &str, dep: &str, exe: &str) -> Option<PathBuf> {
+    let m = npm_modules()?;
+    first_file([Some(m.join(pkg).join("node_modules").join(dep).join(exe)), Some(m.join(dep).join(exe))])
+}
+
+/// `copilot.exe`: PATH (sem o lançador do VS Code), WinGet, a pasta do instalador ou o pacote npm `@github/copilot`.
+pub fn copilot_exe() -> Option<PathBuf> {
+    let npm = |arch| npm_exe(r"@github\copilot", arch, "copilot.exe");
+    cli("copilot.exe")
+        .or_else(|| first_file([system::local_app_data().map(|l| l.join(r"GitHubCopilotCLI\copilot.exe")), system::program_files().map(|p| p.join(r"GitHubCopilotCLI\copilot.exe"))]))
+        .or_else(|| npm(r"@github\copilot-win32-x64"))
+        .or_else(|| npm(r"@github\copilot-win32-arm64"))
+}
+
+/// `agy.exe` (Antigravity): PATH, WinGet ou a pasta do instalador dele.
+pub fn antigravity_exe() -> Option<PathBuf> {
+    cli("agy.exe").or_else(|| first_file([system::local_app_data().map(|l| l.join(r"agy\bin\agy.exe"))]))
+}
+
+/// `opencode.exe`: PATH, WinGet, a pasta do instalador ou o pacote npm `opencode-ai`.
+pub fn opencode_exe() -> Option<PathBuf> {
+    cli("opencode.exe")
+        .or_else(|| first_file([system::user_profile().map(|h| h.join(r".opencode\bin\opencode.exe"))]))
+        .or_else(|| ["opencode-windows-x64", "opencode-windows-x64-baseline", "opencode-windows-arm64"].into_iter().find_map(|d| npm_exe("opencode-ai", d, r"bin\opencode.exe")))
+}
+
 /// `codex.exe`: PATH, links do WinGet ou o binário que o pacote npm `@openai/codex` traz (o `codex.cmd` do
 /// npm precisaria de `cmd /c`, que o app não usa).
 pub fn codex_exe() -> Option<PathBuf> {
     in_path("codex.exe").or_else(|| {
-        // Prefixo global do npm: o `prefix=` do `~\.npmrc` (só caminho local absoluto) ou `%APPDATA%\npm`.
-        let npmrc = system::user_profile().and_then(|h| read_small(&h.join(".npmrc"))).and_then(|t| npmrc_prefix(&t));
-        let prefix = npmrc.or_else(|| system::roaming_app_data().map(|r| r.join("npm")));
-        let pkg = prefix.map(|p| p.join(r"node_modules\@openai\codex\vendor"));
+        let pkg = npm_modules().map(|p| p.join(r"@openai\codex\vendor"));
         let npm = |arch: &str| pkg.as_ref().map(|v| v.join(arch).join(r"codex\codex.exe"));
         first_file([system::local_app_data().map(|l| l.join(r"Microsoft\WinGet\Links\codex.exe")), npm("x86_64-pc-windows-msvc"), npm("aarch64-pc-windows-msvc")])
     })
@@ -391,6 +445,11 @@ pub fn terminal(cfg: &str, wt: Option<&Path>) -> Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_vscode_launcher_is_not_the_copilot() {
+        assert!(is_shim(Path::new(r"C:\p\bin\copilot-shim")) && !is_shim(Path::new(r"C:\p\bin")));
+    }
 
     #[test]
     fn docker_auto_prefers_windows_then_wsl() {

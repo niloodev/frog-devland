@@ -160,6 +160,7 @@ fn env(m: Machine) -> Env {
         editors,
         claude: Some(path(r"C:\Users\dev\.local\bin\claude.exe")),
         codex: (m == Machine::DockerWin).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\codex.exe")),
+        ..Env::default()
     }
 }
 
@@ -318,11 +319,11 @@ fn options_state(o: &mut options::Options, m: Machine) {
     o.loading = false;
     o.saving = false;
     o.error = None;
-    o.claude = Some(path(r"C:\Users\dev\.local\bin\claude.exe"));
-    o.codex = (m == Machine::DockerWin).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\codex.exe"));
+    let link = |exe: &str| Some(path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links").join(exe)).filter(|_| m == Machine::DockerWin);
+    o.found = [Some(path(r"C:\Users\dev\.local\bin\claude.exe")), link("codex.exe"), link("copilot.exe"), None, link("opencode.exe")];
     o.registering = None;
     // Já registrado (rótulo maior, "Registrar de novo"); com o Codex à vista, ele mostra o erro comprido.
-    o.registered = [Some(Ok(())), (m == Machine::DockerWin).then(|| Err("codex mcp add: config.toml sem permissão de escrita".into()))];
+    o.registered = [Some(Ok(())), (m == Machine::DockerWin).then(|| Err("codex mcp add: config.toml sem permissão de escrita".into())), None, None, None];
 }
 
 /// C: com 60% usado, caches, Docker e emuladores medidos, última limpeza há 3 dias (`no-docker`: sem o uso
@@ -486,7 +487,7 @@ mod tests {
         assert!(n.docker_ready(), "Docker do Windows não depende do WSL");
         n.fixture("docker-win");
         assert!(n.eff.wsl && matches!(n.eff.docker, Docker::Windows(..)));
-        assert!(n.options.codex.is_some());
+        assert!(n.options.found[agents::Kind::Codex as usize].is_some());
         n.fixture("no-docker");
         assert_eq!(n.eff.docker, Docker::Wsl);
         n.fixture("no-wt");

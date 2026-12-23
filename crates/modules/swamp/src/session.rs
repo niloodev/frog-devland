@@ -111,7 +111,7 @@ impl Session {
     pub fn start(spec: &Spec, on: impl Fn(Out) + Send + 'static) -> std::io::Result<(Session, bool)> {
         let args = spec.brain.args(spec);
         let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (mut child, job) = frog_devland_win::launch::spawn_duplex(&spec.claude, &argv, &spec.lar, spec.brain.remove_env())?;
+        let (mut child, job) = frog_devland_win::launch::spawn_duplex(&spec.claude, &argv, &spec.lar, spec.brain.remove_env(), &[])?;
         let stdout = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
         let mut stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
         let child = Arc::new(Mutex::new(child));

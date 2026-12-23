@@ -40,13 +40,16 @@ pub enum Folder {
     Wsl,
 }
 
+/// Exe de cada agente, por `Kind as usize`.
+pub type Found = [Option<PathBuf>; agents::COUNT];
+
 /// Mensagens da aba.
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// Leitura do sistema: iniciar com o Windows, perfis do Windows Terminal, `claude.exe`, `codex.exe`.
-    Loaded(bool, Vec<String>, Option<PathBuf>, Option<PathBuf>),
-    /// `claude.exe` e `codex.exe` procurados de novo (o caminho na config mudou).
-    AgentsFound(Option<PathBuf>, Option<PathBuf>),
+    /// Leitura do sistema: iniciar com o Windows, perfis do Windows Terminal, agentes e em quais o MCP já está.
+    Loaded(bool, Vec<String>, Box<Found>, [bool; agents::COUNT]),
+    /// Agentes procurados de novo (o caminho na config mudou).
+    AgentsFound(Box<Found>),
     /// Liga/desliga iniciar com o Windows.
     Autostart(bool),
     /// Resultado de gravar o registro.
@@ -88,19 +91,12 @@ pub struct Options {
     pub saving: bool,
     /// Último erro (gravar config/registro).
     pub error: Option<String>,
-    /// `claude.exe` (lido com o resto ao abrir a aba; `None` também enquanto lê).
-    pub claude: Option<PathBuf>,
-    /// `codex.exe` (idem).
-    pub codex: Option<PathBuf>,
+    /// Agentes encontrados (lidos com o resto ao abrir a aba; `None` também enquanto lê).
+    pub found: Found,
     /// Registro do MCP em curso (qual agente).
     pub registering: Option<agents::Kind>,
-    /// Último resultado do registro, por agente (ordem de [`agents::Kind::ALL`]).
-    pub registered: [Option<Result<(), String>>; 2],
-}
-
-/// Posição do agente em [`agents::Kind::ALL`].
-pub fn kind_index(k: agents::Kind) -> usize {
-    agents::Kind::ALL.iter().position(|x| *x == k).unwrap_or(0)
+    /// Último resultado do registro, por agente (`Kind as usize`).
+    pub registered: [Option<Result<(), String>>; agents::COUNT],
 }
 
 /// Perfis (`name`) de `settings.json` do Windows Terminal (estável ou Preview), visíveis. Puro na leitura.
@@ -210,8 +206,25 @@ fn register_mcp(kind: agents::Kind, exe: &std::path::Path, port: u16, token: &st
         .map_err(|e| e.lines().find(|l| !l.trim().is_empty()).unwrap_or(t!("falhou", "failed")).chars().take(120).collect())
 }
 
+/// Procura os agentes; só o Claude Code e o Codex têm caminho na config.
+fn find_agents(claude: &str, codex: &str) -> Box<Found> {
+    Box::new(agents::Kind::ALL.map(|k| {
+        actions::agent_exe(k, match k {
+            agents::Kind::Claude => claude,
+            agents::Kind::Codex => codex,
+            _ => "",
+        })
+    }))
+}
+
+/// Em quais agentes o MCP desta instância já está (lê os arquivos deles). Bloqueia.
+fn registered() -> [bool; agents::COUNT] {
+    let home = frog_devland_win::system::user_profile();
+    agents::Kind::ALL.map(|k| home.is_some_and(|h| agents::is_registered(k, h, frog_devland_win::app::app_name())))
+}
+
 fn load(claude: &str, codex: &str) -> Msg {
-    Msg::Loaded(frog_devland_win::registry::autostart_enabled(), read_profiles(), actions::claude_exe(claude), actions::codex_exe(codex))
+    Msg::Loaded(frog_devland_win::registry::autostart_enabled(), read_profiles(), find_agents(claude, codex), registered())
 }
 
 /// Caminho Linux de uma pasta escolhida em `\\wsl.localhost\<distro>\…` (ou `\\wsl$\…`). Puro.
@@ -250,7 +263,7 @@ impl Options {
             return Task::none();
         }
         let (a, b) = self.agents_cfg.clone();
-        actions::bg(move || Msg::AgentsFound(actions::claude_exe(&a), actions::codex_exe(&b)))
+        actions::bg(move || Msg::AgentsFound(find_agents(&a, &b)))
     }
 
     fn save(&mut self, c: Change) -> Task<Msg> {
@@ -263,10 +276,13 @@ impl Options {
     /// Aplica uma mensagem (`cfg` = o `[dev]` como está no arquivo; `distro` = a efetiva).
     pub fn update(&mut self, m: Msg, cfg: &frog_devland_config::Nilo, distro: &str, wsl_ready: bool) -> Task<Msg> {
         match m {
-            Msg::AgentsFound(c, x) => (self.claude, self.codex) = (c, x),
-            Msg::Loaded(a, p, c, x) => {
+            Msg::AgentsFound(f) => self.found = *f,
+            Msg::Loaded(a, p, f, mcp) => {
+                for (r, _) in self.registered.iter_mut().zip(mcp).filter(|(r, on)| *on && r.is_none()) {
+                    *r = Some(Ok(()));
+                }
                 self.loading = false;
-                (self.claude, self.codex) = (c, x);
+                self.found = *f;
                 self.autostart = Some(a);
                 self.profiles = p;
             }
@@ -311,13 +327,13 @@ impl Options {
                     return Task::none();
                 }
                 self.registering = Some(kind);
-                self.registered[kind_index(kind)] = None;
+                self.registered[kind as usize] = None;
                 let token = self.ctx.token.clone();
                 return actions::bg(move || Msg::McpRegistered(kind, register_mcp(kind, &exe, port, &token)));
             }
             Msg::McpRegistered(kind, r) => {
                 self.registering = None;
-                self.registered[kind_index(kind)] = Some(r);
+                self.registered[kind as usize] = Some(r);
             }
             Msg::CopyMcp(port) => return iced::clipboard::write(mcp_url(port)),
             Msg::OpenConfig => {

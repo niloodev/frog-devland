@@ -235,21 +235,18 @@ pub(crate) fn open_mintty(mintty: &Path, cygwin: bool) -> Result<(), String> {
     c.spawn().map(drop).map_err(|e| fmt(t!("Não deu para abrir {}: {}", "Couldn't open {}: {}"), &[&short(mintty), &e]))
 }
 
+/// Exe do agente `kind`: o da config (`cfg`, se preenchido) ou o detectado. Bloqueia (disco): fora da UI.
+pub fn agent_exe(kind: agents::Kind, cfg: &str) -> Option<PathBuf> {
+    if !cfg.is_empty() {
+        return Some(PathBuf::from(cfg)).filter(|p| exe_ok(p) && p.is_file());
+    }
+    kind.detect()
+}
+
 /// `claude.exe`: `nilo.claude` (se preenchido) ou o que `frog_devland_env::claude_exe` achar (PATH,
 /// `~\.local\bin`, WinGet, `~/.local/bin` do MSYS2). Bloqueia (disco): fora da UI.
 pub fn claude_exe(cfg: &str) -> Option<PathBuf> {
-    if !cfg.is_empty() {
-        return Some(PathBuf::from(cfg)).filter(|p| exe_ok(p) && p.is_file());
-    }
-    frog_devland_env::claude_exe()
-}
-
-/// `codex.exe`: `[agents] codex` (se preenchido) ou o detectado. Bloqueia (disco): fora da UI.
-pub fn codex_exe(cfg: &str) -> Option<PathBuf> {
-    if !cfg.is_empty() {
-        return Some(PathBuf::from(cfg)).filter(|p| exe_ok(p) && p.is_file());
-    }
-    frog_devland_env::codex_exe()
+    agent_exe(agents::Kind::Claude, cfg)
 }
 
 /// Claude Code no terminal `t` na pasta `dir`, já rodando a skill `/limpeza-pc`. Bloqueia: fora da UI.
@@ -261,25 +258,15 @@ pub fn claude_cleanup(t: &Terminal, claude: PathBuf, dir: PathBuf) -> Result<(),
     open_terminal(t, &Run { exe: Some(claude), args: vec!["/limpeza-pc".into()], dir: Some(dir), title: Some(t!("Limpeza", "Cleanup").into()), profile: String::new() })
 }
 
-/// Retoma a sessão `id` do Claude Code numa aba do Windows Terminal (ou console, pelo `[dev] terminal`) na
-/// pasta `dir` (`--resume`). `id` = UUID da sessão (hex e `-`); título só exibição. Bloqueia: fora da UI.
-pub fn claude_resume(claude: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
+/// Retoma a sessão `id` do agente `kind` numa aba do Windows Terminal (ou console, pelo `[dev] terminal`) na pasta
+/// `dir`. O id é validado pelo formato do agente; título só exibição. Bloqueia: fora da UI.
+pub fn agent_resume(kind: agents::Kind, exe: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
     let local = frog_devland_env::local_path;
-    if !session_id_ok(id) || !local(&dir) || !local(&claude) || !dir.is_dir() {
+    if !agents::session_id_of(kind, id) || !local(&dir) || !local(&exe) || !dir.is_dir() {
         return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
     }
-    let title = if title.trim().is_empty() { "Claude" } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(claude), args: agents::resume_args(agents::Kind::Claude, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
-}
-
-/// Retoma a sessão `id` do Codex (`codex resume <id>`) no terminal, na pasta `dir`. Bloqueia: fora da UI.
-pub fn codex_resume(codex: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
-    let local = frog_devland_env::local_path;
-    if !session_id_ok(id) || !local(&dir) || !local(&codex) || !dir.is_dir() {
-        return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
-    }
-    let title = if title.trim().is_empty() { "Codex" } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(codex), args: agents::resume_args(agents::Kind::Codex, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
+    let title = if title.trim().is_empty() { kind.name() } else { title };
+    open_terminal(&terminal_now(), &Run { exe: Some(exe), args: agents::resume_args(kind, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
 }
 
 /// Retoma a sessão `id` de um agente do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>` ou

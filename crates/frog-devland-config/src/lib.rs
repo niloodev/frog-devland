@@ -108,7 +108,7 @@ pub const MONITOR_VALUES: &[&str] = &["primary", "secondary", "all"];
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Agents {
-    /// `codex.exe` do Codex CLI (vazio = detectar).
+    /// `codex.exe` do Codex CLI (vazio = detectar; Copilot, Antigravity e opencode são só detectados).
     pub codex: String,
     /// Cérebro do Wooglet: `claude` (o único na v1.0; `codex` numa 1.x).
     pub wooglet: String,

@@ -21,6 +21,11 @@
 - **Cygwin** gets a shortcut, next to MSYS2 or Git Bash.
 - **Package caches** in Cleanup: pnpm, Gradle, NuGet and cargo, each with its own hold-to-delete. Only the ones on your machine show up, and Gradle and cargo are refused while in use (an open build or editor), and a package that is in use stays whole.
 
+### AI agents
+- **Copilot CLI, Antigravity (`agy`) and opencode**, next to Claude Code and Codex: the assistant registers the MCP server and installs the `/tarefas` skill (one copy in `~/.agents/skills`, shared with Codex); Dev › Options registers the MCP server too. Their config file is copied first.
+- **Copilot and opencode sessions** show up in Agent Land, with Resume. Antigravity only lists its sessions after sign-in, so they are not there yet.
+- Dev › Options now shows which agents already have the MCP server registered. "Remove integrations" says why when it could not remove one.
+
 ### Wooglet
 - **Ctrl+click opens links** in what the Wooglet (or you) said, in the browser. A plain click still just selects.
 

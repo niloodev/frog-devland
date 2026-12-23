@@ -42,7 +42,7 @@ claude = ''                  # claude.exe (Claude Code); vazio = detectar
 
 # Agentes de IA.
 [agents]
-codex = ''                   # codex.exe (Codex CLI); vazio = detectar
+codex = ''                   # codex.exe (Codex CLI); vazio = detectar (os outros agentes são só detectados)
 wooglet = "claude"           # cérebro do Wooglet (Swamp Land; na 1.0, só claude)
 
 # Swamp Land.

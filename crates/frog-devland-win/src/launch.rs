@@ -344,15 +344,16 @@ fn resume(pid: u32) -> windows::core::Result<()> {
     }
 }
 
-/// Filho sem janela, stdin/stdout em pipe, em `cwd` e sem as variáveis `remove_env`, dentro de um [`Job`]
+/// Filho sem janela, stdin/stdout em pipe, em `cwd`, sem as variáveis `remove_env` e com as de `env`, dentro de um [`Job`]
 /// próprio: soltar o `Job` (ou o app cair) encerra a árvore inteira. Só `.exe` absoluto e local.
-pub fn spawn_duplex(exe: &Path, args: &[&str], cwd: &Path, remove_env: &[&str]) -> std::io::Result<(std::process::Child, Option<Job>)> {
+pub fn spawn_duplex(exe: &Path, args: &[&str], cwd: &Path, remove_env: &[&str], env: &[(&str, &str)]) -> std::io::Result<(std::process::Child, Option<Job>)> {
     use std::process::Stdio;
     let mut c = hidden_command(exe, args)?;
     c.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     for k in remove_env {
         c.env_remove(k);
     }
+    c.envs(env.iter().copied());
     spawn_contained(c)
 }
 

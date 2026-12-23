@@ -15,7 +15,11 @@ $roots = @(
 $files = @(
     (Join-Path $home_ ".claude.json"),
     (Join-Path $home_ ".claude\settings.json"),
-    (Join-Path $home_ ".codex\config.toml")
+    (Join-Path $home_ ".codex\config.toml"),
+    (Join-Path $home_ ".copilot\mcp-config.json"),
+    (Join-Path $home_ ".gemini\config\mcp_config.json"),
+    (Join-Path $home_ ".config\opencode\opencode.json"),
+    (Join-Path $home_ ".config\opencode\opencode.jsonc")
 )
 function Get-State {
     $out = [ordered]@{}

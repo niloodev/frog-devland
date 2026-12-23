@@ -282,21 +282,18 @@ impl Nilo {
     }
 
     /// Linha de um agente no painel Agentes: "Registrar" o MCP (com o resultado ao lado). Claude Code sempre
-    /// (com o aviso se faltar); Codex só se encontrado.
+    /// (com o aviso se faltar); os outros só se encontrados.
     fn agent_row(&self, l: &Look, kind: agents::Kind, port: u16) -> Option<Element<'_, Msg>> {
         let o = &self.options;
-        let exe = match kind {
-            agents::Kind::Claude => o.claude.as_ref(),
-            agents::Kind::Codex => o.codex.as_ref(),
-        };
+        let exe = o.found[kind as usize].as_ref();
         let control: Element<'_, Msg> = match (exe, o.registering) {
-            (None, _) if kind == agents::Kind::Codex => return None,
+            (None, _) if kind != agents::Kind::Claude => return None,
             (None, _) if o.loading => one_line(ui::caption(l, t!("Procurando o claude.exe…", "Looking for claude.exe…")).color(l.text_secondary())),
             (None, _) => one_line(ui::caption(l, t!("claude.exe não encontrado", "claude.exe not found")).color(l.text_secondary())),
             (Some(exe), busy) => {
-                // Um registro por vez (os dois CLIs mexem em arquivos do usuário).
+                // Um registro por vez (os CLIs mexem em arquivos do usuário).
                 let press = busy.is_none().then(|| Msg::Options(options::Msg::RegisterMcp(kind, exe.clone(), port)));
-                let done = matches!(o.registered[options::kind_index(kind)], Some(Ok(())));
+                let done = matches!(o.registered[kind as usize], Some(Ok(())));
                 let label = if busy == Some(kind) {
                     t!("Registrando…", "Registering…")
                 } else if done {
@@ -309,7 +306,7 @@ impl Nilo {
                 // Ilha estreita: só o ícone do resultado, com o texto na dica (o botão nunca aperta).
                 let narrow = self.width > 0.0 && self.width < REGISTER_NOTE_MIN;
                 let icon = |i, c| container(icons::icon(i, ui::ICON, c)).center_x(kit::ICON_BUTTON).center_y(ui::CONTROL_H);
-                let note: Option<Element<'_, Msg>> = match &o.registered[options::kind_index(kind)] {
+                let note: Option<Element<'_, Msg>> = match &o.registered[kind as usize] {
                     Some(Ok(())) if narrow => Some(kit::tip(l, icon(icons::CHECK, l.accent), t!("Registrado", "Registered"))),
                     Some(Ok(())) => Some(kit::status(l, l.accent, t!("Registrado", "Registered"))),
                     Some(Err(e)) if narrow => Some(kit::tip(l, icon(icons::WARNING, l.critical()), e.as_str())),

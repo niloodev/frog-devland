@@ -50,7 +50,7 @@ pub fn refresh_skills() -> Result<bool, String> {
     *SKILLS_LANG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(english());
     let (mut any, mut errs) = (false, Vec::new());
     // Um agente com problema não segura os outros.
-    for k in agents::Kind::ALL {
+    for k in agents::Kind::SKILL_DIRS {
         match agents::refresh_skill(k, home, "tarefas", tarefas(), &tarefas_known()) {
             Ok(r) => any |= r,
             Err(e) => errs.push(e),
@@ -166,7 +166,7 @@ pub enum Msg {
     /// Status line do Claude Code hoje (lida fora da UI).
     StatusLineRead(Option<claude::StatusLine>),
     /// "Revisar": o que já está nos agentes (MCP registrado, skill nossa; por `Kind as usize`), lido fora da UI.
-    Integrations([bool; 2], [bool; 2]),
+    Integrations(plan::PerAgent, plan::PerAgent),
     /// Ligar a nossa status line (limites na ilha dos agentes).
     StatusLine(bool),
     /// Resultado do "Aplicar".
@@ -290,6 +290,11 @@ impl Setup {
         self.steps().len() + 4
     }
 
+    /// Passos extras do roteiro: janela alta, para caber o cartão da distro e o que vem depois dele.
+    pub fn debug_height(&self, i: usize) -> f32 {
+        if i < self.steps().len() { 640.0 } else { 1240.0 }
+    }
+
     /// Captura (`debug-shot`): vai ao passo `i` com um ambiente fictício fixo (nada da máquina na imagem).
     pub fn debug_step(&mut self, i: usize) {
         let d = |n: &str, def: bool| frog_devland_env::Distro { name: n.into(), base: PathBuf::new(), version: 2, default: def };
@@ -297,6 +302,8 @@ impl Setup {
             distros: vec![d("Ubuntu", true), d("Debian", false)],
             wt: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WindowsApps\wt.exe")),
             claude: Some(PathBuf::from(r"C:\Users\dev\.local\bin\claude.exe")),
+            copilot: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\copilot.exe")),
+            opencode: Some(PathBuf::from(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\opencode.exe")),
             ..Env::default()
         };
         // 1º passo da captura: o rascunho vira o fixo (mesmo que a detecção real já tenha chegado).
@@ -304,9 +311,9 @@ impl Setup {
             self.d.fill_from_env(&env, self.mode);
             self.d.projects = r"C:\Users\dev\projects".into();
             // O estado real dos agentes pode ter chegado antes do 1º passo: a captura usa o fixo (Claude
-            // Code encontrado, Codex não), nunca o desta máquina.
-            self.d.mcp = [true, false];
-            self.d.skill = [true, false];
+            // Code, Copilot e opencode encontrados; Codex e Antigravity não), nunca o desta máquina.
+            self.d.mcp = [true, false, true, false, true];
+            self.d.skill = self.d.mcp;
             self.d.statusline = false;
             // Um agente já com a ponte, o outro marcado agora: as duas linhas do cartão e a do Resumo.
             self.d.mcp_wsl = [false, true];
@@ -546,7 +553,11 @@ impl Setup {
                 Task::none()
             }
             Msg::Skill(k, on) => {
-                self.d.skill[k as usize] = on;
+                // A pasta é a mesma para vários agentes: ligar ou desligar vale para todos os encontrados que a usam.
+                let dir = |k: Kind| k.skills_dir(std::path::Path::new("~"));
+                for x in Kind::ALL.into_iter().filter(|x| dir(*x) == dir(k)) {
+                    self.d.skill[x as usize] = on && self.env.as_ref().is_some_and(|e| x.exe(e).is_some());
+                }
                 Task::none()
             }
             Msg::Token(on) => {
@@ -675,12 +686,15 @@ mod tests {
         Setup::new(mode, &cfg(), PathBuf::new()).0
     }
 
+    /// Só o Claude Code.
+    const CLAUDE: plan::PerAgent = [true, false, false, false, false];
+
     /// "Revisar" com todas as leituras: Claude Code com a nossa status line, MCP e skill já nossos.
     fn review_ready() -> Setup {
         let mut s = open(Mode::Review);
         let _ = s.update(Msg::Detected(env()));
         let _ = s.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
-        let _ = s.update(Msg::Integrations([true, false], [true, false]));
+        let _ = s.update(Msg::Integrations(CLAUDE, CLAUDE));
         s
     }
 
@@ -691,24 +705,24 @@ mod tests {
         let _ = a.update(Msg::Detected(env()));
         let _ = a.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
         assert!(a.orig_d.is_none(), "falta o estado dos agentes");
-        let _ = a.update(Msg::Integrations([true, false], [false, false]));
+        let _ = a.update(Msg::Integrations(CLAUDE, [false; agents::COUNT]));
         assert_eq!(a.orig_d.as_ref(), Some(&a.d));
         // Ordem inversa: a status line antes da detecção.
         let mut b = open(Mode::Review);
-        let _ = b.update(Msg::Integrations([true, false], [false, false]));
+        let _ = b.update(Msg::Integrations(CLAUDE, [false; agents::COUNT]));
         let _ = b.update(Msg::StatusLineRead(Some(StatusLine::Ours)));
         assert!(b.orig_d.is_none(), "falta a detecção");
         let _ = b.update(Msg::Detected(env()));
         assert_eq!(b.orig_d.as_ref(), Some(&b.d));
         assert_eq!(a.d, b.d);
         assert!(!a.needs_apply() && !b.needs_apply(), "nada mudou");
-        assert!(a.d.statusline && a.d.mcp == [true, false] && a.d.skill == [false, false], "parte do estado real");
+        assert!(a.d.statusline && a.d.mcp == CLAUDE && a.d.skill == [false; agents::COUNT], "parte do estado real");
         // 1ª execução: sem o estado dos agentes; status line de outro programa não liga sozinha.
         let mut f = open(Mode::First);
         let _ = f.update(Msg::StatusLineRead(Some(StatusLine::Other("x".into()))));
         assert!(f.orig_d.is_none());
         let _ = f.update(Msg::Detected(env()));
-        assert!(f.orig_d.is_some() && !f.d.statusline && f.d.mcp == [true, false] && f.d.skill == [true, false]);
+        assert!(f.orig_d.is_some() && !f.d.statusline && f.d.mcp == CLAUDE && f.d.skill == CLAUDE);
         // Sem o Claude Code, a status line fica desligada em qualquer ordem.
         let mut g = open(Mode::First);
         let _ = g.update(Msg::Detected(Box::default()));

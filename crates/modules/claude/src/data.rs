@@ -193,8 +193,8 @@ pub struct SessionRow {
     pub live: Option<bool>,
     /// Fixada pelo usuário (seção "Fixadas").
     pub pinned: bool,
-    /// Sessão do Codex (as outras são do Claude Code).
-    pub codex: bool,
+    /// De qual agente.
+    pub kind: agents::Kind,
 }
 
 impl SessionRow {
@@ -321,14 +321,13 @@ pub fn norm_cwd(p: &str) -> String {
 }
 
 /// Monta as sessões a partir do índice, sem as das pastas em `hide` (já passadas por [`norm_cwd`]).
-pub fn summarize(i: &Index, codex: &[&Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
-    // As do Codex (1ª mensagem como título) entram como sessões comuns, marcadas para o "Retomar" certo.
-    let is_codex = |id: &str| codex.iter().any(|c| c.id == id);
+pub fn summarize(i: &Index, others: &[&Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
+    // As dos outros agentes (`others`) entram como sessões comuns; o `kind` escolhe o "Retomar".
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
     let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty() && !hide.contains(&norm_cwd(&s.cwd));
-    let mut pinned: Vec<&Session> = i.sessions.values().chain(codex.iter().copied()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
+    let mut pinned: Vec<&Session> = i.sessions.values().chain(others.iter().copied()).filter(ok).filter(|s| pins.contains(&s.id)).collect();
     pinned.sort_by_key(|s| std::cmp::Reverse(s.last));
-    let mut recent: Vec<&Session> = i.sessions.values().chain(codex.iter().copied()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
+    let mut recent: Vec<&Session> = i.sessions.values().chain(others.iter().copied()).filter(ok).filter(|s| !pins.contains(&s.id)).collect();
     recent.sort_by_key(|s| (live.iter().all(|l| l.id != s.id), std::cmp::Reverse(s.last)));
     let sessions = pinned
         .into_iter()
@@ -344,7 +343,7 @@ pub fn summarize(i: &Index, codex: &[&Session], live: &[Live], now: i64, pins: &
             when: moment(s.last, now),
             wsl: s.wsl,
             live: live.iter().find(|l| l.id == s.id).map(|l| l.busy),
-            codex: is_codex(&s.id),
+            kind: s.kind,
         })
         .collect();
     Usage { sessions, codex: None }
@@ -446,10 +445,10 @@ pub fn read_small(p: &Path) -> Option<Vec<u8>> {
 /// Máximo de sessões fixadas.
 pub const MAX_PINS: usize = 24;
 
-/// `pins.json`: ids das sessões fixadas (só hex e `-`, até [`MAX_PINS`]).
+/// `pins.json`: ids das sessões fixadas (de qualquer agente, até [`MAX_PINS`]).
 pub fn read_pins(data: &Path) -> Vec<String> {
     let v: Vec<String> = read_small(&data.join("pins.json")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    v.into_iter().filter(|id| nilo::session_id_ok(id)).take(MAX_PINS).collect()
+    v.into_iter().filter(|id| agents::session_id_any(id)).take(MAX_PINS).collect()
 }
 
 /// Grava `pins.json` (tmp + rename). Falha volta como erro para a ilha avisar.
