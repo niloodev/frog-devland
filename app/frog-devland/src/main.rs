@@ -22,9 +22,14 @@ use iced::{Color, Element, Subscription, Task, theme};
 
 /// Roda `f` numa thread curta `devland-io` (gravações da config) e entrega o resultado como mensagem.
 fn io<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) -> Msg + Send + 'static) -> Task<Msg> {
+    on_thread("devland-io", f, done)
+}
+
+/// Como [`io`], numa thread com outro nome.
+fn on_thread<T: Send + 'static>(name: &'static str, f: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) -> Msg + Send + 'static) -> Task<Msg> {
     Task::future(async move {
         let (tx, rx) = iced::futures::channel::oneshot::channel();
-        let _ = std::thread::Builder::new().name("devland-io".into()).stack_size(256 * 1024).spawn(move || {
+        let _ = std::thread::Builder::new().name(name.into()).stack_size(256 * 1024).spawn(move || {
             let _ = tx.send(f());
         });
         rx.await.ok().map(done)
@@ -59,6 +64,8 @@ enum Msg {
     /// Win+D ou cobertura das ilhas mudou.
     Win(frog_devland_win::winevents::Event),
     Nilo(nilo::Msg),
+    /// Atualização do app: um passo terminou.
+    Update(update::Event),
     /// Task Land.
     Tasks(tasks::Msg),
     /// Claude Land.
@@ -134,6 +141,10 @@ struct App {
     mcp: Option<Result<u16, String>>,
     /// O roteiro de capturas (`debug-shot`) já começou (a 1ª janela aberta dispara; as outras, não).
     shots_started: bool,
+    /// Atualização do app.
+    updater: update::Updater,
+    /// O aplicador espera esta partida dar certo (`--updated <nome>`): avisado na 1ª janela aberta.
+    applier: Option<String>,
     /// Janela de configuração aberta (assistente da 1ª execução ou "Revisar configuração").
     setup: Option<(window::Id, setup::Setup)>,
 }
@@ -480,6 +491,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         // O iced ignora `close` de janela ainda não criada: a ilha dispensada antes de nascer fecha aqui.
         Msg::Opened(wid) if !app.live.contains_key(&wid) => window::close(wid),
         Msg::Opened(wid) => {
+            app.opened_after_update();
             // Roteiro de capturas: começa uma vez só (com várias ilhas, cada uma abre a sua janela).
             let start = debug::active() && !std::mem::replace(&mut app.shots_started, true);
             Task::batch([app.restyle(wid), if start { debug::later(Msg::DebugTab(0)) } else { Task::none() }])
@@ -536,7 +548,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             // Tema (material/escuro) mudou: o DWM de todas precisa ser reaplicado.
             let t = app.reconcile(theme_changed);
             app.sync_layout();
-            t
+            Task::batch([t, app.sync_update_mode()])
         }
         // Config inválida: mantém a anterior (erros já foram para o log na thread do watcher).
         Msg::Reloaded(_) => Task::none(),
@@ -605,7 +617,8 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             log_pause(was, app.paused(), if on { "tela visível" } else { "tela apagada/bloqueada" });
             let v = app.sync_visible();
-            Task::batch([v, app.sync_keyboard()])
+            let u = if on { app.check_if_stale() } else { Task::none() };
+            Task::batch([v, app.sync_keyboard(), u])
         }
         Msg::Win(frog_devland_win::winevents::Event::Covered(c)) => {
             let was = app.paused();
@@ -701,6 +714,9 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         // Pedido da Dev ao Wooglet (ex.: Limpeza › Pedir ao Wooglet).
         Msg::Nilo(nilo::Msg::AskWooglet(text)) => Task::batch([app.swamp.ask(&text).map(Msg::Swamp), app.sync_keyboard()]),
+        // Atualização: pedido da Dev e passo terminado.
+        Msg::Nilo(nilo::Msg::Update(a)) => app.update_ask(a),
+        Msg::Update(e) => app.update_event(e),
         // Opções › Revisar configuração: a janela do assistente, já preenchida.
         Msg::Nilo(nilo::Msg::OpenSetup) => app.open_setup(setup::Mode::Review),
         Msg::Nilo(m) => {
@@ -963,6 +979,11 @@ fn main() -> iced::Result {
         applog::write_now("erro", &format!("pânico: {info}"));
         default_hook(info);
     }));
+    // Atualização: este é o exe novo, na pasta de preparo; troca os arquivos, reabre o app e sai (ADR 0008).
+    if updater::is_applier(&args) {
+        updater::run_applier(&args, applog::write_now);
+        return Ok(());
+    }
     // `--config` relativo vira absoluto (o Bloco de Notas abriria o arquivo errado).
     let dir = config_arg(args.iter().cloned()).and_then(|d| std::path::absolute(d).ok());
     let Some(dir) = dir.or_else(frog_devland_win::app::roaming_dir) else {
@@ -1036,6 +1057,10 @@ fn main() -> iced::Result {
         applog::write("aviso", w);
     }
     set_language(&loaded);
+    // Versão nova já baixada: quem instala é o exe dela, com este fechado.
+    if update::at_start(&args, loaded.config.update_mode()) {
+        return Ok(());
+    }
     // Versão nova noutra pasta: o iniciar com o Windows e a status line, se ligados, seguem o app.
     if follows_app() {
         let run = frog_devland_win::registry::autostart_follow_app().map_err(|e| e.message());
@@ -1046,10 +1071,6 @@ fn main() -> iced::Result {
                 Err(e) => applog::write("erro", &format!("{what}: {e}")),
             }
         }
-    }
-    // Aviso de versão nova: só se a pessoa ligou (e nunca nas capturas nem na instância de teste).
-    if loaded.config.updates && frog_devland_win::app::is_default() && !debug::active() {
-        update::check();
     }
     // Config de antes da grade: grava `area` (e a ilha de tarefas) uma vez; ainda fora da UI.
     if loaded.config.needs_migration() {
@@ -1099,12 +1120,15 @@ fn main() -> iced::Result {
                 kbd: None,
                 mcp: None,
                 shots_started: false,
+                updater: update::Updater::default(),
+                applier: update::waiting_applier(&args).map(str::to_owned),
                 setup: None,
             };
             app.tasks.set_dark(app.look.dark);
             app.claude.set_dark(app.look.dark);
             app.swamp.set_look(app.look.dark, app.look.accent);
             let task = app.reconcile(false);
+            let task = Task::batch([task, app.start_updates(args.iter().any(|a| a == updater::SKIP_ARG))]);
             // 1ª execução (config nova, lida sem erro): o assistente abre junto. Nunca nas capturas.
             let first = app.loaded.config.setup == 0 && app.loaded.config.version >= frog_devland_config::CONFIG_VERSION && !CONFIG_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) && !debug::active();
             // Capturas: o cenário `setup` abre a janela em "Revisar" (todos os passos, inclusive Manutenção).

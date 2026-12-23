@@ -21,7 +21,7 @@
 1. Baixe o `frog-devland-<versão>-windows-x64.zip` da [última release](https://github.com/niloodev/frog-devland/releases/latest).
 2. Extraia os quatro `.exe` numa pasta sua (ex.: `%LOCALAPPDATA%\Programs\frog-devland\`), juntos.
 3. Abra o `frog-devland.exe`: o assistente aparece. Dá para voltar a ele em **Dev › Opções › Revisar configuração** (lá também estão Reparar integrações, Remover integrações e Exportar diagnóstico).
-4. Para atualizar, feche o app e troque os quatro arquivos; a config em `%APPDATA%\frog-devland` fica.
+4. **Atualizações** (desligadas por padrão; escolha no assistente ou em **Dev › Opções › Geral**): *Avisar* avisa e só baixa se você pedir; *Automático* baixa a versão nova do GitHub, confere a assinatura e pede para reiniciar (sem clique, a troca é na próxima abertura). Se a nova não abrir, a anterior volta. À mão: feche o app e troque os quatro arquivos. A config em `%APPDATA%\frog-devland` sempre fica.
 
 ## Requisitos
 

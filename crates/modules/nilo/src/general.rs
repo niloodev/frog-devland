@@ -33,7 +33,9 @@ impl Nilo {
     /// Painéis da aba Geral.
     pub(crate) fn general(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let s = self.last.unwrap_or_default();
-        vec![self.system_panel(l, &s), self.ports_panel(l)]
+        let mut v: Vec<_> = self.update_notice(l).into_iter().collect();
+        v.extend([self.system_panel(l, &s), self.ports_panel(l)]);
+        v
     }
 
     /// Painel WSL; `extra` = linhas de informação entre o estado e os botões (largura toda).

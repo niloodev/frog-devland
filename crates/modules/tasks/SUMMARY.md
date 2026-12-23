@@ -25,7 +25,7 @@
 
 ## Invariantes
 - Campo e descrição gravam na tarefa em que abriram (`body_of`), antes de trocar de tarefa ou quadro (trocar de quadro, também pelo MCP, fecha o painel). Sem mudança no campo, nada é gravado; descrição mudada por fora durante a edição: junta ou ficam as duas versões, com aviso (`merge_body`).
-- Store só na UI; disco em `devland-io`; gravação 400 ms depois da última mudança (uma por vez; falha tenta de novo).
+- Store só na UI; disco em `devland-io`; gravação 400 ms depois da última mudança (uma por vez; falha tenta de novo). `last_save()`: o app vai fechar para atualizar; fecha os campos e devolve a gravação pendente (rodar fora da UI).
 - Imagens decodificadas uma por vez (sem paralelo), só da tarefa aberta (painel); falha não é tentada de novo até a descrição mudar; o resto é solto.
 - Limites totais: 5000 tarefas e 16 MiB de descrições no store (abaixo do teto de leitura).
 - Excluir tarefa/coluna/quadro (ou tirar a imagem do texto) apaga os PNG que ninguém mais cita.

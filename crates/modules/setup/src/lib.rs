@@ -115,8 +115,8 @@ pub enum Msg {
     Island(usize, bool),
     /// Monitor (índice em `plan::MONITORS`).
     Monitor(usize),
-    /// Avisar quando sair versão nova.
-    Updates(bool),
+    /// Versão nova: posição em `UpdateMode::ALL`.
+    Updates(usize),
     /// Status line do Claude Code hoje (lida fora da UI).
     StatusLineRead(Option<claude::StatusLine>),
     /// "Revisar": o que já está nos agentes (MCP registrado, skill nossa; por `Kind as usize`), lido fora da UI.
@@ -468,8 +468,8 @@ impl Setup {
                 self.d.statusline = on;
                 Task::none()
             }
-            Msg::Updates(on) => {
-                self.d.updates = on;
+            Msg::Updates(i) => {
+                self.d.updates = frog_devland_config::UpdateMode::ALL.get(i).copied().unwrap_or_default();
                 Task::none()
             }
             Msg::Monitor(i) => {

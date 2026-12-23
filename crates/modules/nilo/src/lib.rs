@@ -16,6 +16,7 @@ mod mcp;
 mod options;
 mod procs;
 mod projects;
+pub mod updates;
 mod views;
 mod views_cleanup;
 mod views_dev;
@@ -173,6 +174,8 @@ pub enum Msg {
     Procs(procs::Msg),
     /// Portas TCP em escuta: (porta, pid, processo).
     Ports(Vec<Port>),
+    /// Atualização do app: tratada pelo app, não chega ao `update`.
+    Update(updates::Ask),
     /// Pedido ao Wooglet (Swamp Land): o app entrega o texto à ilha. Ex.: a Limpeza manda `/limpeza-pc`.
     AskWooglet(String),
 }
@@ -338,6 +341,8 @@ pub struct Nilo {
     launch_error: Option<String>,
     /// A Swamp Land está no layout: a Limpeza pede ao Wooglet em vez de abrir o Windows Terminal.
     pub wooglet: bool,
+    /// Atualização do app (preenchida pelo app).
+    pub updates: updates::Updates,
     /// "WSL · <distro>" (montado na config, não por view).
     title: String,
     last: Option<Sample>,
@@ -396,6 +401,7 @@ impl Default for Nilo {
             eff,
             launch_error: None,
             wooglet: false,
+            updates: updates::Updates::default(),
             title: String::new(),
             last: None,
             cpu: Ring::default(),
@@ -725,7 +731,7 @@ impl Nilo {
         self.hold.is_some()
             || self.tab_at.is_some()
             || match self.tab {
-                Tab::General => false,
+                Tab::General => self.updates.state == updates::State::Restarting,
                 Tab::Dev => wsl_busy || self.dev.busy() || ((self.dev.sub == dev::Sub::Windows || !self.eff.wsl) && self.android.busy()),
                 Tab::Options => self.options.saving,
                 Tab::Cleanup => self.cleanup.busy() || self.android.loading(),
@@ -823,7 +829,7 @@ impl Nilo {
                 self.launch_error = r.err().map(|e| e.chars().filter(|c| !c.is_control()).take(160).collect());
             }
             // O app intercepta antes (abre o assistente).
-            Msg::OpenSetup => {}
+            Msg::OpenSetup | Msg::Update(_) => {}
             Msg::HoldStart(t) if self.hold.is_none() && self.can_hold(&t) => {
                 let now = Instant::now();
                 self.now = now;

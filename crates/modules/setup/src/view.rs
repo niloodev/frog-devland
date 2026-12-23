@@ -104,8 +104,21 @@ fn welcome<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         panel(
             l,
             icons::REFRESH,
-            t!("Atualizações", "Updates"),
-            vec![row(l, icons::REFRESH, t!("Avisar quando sair versão nova", "Tell me when a new version is out"), t!("Uma consulta ao GitHub quando o app abre; nada é baixado", "One check against GitHub when the app opens; nothing is downloaded"), Some(switch(s.d.updates, Msg::Updates)))],
+            t!("Versões novas", "New versions"),
+            {
+                use frog_devland_config::UpdateMode as U;
+                let sel = U::ALL.iter().position(|m| *m == s.d.updates).unwrap_or(0);
+                let labels = [t!("Desligado", "Off"), t!("Avisar", "Notify"), t!("Automático", "Automatic")];
+                // O que cada escolha faz, antes de escolher: só a legenda da atual aparece.
+                let sub = match s.d.updates {
+                    U::Off => t!("O app não procura versões novas", "The app doesn't look for new versions"),
+                    U::Notify => t!("Consulta o GitHub ao abrir e avisa; nada é baixado sem você pedir", "Checks GitHub when the app opens and tells you; nothing is downloaded unless you ask"),
+                    U::Auto => t!("Baixa do GitHub, confere a assinatura e pede para reiniciar; se você não clicar, a troca é na próxima abertura", "Downloads from GitHub, checks the signature and asks to restart; if you don't click, it switches next time the app opens"),
+                };
+                // Cresce com o texto (a do Automático quebra na janela mínima).
+                let note = container(ui::caption(l, sub)).padding(Padding { left: ui::LIST_LEAD + ui::PAD + ui::ROW_PAD, right: ui::ROW_PAD, bottom: ui::GAP, top: 0.0 }).into();
+                vec![seg(kit::segmented(l, &labels, sel, Msg::Updates)), note]
+            },
         ),
     ]
 }
@@ -242,7 +255,7 @@ fn summary<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
         return vec![panel(l, icons::LIST, t!("O que vai ser gravado", "What will be saved"), vec![none])];
     }
     // Cada item diz onde grava: fora da pasta do app, só o que a pessoa marcou, com cópia do original.
-    let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, ambiente, pastas e ilhas · config.toml do app", "Language, environment, folders and islands · the app's config.toml"), None)];
+    let mut what = vec![row(l, icons::SETTINGS, t!("Config do Frog Devland", "Frog Devland settings"), t!("Idioma, versões novas, ambiente, pastas e ilhas · config.toml do app", "Language, new versions, environment, folders and islands · the app's config.toml"), None)];
     if s.d.token {
         what.push(row(l, icons::LOCK, t!("Token do MCP", "MCP token"), t!("config.toml do app; vai junto no registro dos agentes", "the app's config.toml; sent along when registering agents"), None));
     }

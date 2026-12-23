@@ -26,7 +26,7 @@ const GRID_2_COLS: f32 = 560.0;
 /// Botão de registrar um agente: cabe "Registrar de novo" com o ícone, numa linha.
 const REGISTER_W: f32 = 168.0;
 /// Largura da janela (DIP) a partir da qual o resultado do registro cabe por extenso ao lado do botão.
-const REGISTER_NOTE_MIN: f32 = 480.0;
+pub(crate) const REGISTER_NOTE_MIN: f32 = 480.0;
 
 /// Quantos caracteres de legenda cabem ao lado do botão de registrar numa ilha de largura `w`. Puro.
 fn register_note_chars(w: f32) -> usize {
@@ -109,7 +109,7 @@ fn option_row_fill<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> E
 }
 
 /// Linha de opção (32): rótulo à esquerda, controle à direita.
-fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Element<'a, Msg> {
+pub(crate) fn option_row<'a>(l: &Look, label: &'a str, control: Element<'a, Msg>) -> Element<'a, Msg> {
     // Rótulo numa linha só (sem quebrar) e o controle encostado à direita: cabe na largura mínima.
     let r = Row::new().push(ui::body(l, label).wrapping(Wrapping::None)).push(Space::new().width(Length::Fill)).push(control).spacing(ui::GAP).align_y(Alignment::Center);
     kit::line(container(r).padding(OPTION_INDENT), ui::ROW_H_1 + ui::SPACE_XS)
@@ -352,6 +352,7 @@ impl Nilo {
             let id2 = id.clone();
             geral.push(option_row(l, t!("Monitor desta ilha", "This island's display"), kit::segmented(l, &mons.map(|m| m.0), sel, move |i| set(Change::IslandMonitor(id2.clone(), mons[i].1)))));
         }
+        geral.extend(self.update_rows(l));
         // O assistente (WSL, Docker, terminal, agentes) é do app: só a mensagem sai daqui.
         geral.push(option_row(l, t!("Configuração", "Setup"), action(l, icons::SETTINGS, t!("Revisar", "Review"), Some(Msg::OpenSetup), false).width(kit::BUTTON_WIDE_W).into()));
         panels.push(kit::panel(l, kit::header(l, icons::WRENCH, t!("Geral", "General"), status, None), geral));

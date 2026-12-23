@@ -43,7 +43,7 @@
 1. Download `frog-devland-<version>-windows-x64.zip` from the [latest release](https://github.com/niloodev/frog-devland/releases/latest) (check it against `SHA256SUMS.txt` if you like).
 2. Extract the four files (`frog-devland.exe`, `frog-statusline.exe`, `frog-swamp-hook.exe`, `frog-mcp-bridge.exe`) into a folder of your own, e.g. `%LOCALAPPDATA%\Programs\frog-devland\`, and keep them together. They are unsigned, so SmartScreen may ask for confirmation on the first run.
 3. Run `frog-devland.exe`: the setup assistant opens. You can run it again any time from **Dev › Options › Review settings**, which also has **Repair integrations**, **Remove integrations** and **Export diagnostics**.
-4. To update, close the app and replace the four files; your settings in `%APPDATA%\frog-devland` stay. Optionally the app can tell you when a new version is out (off by default).
+4. **Updates** (off by default; choose in the assistant or in **Dev › Options › General**): *Notify* tells you and downloads only when you ask; *Automatic* downloads the new version from GitHub, checks its signature and asks to restart (if you don't click, it switches next time the app opens). If the new version doesn't open, the previous one comes back. By hand: close the app and replace the four files. Your settings in `%APPDATA%\frog-devland` always stay.
 
 ## Your setup
 
@@ -72,7 +72,7 @@ Agents running **inside WSL** reach the Windows MCP server through `frog-mcp-bri
 
 ## Configuration
 
-- `%APPDATA%\frog-devland\config.toml` and `theme.toml` (hot-reloaded). Format v2: `[dev]`, `[agents]`, `[swamp]` (`home` must be inside your user folder), `[mcp]`, `language` (`auto`, `pt-BR` or `en`), `updates`.
+- `%APPDATA%\frog-devland\config.toml` and `theme.toml` (hot-reloaded). Format v2: `[dev]`, `[agents]`, `[swamp]` (`home` must be inside your user folder), `[mcp]`, `language` (`auto`, `pt-BR` or `en`), `updates` and `auto_update`.
 - Unknown keys or values only produce a warning in the log, so newer configs keep working.
 - **Upgrading from 0.7.x**: your config is migrated once (values and comments kept) and saved as `config.toml.antes-v1`. To go back to 0.7.x, restore that file.
 - Logs: `%LOCALAPPDATA%\frog-devland\frog-devland.log`.

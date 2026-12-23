@@ -535,7 +535,7 @@ impl Swamp {
                 let r = (|| {
                     let root = home::effective_dir(&home_cfg).ok_or(t!("pasta do lar inválida (precisa ficar dentro da pasta do usuário)", "invalid home folder (it must be inside your user folder)"))?;
                     let app = home::app_dir().ok_or(t!("pasta de dados do app", "app data folder"))?;
-                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                    let exe = frog_devland_win::app::exe().map_err(|e| e.to_string())?;
                     let dir = exe.parent().ok_or(t!("pasta do app", "app folder"))?;
                     let hook = dir.join("frog-swamp-hook.exe");
                     let line = dir.join(claude_status::EXE);

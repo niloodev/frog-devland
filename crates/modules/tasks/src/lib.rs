@@ -474,6 +474,17 @@ impl Tasks {
         wait(SAVE_AFTER)
     }
 
+    /// O app vai fechar: fecha os campos abertos e devolve a gravação do que falta (disco: rodar fora da UI).
+    pub fn last_save(&mut self) -> Option<impl FnOnce() -> Result<(), String> + Send + 'static> {
+        let _ = self.keyboard_lost();
+        if !(self.dirty || self.saving) || !self.writable {
+            return None;
+        }
+        let (dir, json) = (self.dir.clone()?, serde_json::to_string(self.store.as_ref()?).map_err(|e| e.to_string()));
+        self.dirty = false;
+        Some(move || io::save(&dir, &json?))
+    }
+
     fn save_now(&mut self) -> Task<Msg> {
         self.save_wait = false;
         if let Some(t) = self.changed_at

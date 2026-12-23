@@ -26,6 +26,23 @@ pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// Versão atual do formato do `config.toml` (v1 = até a 0.7.x, com `[nilo]`).
 pub const CONFIG_VERSION: u32 = 2;
 
+/// O que fazer com versão nova.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpdateMode {
+    /// Não consulta sozinho (só em "Procurar").
+    #[default]
+    Off,
+    /// Consulta e avisa; nada é baixado sem pedir.
+    Notify,
+    /// Baixa e confere; a troca pede ok (ou entra na próxima abertura).
+    Auto,
+}
+
+impl UpdateMode {
+    /// Na ordem dos seletores.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Notify, Self::Auto];
+}
+
 /// `config.toml` completo. Chave desconhecida não é erro (vira aviso em [`Loaded::warnings`]): versões
 /// futuras e a volta para uma anterior não derrubam a config.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -39,9 +56,12 @@ pub struct Config {
     /// Versão do assistente de configuração já concluída (0 = nunca: o wizard abre).
     #[serde(default)]
     pub setup: u32,
-    /// Avisar quando sair versão nova (1 consulta ao GitHub ao abrir; ligado só por escolha).
+    /// Procurar versão nova (consulta ao GitHub; ligado só por escolha). Ver [`Config::update_mode`].
     #[serde(default)]
     pub updates: bool,
+    /// Com `updates`: baixar sem pedir. Chave à parte: a 1.2 lê a mesma config.
+    #[serde(default)]
+    pub auto_update: bool,
     /// Ilhas.
     #[serde(default, rename = "island")]
     pub islands: Vec<Island>,
@@ -136,6 +156,15 @@ pub fn effective_mcp_port(mcp: &Mcp, is_default: bool) -> u16 {
 }
 
 impl Config {
+    /// `updates` e `auto_update` juntos.
+    pub fn update_mode(&self) -> UpdateMode {
+        match (self.updates, self.auto_update) {
+            (false, _) => UpdateMode::Off,
+            (true, false) => UpdateMode::Notify,
+            (true, true) => UpdateMode::Auto,
+        }
+    }
+
     /// Alguma ilha ainda sem `area` (config de antes da grade): o app migra uma vez.
     pub fn needs_migration(&self) -> bool {
         self.islands.iter().any(Island::legacy)
@@ -272,7 +301,7 @@ fn normalize(c: &mut Config, warnings: &mut Vec<String>) {
 /// Chaves conhecidas por seção (`""` = raiz). O resto vira aviso, nunca erro. Campo novo num struct da config
 /// entra aqui também (senão vira aviso falso; o teste `defaults_are_valid` pega o do exemplo).
 const KNOWN: &[(&str, &[&str])] = &[
-    ("", &["version", "language", "setup", "updates", "island", "nilo", "dev", "agents", "swamp", "mcp"]),
+    ("", &["version", "language", "setup", "updates", "auto_update", "island", "nilo", "dev", "agents", "swamp", "mcp"]),
     ("island", &["id", "area", "anchor", "offset", "size", "monitor", "visible", "module"]),
     (
         "dev",
@@ -464,7 +493,7 @@ mod tests {
     #[test]
     fn every_known_key_is_known() {
         // Uma config com todas as chaves de todas as seções não gera aviso (lista `KNOWN` em dia).
-        let full = "version = 2\nlanguage = \"auto\"\nsetup = 1\nupdates = false\n[[island]]\nid = \"d\"\narea = [0,0,3,8]\nanchor = \"top-right\"\noffset = [0, 0]\nsize = [300, 300]\nmonitor = \"primary\"\nvisible = true\nmodule = \"dev\"\n\
+        let full = "version = 2\nlanguage = \"auto\"\nsetup = 1\nupdates = false\nauto_update = false\n[[island]]\nid = \"d\"\narea = [0,0,3,8]\nanchor = \"top-right\"\noffset = [0, 0]\nsize = [300, 300]\nmonitor = \"primary\"\nvisible = true\nmodule = \"dev\"\n\
             [dev]\ndistro = \"U\"\nterminal_profile = \"U\"\nmsys_profile = \"\"\nprojects = ''\nprojects_wsl = \"\"\nandroid_sdk = ''\nandroid_studio = ''\nvscode = ''\nclaude = ''\nnotify = true\nwsl = \"auto\"\ndocker = \"auto\"\nterminal = \"auto\"\n\
             [agents]\ncodex = ''\nwooglet = \"claude\"\n[swamp]\nhome = ''\n[mcp]\nenabled = true\nport = 7457\ntoken = \"\"\n";
         let theme = "mode = \"system\"\nbackdrop = \"system\"\nrenderer = \"cpu\"\naccent = \"system\"\ntint = 0.6\n[space]\nedge = 16\n";

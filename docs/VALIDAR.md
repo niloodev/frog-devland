@@ -1,5 +1,12 @@
 # Validação visual (acumulada)
 
+## 1.3.0: atualização pelo app (2026-12-22)
+Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real pelo app será a da versão seguinte à 1.3.0. Com o app instalado:
+- [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".
+- [ ] **Aviso**: com uma versão nova, o cartão aparece no topo da Geral e chega um toast; "Depois" esconde até a próxima abertura e "Reiniciar" continua em Opções.
+- [ ] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
+- [ ] **Assistente**: no 1º passo, o seletor de versões novas e a legenda de cada escolha.
+
 ## 1.2.3: troca de versão (2026-12-22)
 Conferido por teste. Com o app instalado:
 - [ ] **Versão nova noutra pasta**: abrir a nova, apagar a pasta da antiga e conferir que os limites seguem atualizando (Windows e WSL) e que o app inicia com o Windows.
@@ -56,7 +63,6 @@ Conferido por captura (`scripts/visual-check.ps1`): pt-BR idêntico à v0.7.2 pi
 - [ ] **Assistente pelo teclado**: Enter avança (e aplica no Resumo), Esc fecha sem gravar (o idioma volta); "Remover integrações" só vai segurando 0,9 s e também desliga a nossa status line (volta a anterior).
 - [ ] **Wooglet com token**: em instalação nova (token no MCP), o Wooglet usa o MCP (ex.: `tasks_list_boards`) sem 401.
 - [ ] **Agente no WSL**: o app não registra a ponte; dentro do WSL, rodar `claude mcp add frog-devland -- /mnt/c/<pasta do app>/frog-mcp-bridge.exe` e chamar `tasks_list_boards`.
-- [ ] **Aviso de versão nova**: com `updates = true`, nada acontece enquanto a release do GitHub for igual ou mais antiga (só uma linha no log).
 - [ ] **Instância de teste** (`scripts/run-dev.ps1`): sobe ao lado da sua, sem atalhos globais, MCP na 7458; `scripts/guard.ps1` não acusa nada.
 - [ ] **Sem Android** (máquina sem Android Studio, SDK nem emulador): Dev › Desenvolvimento › Windows e Limpeza não mostram os cartões do Android.
 - [ ] **Task Land**: rolar a página da tarefa com o checklist não deixa mais a linha clara (fantasma) nos checkboxes.

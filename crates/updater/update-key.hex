@@ -1,0 +1,2 @@
+# Chave pública das atualizações (ECDSA P-256, X e Y em hexadecimal: 128 dígitos numa linha).
+# Gerada por scripts/new-update-key.ps1. Vazia = a consulta falha sem ir à rede e a release não sai.

@@ -1,9 +1,11 @@
 //! Dados fixos e fictícios (feature `fixture`) para capturas determinísticas: nada lido do sistema,
 //! relógio parado (fases em 0), nada carregando nem "segurando". Cenários de máquina: `base` (WSL com
 //! Docker dentro, Windows Terminal), `no-wsl` (sem distros, Docker no Windows), `docker-win` (WSL + Docker
-//! Desktop), `no-docker` (WSL sem Docker), `no-wt` (sem Windows Terminal); qualquer outro = `base`.
+//! Desktop), `no-docker` (WSL sem Docker), `no-wt` (sem Windows Terminal); `update*` (versão nova); qualquer outro = `base`.
 use crate::{HISTORY, Nilo, Port, Ring, WslOp, tab_index};
+use crate::updates::{State, Updates};
 use crate::{android, cleanup, dev, docker, options, procs, projects};
+use frog_devland_config::UpdateMode;
 use frog_devland_env::{Env, Shell, ShellKind};
 use frog_devland_i18n::{decimal, t};
 use frog_devland_win::procs::Proc;
@@ -84,6 +86,23 @@ impl Nilo {
         options_state(&mut self.options, m);
         self.cleanup = cleanup_state(m);
         self.procs = procs_state(self.procs.sub, self.options.ctx.mode);
+        // `update`: a versão nova pronta, com o aviso no topo da Geral; `update-failed`: o reinício que não deu;
+        // `update-winget`: quem atualiza é o winget.
+        let state = match scenario {
+            "update" => State::Ready,
+            "update-failed" => State::Failed(crate::updates::Step::Swap),
+            "update-winget" => State::Available(crate::updates::Manual::Winget),
+            _ => State::Current,
+        };
+        let news = state != State::Current;
+        self.updates = Updates {
+            mode: if news { UpdateMode::Auto } else { UpdateMode::Notify },
+            state,
+            current: "1.3.0".into(),
+            version: if news { "1.4.0".into() } else { String::new() },
+            later: false,
+            copied: false,
+        };
     }
 }
 
@@ -410,7 +429,7 @@ mod tests {
 
     #[test]
     fn every_step_renders_settled() {
-        for sc in ["base", "no-wsl", "docker-win", "no-docker", "no-wt"] {
+        for sc in ["base", "update", "no-wsl", "docker-win", "no-docker", "no-wt"] {
             let mut n = Nilo::default();
             for i in 0..n.debug_steps() {
                 let _ = n.debug_step(i);

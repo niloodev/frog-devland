@@ -229,10 +229,18 @@ pub fn output(exe: &Path, args: &[&str], max: usize) -> std::io::Result<(bool, V
 /// Como [`output`], mas encerra o processo e os filhos dele se passar de `limit` (erro `TimedOut`) ou se o
 /// app cair antes. Vigia numa thread que dorme até o prazo ou o fim (sem laço de espera).
 pub fn output_timeout(exe: &Path, args: &[&str], max: usize, limit: Option<std::time::Duration>) -> std::io::Result<(bool, Vec<u8>, Vec<u8>)> {
+    output_in(exe, args, None, max, limit)
+}
+
+/// Como [`output_timeout`], rodando em `cwd` (`None` = a pasta neutra do app).
+pub fn output_in(exe: &Path, args: &[&str], cwd: Option<&Path>, max: usize, limit: Option<std::time::Duration>) -> std::io::Result<(bool, Vec<u8>, Vec<u8>)> {
     use std::io::Read;
     use std::process::Stdio;
     use std::sync::{Arc, Mutex, atomic::AtomicBool, atomic::Ordering};
     let mut cmd = hidden_command(exe, args)?;
+    if let Some(d) = cwd {
+        cmd.current_dir(d);
+    }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     // Com prazo, num job: o `wsl.exe` abre outro `wsl.exe`, que seguraria o pipe se só o primeiro morresse.
     let (mut child, job) = if limit.is_some() { spawn_contained(cmd)? } else { (cmd.spawn()?, None) };

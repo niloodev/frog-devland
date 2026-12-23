@@ -50,5 +50,6 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | ⬜ |
 | 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece | ⬜ |
 | 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | ⬜ |
-| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ⬜ |
-| 6 | winget e ARM64 | atualizar pelo winget não quebra status line, autostart nem MCP | ⬜ (falta decidir a assinatura) |
+| 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ◐ spike feito (`swamp/SPIKE-CODEX.md`): regras ok com configuração estrita; falta decidir os termos do login |
+| 6 | winget (ARM64 fica para depois) | atualizar pelo winget não quebra status line, autostart nem MCP | ◐ manifesto pronto (`scripts/winget-manifest.ps1`); falta o PR no `winget-pkgs` depois da release |
+| 7 | Atualização pelo app, com assinatura própria do projeto (ADR 0008) | baixa, confere e pede ok; versão que não abre volta sozinha; nada entra sem assinatura | ◐ falta gerar a chave (`update-key.hex` e o secret) e a 1ª troca real (a versão seguinte à 1.3.0) |

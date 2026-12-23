@@ -52,8 +52,8 @@ pub struct Draft {
     pub islands: [bool; 4],
     /// Monitor das ilhas.
     pub monitor: &'static str,
-    /// Avisar quando sair versão nova.
-    pub updates: bool,
+    /// O que fazer com versão nova.
+    pub updates: frog_devland_config::UpdateMode,
     /// Ligar a nossa status line no Claude Code (limites na ilha dos agentes).
     pub statusline: bool,
 }
@@ -83,7 +83,7 @@ impl Draft {
             token: mode == Mode::First || !cfg.mcp.token.is_empty(),
             islands: ISLANDS.map(has),
             monitor: known(monitor, MONITOR_VALUES),
-            updates: cfg.updates,
+            updates: cfg.update_mode(),
             statusline: false,
         }
     }

@@ -21,6 +21,8 @@ pub enum Change {
     NiloText(&'static str, String),
     /// `[dev]` (ou `[nilo]` numa config não migrada): chave booleana.
     NiloBool(&'static str, bool),
+    /// `updates` e `auto_update`.
+    Updates(crate::UpdateMode),
     /// `[mcp] enabled`.
     McpEnabled(bool),
     /// `theme.toml`: chave de texto na raiz (`mode`, `backdrop`).
@@ -55,8 +57,8 @@ pub struct SetupPlan {
     pub mcp_token: Option<String>,
     /// `setup` (versão do assistente concluída).
     pub setup: Option<u32>,
-    /// `updates` (aviso de versão nova).
-    pub updates: Option<bool>,
+    /// `updates` e `auto_update`.
+    pub updates: Option<crate::UpdateMode>,
 }
 
 /// Aplica `c` em `config.toml`/`theme.toml` de `dir`. Erro = nada gravado (mensagem para a UI). Arquivo que é
@@ -111,6 +113,7 @@ pub fn edit(cfg: &str, theme: &str, c: &Change) -> Result<(String, String), Stri
             keep_comment(table(&mut doc, dev).entry(k).or_insert(Item::None), Value::from(*v))
         }
         Change::McpEnabled(v) => keep_comment(table(&mut doc, "mcp").entry("enabled").or_insert(Item::None), Value::from(*v)),
+        Change::Updates(m) => updates(&mut doc, *m),
         Change::Theme(k, v) => keep_comment(&mut tdoc[*k], Value::from(*v)),
         Change::Setup(p) => setup(&mut doc, p),
     }
@@ -220,6 +223,13 @@ fn keep_comment(item: &mut Item, mut v: Value) {
     *item = Item::Value(v);
 }
 
+fn updates(doc: &mut DocumentMut, m: crate::UpdateMode) {
+    use crate::UpdateMode::{Auto, Off};
+    for (k, on) in [("updates", m != Off), ("auto_update", m == Auto)] {
+        keep_comment(doc.entry(k).or_insert(Item::None), Value::from(on));
+    }
+}
+
 /// Aplica o plano do assistente: chaves da raiz, da `[dev]` (ou `[nilo]` não migrada), do `[mcp]` e,
 /// se pedido, troca as `[[island]]` (comentários das chaves tocadas ficam).
 fn setup(doc: &mut DocumentMut, p: &SetupPlan) {
@@ -230,7 +240,7 @@ fn setup(doc: &mut DocumentMut, p: &SetupPlan) {
         keep_comment(doc.entry("setup").or_insert(Item::None), Value::from(i64::from(s)));
     }
     if let Some(u) = p.updates {
-        keep_comment(doc.entry("updates").or_insert(Item::None), Value::from(u));
+        updates(doc, u);
     }
     let dev = dev_table(doc);
     for (k, v) in &p.dev {
@@ -328,6 +338,20 @@ mod tests {
     }
 
     #[test]
+    fn update_modes_round_trip() {
+        use crate::UpdateMode::{Auto, Notify, Off};
+        // Config da 1.2 (sem `auto_update`): `updates = true` continua só avisando.
+        let mut c = "version = 2\nupdates = true # meu\n[dev]\ndistro = \"X\"\n".to_owned();
+        assert_eq!(crate::parse(&c, THEME).unwrap().config.update_mode(), Notify);
+        for m in [Auto, Off, Notify] {
+            c = edit(&c, THEME, &Change::Updates(m)).unwrap().0;
+            let l = crate::parse(&c, THEME).unwrap();
+            assert_eq!((l.config.update_mode(), l.config.nilo.distro.as_str(), l.warnings.len()), (m, "X", 0), "{c}");
+        }
+        assert!(c.contains("# meu"));
+    }
+
+    #[test]
     fn setup_plan_writes_everything_at_once() {
         let plan = SetupPlan {
             language: Some("en".into()),
@@ -338,13 +362,14 @@ mod tests {
             ]),
             mcp_token: Some("abcdefghijklmnop".into()),
             setup: Some(1),
-            updates: Some(true),
+            updates: Some(crate::UpdateMode::Auto),
         };
         let (c, _) = edit(crate::DEFAULT_CONFIG, THEME, &Change::Setup(Box::new(plan))).unwrap();
         let l = crate::parse(&c, THEME).unwrap();
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
         let k = &l.config;
         assert_eq!((k.language.as_str(), k.setup, k.nilo.wsl.as_str(), k.nilo.docker.as_str(), k.mcp.token.as_str()), ("en", 1, "off", "windows", "abcdefghijklmnop"));
+        assert_eq!(k.update_mode(), crate::UpdateMode::Auto);
         assert_eq!(k.islands.iter().map(|i| i.module.as_str()).collect::<Vec<_>>(), ["nilo", "claude"]);
         assert!(c.contains("# auto (o idioma do Windows)"), "comentário da chave fica: {c}");
     }
