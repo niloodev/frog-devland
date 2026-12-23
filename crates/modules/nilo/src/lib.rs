@@ -27,7 +27,7 @@ pub use actions::{agent_resume_wsl, agents_distro, bg, claude_exe, claude_resume
 pub use agents::session_id_ok;
 /// Limpeza compartilhada com o Wooglet (lar em `swamp`): a skill, as notas da máquina e a escrita segura.
 pub mod limpeza {
-    pub use crate::cleanup::{SKILL, ensure_notes, notes_dir, real_dir, write_if_changed};
+    pub use crate::cleanup::{ensure_notes, notes_dir, real_dir, skill, write_if_changed};
 }
 pub use options::{Ctx, linux_path, mcp_url};
 

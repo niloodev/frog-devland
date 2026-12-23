@@ -1,6 +1,6 @@
 //! O rascunho do assistente (o que a pessoa escolheu) e o que o "Aplicar" e a "Manutenção" fazem (bloqueiam:
 //! rodam fora da UI). Puro onde dá: `layout`, `folder_value`, `Draft::plan`.
-use crate::{Line, Maint, Mode, SETUP_VERSION, Side, TAREFAS};
+use crate::{Line, Maint, Mode, SETUP_VERSION, Side, TAREFAS_KNOWN, tarefas};
 use agents::Kind;
 use frog_devland_config::edit::{Change, IslandSpec, SetupPlan};
 use frog_devland_config::{Config, DOCKER_VALUES, LANGUAGES, MONITOR_VALUES, TERMINAL_VALUES};
@@ -387,7 +387,7 @@ fn agents(env: &Env, mcp: [bool; 2], skill: [bool; 2], port: u16, token: Option<
         if skill[k as usize] && !frog_devland_win::app::is_default() {
             out.push(line(true, fmt(t!("{}: skill não instalada (instância de teste)", "{}: skill not installed (test instance)"), &[&k.name()])));
         } else if skill[k as usize] {
-            match agents::install_skill(k, home, "tarefas", TAREFAS) {
+            match agents::install_skill(k, home, "tarefas", tarefas(), &TAREFAS_KNOWN) {
                 Ok(p) => out.push(line(true, fmt(t!("Skill /tarefas no {}: {}", "/tarefas skill in {}: {}"), &[&k.name(), &p.display()]))),
                 Err(e) => out.push(line(false, fmt(t!("{}: skill não instalada ({})", "{}: skill not installed ({})"), &[&k.name(), &e]))),
             }

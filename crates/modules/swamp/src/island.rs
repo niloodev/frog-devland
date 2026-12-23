@@ -10,7 +10,7 @@ use crate::proto::{self, Event};
 use crate::session::{Out, Session, Spec};
 use crate::sprite::{self, Sprite};
 use crate::{home, view};
-use frog_devland_i18n::{decimal, fmt, t};
+use frog_devland_i18n::{decimal, fmt, m, t};
 use frog_devland_ui::Look;
 use iced::widget::{canvas::Cache, markdown, text_editor};
 use iced::{Element, Subscription, Task};
@@ -510,9 +510,9 @@ impl Swamp {
 
     /// Aplica a config. A 1ª vez instala o lar (fora da UI).
     pub fn configure(&mut self, cfg: Cfg, visible: bool) -> Task<Msg> {
-        let changed = cfg != self.cfg;
-        // A config pode ter trocado o idioma: a lista do `/` acompanha.
+        // A config pode ter trocado o idioma: a lista do `/` acompanha, e o lar é regravado (vale na próxima sessão).
         let lang = frog_devland_i18n::lang();
+        let changed = cfg != self.cfg || lang != self.native_lang;
         if lang != self.native_lang {
             self.native_lang = lang;
             self.native_cmds = native_list();
@@ -540,7 +540,7 @@ impl Swamp {
                     let hook = dir.join("frog-swamp-hook.exe");
                     let line = dir.join(claude_status::EXE);
                     let notes = nilo::limpeza::notes_dir().ok_or(t!("pasta das notas", "notes folder"))?;
-                    let p = home::Params { hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, mcp_token: &token, notes: &notes };
+                    let p = home::Params { lang, hook: hook.is_file().then_some(hook.as_path()), statusline: line.is_file().then_some(line.as_path()), mcp_port: port, mcp_token: &token, notes: &notes };
                     home::install(&root, &app, &p)?;
                     // O exe do Claude é procurado aqui (PATH e pastas conhecidas): nunca na thread de UI.
                     Ok::<_, String>(Ready { lar: root, app, mcp: port.is_some(), claude: nilo::claude_exe(&claude_cfg), resume: read_day() })
@@ -1303,7 +1303,7 @@ impl Swamp {
             }
             Msg::Deny(id) => {
                 if let Some(ask) = self.ask_of(&id) {
-                    let why = if ask.tool == "AskUserQuestion" { "A pessoa preferiu não responder." } else { "A pessoa não permitiu." };
+                    let why = if ask.tool == "AskUserQuestion" { m!("A pessoa preferiu não responder.", "The person preferred not to answer.") } else { m!("A pessoa não permitiu.", "The person didn't allow it.") };
                     self.reply(&id, proto::deny(&ask, why));
                     self.emote(crate::mascot::Mood::Envergonhado);
                 }
@@ -1323,7 +1323,7 @@ impl Swamp {
                     } else {
                         let text = self.composer.text().trim().to_string();
                         self.composer = text_editor::Content::new();
-                        let why = if text.is_empty() { "Ajuste o plano: a pessoa quer mudanças. Pergunte o que mudar.".to_string() } else { format!("Ajuste o plano: {text}") };
+                        let why = if text.is_empty() { m!("Ajuste o plano: a pessoa quer mudanças. Pergunte o que mudar.", "Adjust the plan: the person wants changes. Ask what to change.").to_string() } else { fmt(m!("Ajuste o plano: {}", "Adjust the plan: {}"), &[&text]) };
                         self.reply(&id, proto::deny(&ask, &why));
                     }
                 }

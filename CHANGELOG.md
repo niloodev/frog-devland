@@ -11,6 +11,10 @@
 - **The assistant registers the MCP bridge** in the Claude Code and Codex installed inside the distro (Review settings › AI agents), saves a copy of their config first, and removes it with "Remove integrations". A server of yours with the same name is left alone. This needs the distro running: the app never starts WSL.
 - A bridge that is already registered follows the app to a new folder.
 
+### English
+- **With the app in English, everything that goes to the AI is in English too**: the Wooglet's persona, house rules and memory hooks, the `/tarefas` and `/limpeza-pc` skills and the MCP tools. Portuguese stays exactly as it was. The Wooglet changes language in its next conversation.
+- **Your edits to an installed skill are kept**: the new version goes to `SKILL.md.novo` next to it.
+
 ### Wooglet
 - **Ctrl+click opens links** in what the Wooglet (or you) said, in the browser. A plain click still just selects.
 

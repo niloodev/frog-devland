@@ -6,7 +6,10 @@
 use frog_devland_i18n::{fmt, t};
 use std::path::{Path, PathBuf};
 
+mod skills;
 pub mod wsl;
+
+pub use skills::{SKILL_MARKS, install_skill, put_skill, refresh_skill, remove_skill, skill_is_ours, text_hash};
 
 /// Um agente de terminal suportado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,70 +217,6 @@ pub fn with_codex_header(text: &str, name: &str, token: &str) -> Result<String, 
     Ok(doc.to_string())
 }
 
-/// Marca das skills que o app instala (a do usuário com o mesmo nome nunca é sobrescrita).
-pub const SKILL_MARK: &str = "Skill do Frog Devland";
-
-/// Instala (ou atualiza) a skill `name` em `<skills do agente>/<name>/SKILL.md`. Se já existir uma que não é
-/// nossa (sem [`SKILL_MARK`]), a nossa vai para `SKILL.md.novo` e a dela fica. Devolve o caminho gravado.
-/// Bloqueia.
-pub fn install_skill(kind: Kind, home: &Path, name: &str, body: &str) -> Result<PathBuf, String> {
-    if !mcp_name_ok(name) || !body.contains(SKILL_MARK) {
-        return Err(t!("skill inválida", "invalid skill").into());
-    }
-    let dir = kind.skills_dir(home).join(name);
-    // Sem seguir link: a pasta tem que ser uma pasta de verdade (ou não existir).
-    if is_link(&dir) {
-        return Err(link_err(&dir));
-    }
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join("SKILL.md");
-    // Nossa só com a marca (ou sem arquivo): ilegível (UTF-16, travado) conta como do usuário.
-    let ours = match std::fs::read_to_string(&file) {
-        Ok(t) => t.contains(SKILL_MARK),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    };
-    let target = if ours { file } else { dir.join("SKILL.md.novo") };
-    if std::fs::read_to_string(&target).ok().as_deref() != Some(body) {
-        std::fs::write(&target, body).map_err(|e| format!("{}: {e}", target.display()))?;
-    }
-    Ok(target)
-}
-
-/// Arquivo existe e tem a [`SKILL_MARK`] (o link conta como não nosso).
-fn marked(f: &Path) -> bool {
-    !is_link(f) && std::fs::read_to_string(f).is_ok_and(|t| t.contains(SKILL_MARK))
-}
-
-/// A skill `name` do agente é a nossa (`SKILL.md` com a [`SKILL_MARK`]). Bloqueia (disco).
-pub fn skill_is_ours(kind: Kind, home: &Path, name: &str) -> bool {
-    mcp_name_ok(name) && !is_link(&kind.skills_dir(home).join(name)) && marked(&kind.skills_dir(home).join(name).join("SKILL.md"))
-}
-
-/// Tira a skill `name`: apaga `SKILL.md` e `SKILL.md.novo` só se tiverem a [`SKILL_MARK`] (a do usuário
-/// fica) e a pasta, se ficar vazia. Recusa link. `Ok(true)` = apagou algo. Bloqueia.
-pub fn remove_skill(kind: Kind, home: &Path, name: &str) -> Result<bool, String> {
-    if !mcp_name_ok(name) {
-        return Err(t!("skill inválida", "invalid skill").into());
-    }
-    let dir = kind.skills_dir(home).join(name);
-    if is_link(&dir) {
-        return Err(link_err(&dir));
-    }
-    let mut removed = false;
-    for f in [dir.join("SKILL.md"), dir.join("SKILL.md.novo")] {
-        if is_link(&f) {
-            return Err(link_err(&f));
-        }
-        if marked(&f) {
-            std::fs::remove_file(&f).map_err(|e| format!("{}: {e}", f.display()))?;
-            removed = true;
-        }
-    }
-    // Só sai vazia (`remove_dir` não apaga pasta com algo dentro).
-    let _ = std::fs::remove_dir(&dir);
-    Ok(removed)
-}
-
 /// Id de sessão aceito para retomar (vira argumento): 8–64 de hex e `-`, sem `-` no início.
 pub fn session_id_ok(id: &str) -> bool {
     (8..=64).contains(&id.len()) && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
@@ -313,35 +252,6 @@ mod tests {
         assert!(out.contains("model = \"gpt-5\" # meu modelo") && out.contains("command = \"x\""), "{out}");
         assert!(out.contains("http_headers = { Authorization = \"Bearer abc\" }"), "{out}");
         assert!(with_codex_header(cfg, "nao-existe", "abc").is_err());
-    }
-
-    #[test]
-    fn skills_never_overwrite_the_users() {
-        let home = std::env::temp_dir().join(format!("agents-skill-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        let body = format!("---\nname: tarefas\n---\n{SKILL_MARK}.\n");
-        let p = install_skill(Kind::Codex, &home, "tarefas", &body).unwrap();
-        assert_eq!(p, home.join(r".agents\skills\tarefas\SKILL.md"));
-        // A do usuário com o mesmo nome fica; a nossa vai para `.novo`.
-        std::fs::write(&p, "minha skill").unwrap();
-        let q = install_skill(Kind::Codex, &home, "tarefas", &body).unwrap();
-        assert_eq!(q.file_name().unwrap(), "SKILL.md.novo");
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "minha skill");
-        assert!(install_skill(Kind::Claude, &home, "x", "sem marca").is_err());
-        // Remover: a do usuário fica (só a nossa `.novo` sai) e a pasta continua.
-        assert!(!skill_is_ours(Kind::Claude, &home, "x") && !skill_is_ours(Kind::Codex, &home, "tarefas"), "a do usuário não é nossa");
-        assert_eq!(remove_skill(Kind::Codex, &home, "tarefas"), Ok(true));
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "minha skill");
-        assert!(!q.exists() && p.parent().unwrap().is_dir());
-        // Só a nossa: apagada e a pasta vazia sai junto.
-        std::fs::remove_file(&p).unwrap();
-        install_skill(Kind::Codex, &home, "tarefas", &body).unwrap();
-        assert!(skill_is_ours(Kind::Codex, &home, "tarefas"));
-        assert_eq!(remove_skill(Kind::Codex, &home, "tarefas"), Ok(true));
-        assert!(!p.parent().unwrap().exists());
-        assert_eq!(remove_skill(Kind::Codex, &home, "tarefas"), Ok(false), "nada lá");
-        assert!(remove_skill(Kind::Codex, &home, "../x").is_err());
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

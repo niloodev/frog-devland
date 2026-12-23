@@ -12,7 +12,8 @@ O que muda de um agente de terminal para outro (ADR 0007). Sem `unsafe`.
 | `wsl::probe(&Distro)` → `Probe{exe, …}` | bloqueia; `Distro{wsl, name, home, running}`: `running` é conferido antes de cada comando e acesso | um bash só: agentes (os do Windows não contam), arquivos de config (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` de lá) e a ponte pelo `wslpath`; `bash -lc` nas pastas de sempre (nvm incluso), `-lic` só na falta |
 | `wsl::{entry, register, unregister}` `(&Distro, &Probe, kind, nome)`, `follow_app(&Distro, nome)` | bloqueiam; `Entry::{Missing, Bridge(cmd), Other}` | a ponte `BRIDGE` no `mcp add` de lá (stdio, sem token no arquivo); `register` testa a ponte, copia o arquivo (`<agente>-wsl-<distro>-<arquivo>`) e desfaz se falhar; `Other` nunca muda |
 | `wsl::resume_script(kind, id)` | puro | o `bash -lc` do "Retomar", sem `;` nem aspas duplas (o WT recusa) |
-| `install_skill` / `remove_skill` / `skill_is_ours` `(kind, home, nome)` | bloqueiam | só com a marca `SKILL_MARK`; a do usuário com o mesmo nome fica (a nossa vai para `SKILL.md.novo`); remover apaga só arquivo com a marca e a pasta se vazia; sem seguir link |
+| `skills::{install_skill, refresh_skill, put_skill}` | bloqueiam; `known` = `text_hash` das versões publicadas antes do registro | hash do gravado em `%LOCALAPPDATA%\<app>\skills.json`; editada pela pessoa ou dela fica (a nossa vai para `SKILL.md.novo`); `refresh` só troca a que ninguém editou e não cria nada; sem seguir link |
+| `remove_skill` / `skill_is_ours` `(kind, home, nome)` | bloqueiam | só com uma das `SKILL_MARKS` (uma por idioma); a nossa editada vira `SKILL.md.bak`; a pasta sai se vazia |
 | `session_id_ok`, `resume_args` | puros | retomar: `--resume <id>` (Claude), `resume <id>` (Codex); id 8–64 de hex e `-` |
 
 ## Invariantes

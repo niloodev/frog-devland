@@ -1,6 +1,6 @@
 # Módulos de ilha
 
-Texto de tela sempre com `t!("pt", "en")` (ADR 0006); o que vai a modelo, ao MCP e ao log fica em pt-BR.
+Texto de tela sempre com `t!("pt", "en")` (ADR 0006); o que vai ao modelo ou ao MCP, com `m!("pt", "en")` (nunca em pseudo); o log fica em pt-BR.
 
 Cada `[[island]]` mostra um módulo (`module = "<id>"`; no arquivo da v1.0, `dev` = `nilo` e `agents` = `claude`: `module_id`). Capturas (`debug-shot`): `debug_steps()`, `debug_step(i)` e, com a feature `fixture`, `fixture(cenário)` (dados fixos; ver `tests/visual/README.md`). Contrato informal (sem trait ainda). Teclado: `keyboard_wanted()`/`keyboard_lost()` quando o módulo tem campo de texto.
 

@@ -8,6 +8,7 @@ Assistente da 1ª execução e "Revisar configuração" (`docs/DESIGN.md` › Co
 | Passos | Idioma (+ versões novas: Desligado / Avisar / Automático), Ambiente, Projetos, Agentes (MCP, `/tarefas`, status line, "Dentro do WSL": a ponte nos agentes da distro; "Exigir token no MCP"), Ilhas, Resumo, Manutenção (só em Revisar) | nada é gravado antes do "Aplicar" |
 | "Aplicar" (`plan::apply`) | uma `edit::Change::Setup(SetupPlan)` + agentes | token: ligar gera um (`random_hex`), desligar apaga; MCP e `/tarefas` nos agentes marcados (`agents`), status line (`claude::statusline_on`, só se pedida); relatório linha a linha. Com falha, o primário continua "Aplicar" (tentar de novo); mudar algo depois de aplicar volta a pedir "Aplicar" |
 | Manutenção (`plan::maintain`) | Reparar, Remover integrações (segurar 0,9 s), Exportar diagnóstico | Reparar: só onde já há algo nosso. Remover (pelo `agents::{unregister_mcp, remove_skill}`): tira o MCP dos agentes (no WSL, a ponte de cada distro guardada em `ponte-wsl.txt` e da config), as skills nossas, o iniciar com o Windows e desliga a nossa status line (volta a anterior); diagnóstico sem perfil nem usuário (`anonymize`), em `%LOCALAPPDATA%\<app>\diagnostico.txt` |
+| `refresh_skills()` | bloqueia | início do app e troca de idioma: a `/tarefas` instalada e não editada acompanha |
 | `layout(ilhas, monitor)` | puro | Dev à direita, Task Land à esquerda, agentes/Swamp na coluna do meio; nunca sobrepõe (testado) |
 | `debug_steps` / `debug_step(i)` | capturas | ambiente fictício fixo (cenário `setup` do `visual-check`) |
 

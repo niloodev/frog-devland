@@ -3,6 +3,7 @@ Idioma da interface (ADR 0006). Os dois idiomas ficam lado a lado no código: ne
 
 | Item | Forma | Nota |
 |---|---|---|
+| `m!("pt", "en")`, `for_model(idioma, pt, en)` | `-> &'static str` | texto que vai ao modelo ou ao MCP; pseudo = português |
 | `t!("pt", "en")` | `-> &'static str` | texto no idioma atual; `Pseudo` alonga ~40% e acentua (só capturas de teste) |
 | `set(Lang)` / `lang()` | `Lang::{PtBr, En, Pseudo}` | global (atômico); o app chama ao carregar a config e no hot-reload |
 | `resolve(config, sistema)` | `"auto" \| "pt-BR" \| "en"` | `auto`: `pt*` do Windows = pt-BR, o resto = inglês; o `Pseudo` só entra por `set` (capturas) |

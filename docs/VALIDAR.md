@@ -12,6 +12,8 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Agente no WSL**: com a distro rodando, Opções › Revisar configuração › Agentes de IA › "Dentro do WSL": ligar um agente, aplicar e, de dentro do WSL, chamar `tasks_list_boards`. Quem já tem um servidor `frog-devland` próprio vê o aviso, e ele fica como está. Com a distro desligada, a tela diz e nada a liga.
 - [ ] **Retomar no WSL**: uma sessão do Claude Code abre rápido, na pasta certa. Com o Codex instalado na distro, as dele aparecem com "Codex · WSL" e também retomam.
 
+- [ ] **Inglês**: com o app em inglês, uma conversa nova do Wooglet responde em inglês e mantém o humor; de volta ao português, tudo como antes. `/tarefas` num agente segue o idioma.
+
 ## 1.2.3: troca de versão (2026-12-22)
 Conferido por teste. Com o app instalado:
 - [ ] **Versão nova noutra pasta**: abrir a nova, apagar a pasta da antiga e conferir que os limites seguem atualizando (Windows e WSL) e que o app inicia com o Windows.

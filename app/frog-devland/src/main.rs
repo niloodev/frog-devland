@@ -540,7 +540,16 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Reloaded(r) if r.is_ok() => {
             let Ok(mut loaded) = *r else { return Task::none() };
             test_port(&mut loaded);
+            let before = frog_devland_i18n::lang();
             set_language(&loaded);
+            // Idioma novo: a skill `/tarefas` instalada acompanha (se ninguém editou), fora da UI.
+            if before != frog_devland_i18n::lang() && follows_app() {
+                let _ = std::thread::Builder::new().name("devland-io".into()).stack_size(256 * 1024).spawn(|| {
+                    if let Err(e) = setup::refresh_skills() {
+                        applog::write("erro", &format!("skill /tarefas: {e}"));
+                    }
+                });
+            }
             for w in loaded.warnings.iter().filter(|w| !app.loaded.warnings.contains(w)) {
                 applog::write("aviso", w);
             }
@@ -1069,9 +1078,9 @@ fn main() -> iced::Result {
     // Versão nova noutra pasta: o iniciar com o Windows e a status line, se ligados, seguem o app.
     if follows_app() {
         let run = frog_devland_win::registry::autostart_follow_app().map_err(|e| e.message());
-        for (what, r) in [("iniciar com o Windows", run), ("status line", claude::statusline_follow_app())] {
+        for (what, r) in [("iniciar com o Windows", run), ("status line", claude::statusline_follow_app()), ("skill /tarefas", setup::refresh_skills())] {
             match r {
-                Ok(true) => applog::write("info", &format!("{what}: atualizado para esta pasta")),
+                Ok(true) => applog::write("info", &format!("{what}: atualizado")),
                 Ok(false) => {}
                 Err(e) => applog::write("erro", &format!("{what}: {e}")),
             }

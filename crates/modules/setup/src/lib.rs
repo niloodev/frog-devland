@@ -16,8 +16,22 @@ pub use plan::{Draft, layout};
 /// Versão do assistente (vai em `setup`): subir quando um passo novo precisar ser visto por quem já passou.
 pub const SETUP_VERSION: u32 = 1;
 
-/// Skill `/tarefas` (Task Land pelo MCP), instalada nos agentes escolhidos.
-const TAREFAS: &str = include_str!("../../tasks/assets/tarefas/SKILL.md");
+/// Skill `/tarefas` (Task Land pelo MCP), instalada nos agentes escolhidos, no idioma da interface.
+fn tarefas() -> &'static str {
+    frog_devland_i18n::m!(include_str!("../../tasks/assets/tarefas/SKILL.md"), include_str!("../../tasks/assets/tarefas/SKILL.en.md"))
+}
+/// `text_hash` das versões publicadas até a v1.2 (antes do `skills.json`).
+const TAREFAS_KNOWN: [u64; 4] = [0xa555_09d4_ae4e_6668, 0x1ab0_9847_d81c_a56c, 0x4979_2de9_b4ea_96e3, 0xce59_bfa5_c239_8ece];
+
+/// App noutra versão ou noutro idioma: a `/tarefas` já instalada e que ninguém editou acompanha. Bloqueia.
+pub fn refresh_skills() -> Result<bool, String> {
+    let Some(home) = frog_devland_win::system::user_profile().filter(|_| frog_devland_win::app::is_default()) else { return Ok(false) };
+    let mut any = false;
+    for k in agents::Kind::ALL {
+        any |= agents::refresh_skill(k, home, "tarefas", tarefas(), &TAREFAS_KNOWN)?;
+    }
+    Ok(any)
+}
 
 /// Como a janela foi aberta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -31,10 +31,10 @@ A ilha `module = "swamp"` é um chat com um Claude Code headless; quem fala é o
 |---|---|
 | `sprites/wooglet.txt` | O sprite final: o fantoche Palco (gerado por `art/r8/v3/gen.pl` + `examples/px.rs`; ~360 quadros, ~0,7 MB embutido) |
 | `art/rN/vK/` | As rodadas de design (ferramenta, fora do runtime). Regerar o sprite: `perl art/r8/v3/gen.pl` (folha `b`; `PADV=a`/`c` geram as outras) (o Perl do Git Bash serve) → `cargo run -p swamp --example px -- <pasta>\wooglet-b.px <pasta>\wooglet-b.txt` → copiar o `wooglet-b.txt` para `sprites/wooglet.txt` (com o comentário da 1ª linha) |
-| `home/lar`, `home/app` | O lar (`CLAUDE.md`, skill `diario`, `memoria/`) e a config do app (`settings.json` com hooks, `allow` de leitura do MCP e `deny` da própria config; `persona.md`; `mcp.json`, com `Authorization: Bearer` quando há token) |
+| `home/lar`, `home/app` | O lar (`CLAUDE.md`, skill `diario`, `memoria/`) e a config do app (`settings.json` com hooks, `allow` de leitura do MCP e `deny` da própria config; `persona.md`; `mcp.json`, com `Authorization: Bearer` quando há token). Textos em par `X.md`/`X.en.md`, pelo `Params.lang` (vale na próxima sessão) |
 | `tests/fixtures/*.jsonl` | Stream real do spike, sem dados pessoais |
 
 Ferramentas em `examples/`: `px` (pixel → sprite), `preview` (página das rodadas), `island` (mock R4), `probe` (sonda do protocolo sem gastar token; rode a cada versão nova do Claude Code).
 
 ## `frog-swamp-hook` (bin, `app/frog-swamp-hook`)
-- Ao lado do `frog-devland.exe` (sem ele, settings sem hooks). `session-start <lar>`: `memoria/agora.md` + diário de ontem e hoje (≤ 4 mil por arquivo, 9 mil no total); lar do argumento ou da API, nunca do `cwd`. `pre-compact`: o que preservar. Só lê.
+- Ao lado do `frog-devland.exe` (sem ele, settings sem hooks). `session-start <lar>`: `memoria/agora.md` + diário de ontem e hoje (≤ 4 mil por arquivo, 9 mil no total); lar do argumento ou da API, nunca do `cwd`. `pre-compact`: o que preservar. `en` no fim do comando = inglês. Só lê.
