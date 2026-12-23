@@ -44,6 +44,8 @@ pub struct Sel {
     /// Largura natural (a linha mais longa, nas fontes do editor), medida uma vez: o editor sozinho ocuparia
     /// a largura toda.
     pub natural: f32,
+    /// Links do Markdown: faixa em bytes no texto inteiro e destino.
+    links: Links,
     /// Texto de origem da fala do usuário (para saber se o índice ainda é a mesma fala, sem refazer nada).
     src: String,
 }
@@ -54,7 +56,7 @@ impl Sel {
         let flat = clean(text);
         let flat = flat.trim_end();
         let natural = measure(&[(flat.to_owned(), None)]);
-        Self { content: Content::with_text(flat), marks: Marks::default(), natural, src: text.to_owned() }
+        Self { content: Content::with_text(flat), marks: Marks::default(), natural, links: Links::new(), src: text.to_owned() }
     }
 
     /// Foi feita deste texto de usuário (para não refazer a que já está certa). Falas do Wooglet não têm origem.
@@ -64,9 +66,9 @@ impl Sel {
 
     /// Markdown do Wooglet, achatado.
     pub fn markdown(md: &str) -> Self {
-        let (flat, marks) = flatten(&clean(md));
+        let (flat, marks, links) = flatten(&clean(md));
         let natural = measure(&pieces(&flat, &marks));
-        Self { content: Content::with_text(&flat), marks, natural, src: String::new() }
+        Self { content: Content::with_text(&flat), marks, natural, links, src: String::new() }
     }
 
     /// Ação do editor: só seleção e movimento (editar não existe numa fala).
@@ -75,6 +77,36 @@ impl Sel {
             self.content.perform(a);
         }
     }
+
+    /// Endereço sob o cursor de texto (logo depois de um clique): o destino do link ou uma URL escrita na fala.
+    pub fn url_at_cursor(&self) -> Option<String> {
+        let at = self.content.cursor().position;
+        url_at(&self.content.text(), &self.links, at.line, at.column)
+    }
+}
+
+/// Links de uma fala: faixa em bytes no texto e destino.
+pub type Links = Vec<(Range<usize>, String)>;
+
+/// URL na linha `line`, byte `col`: a do link que cobre o ponto ou a palavra `http(s)://` em volta dele. O fim
+/// da faixa não conta (o clique no vazio depois do texto cai ali). Destino com invisível não vale. Puro.
+pub fn url_at(text: &str, links: &Links, line: usize, col: usize) -> Option<String> {
+    let start: usize = text.split('\n').take(line).map(|l| l.len() + 1).sum();
+    let row = text.split('\n').nth(line)?;
+    let at = start + col;
+    let url = if let Some((_, u)) = links.iter().find(|(r, _)| r.contains(&at)) {
+        u.as_str()
+    } else {
+        let (a, b) = (row.get(..col)?, row.get(col..)?);
+        let edge = |c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>' | '"' | '\'' | '`');
+        let (s, e) = (a.rfind(edge).map_or(0, |i| i + a[i..].chars().next().map_or(1, char::len_utf8)), col + b.find(edge).unwrap_or(b.len()));
+        let word = row[s..e].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        if col >= s + word.len() {
+            return None;
+        }
+        word
+    };
+    (frog_devland_win::launch::web_url_ok(url) && crate::chat::visible(url).0 == url).then(|| url.to_owned())
 }
 
 /// Largura da linha mais longa dos pedaços, sem quebrar (o mesmo motor de texto do editor).
@@ -146,7 +178,7 @@ pub fn pieces(text: &str, marks: &Marks) -> Vec<(String, Option<Mark>)> {
 }
 
 /// Markdown → texto corrido + marcas por linha. Puro.
-pub fn flatten(md: &str) -> (String, Marks) {
+pub fn flatten(md: &str) -> (String, Marks, Links) {
     let mut out = String::with_capacity(md.len());
     let mut spans: Vec<(Range<usize>, Mark)> = Vec::new();
     // Marcas abertas: (início em `out`, estilo).
@@ -156,8 +188,9 @@ pub fn flatten(md: &str) -> (String, Marks) {
     let mut code_block = false;
     // Tabela: a 1ª célula da linha não leva o separador.
     let mut first_cell = true;
-    // Links abertos: (início do texto, destino). O destino vai entre parênteses depois do texto (o clique não
-    // abre nada numa fala selecionável; assim o endereço aparece e vai junto no Ctrl+C).
+    // Links abertos: (início do texto, destino). O destino vai entre parênteses depois do texto: dá para ver
+    // aonde o Ctrl+clique leva, e o endereço vai junto no Ctrl+C.
+    let mut found = Links::new();
     let mut links: Vec<(usize, String)> = Vec::new();
     let block_gap = |out: &mut String| {
         if !out.is_empty() && !out.ends_with("\n\n") {
@@ -191,11 +224,14 @@ pub fn flatten(md: &str) -> (String, Marks) {
                 close(&mut open, &mut spans, out.len(), Mark::Link);
                 if let Some((s, dest)) = links.pop()
                     && !dest.is_empty()
-                    && out[s..] != *dest
                 {
-                    out.push_str(" (");
-                    out.push_str(&dest);
-                    out.push(')');
+                    let text = s..out.len();
+                    if out[s..] != *dest {
+                        out.push_str(" (");
+                        out.push_str(&dest);
+                        out.push(')');
+                    }
+                    found.push((text, dest));
                 }
             }
             Event::Start(Tag::CodeBlock(_)) => {
@@ -289,7 +325,7 @@ pub fn flatten(md: &str) -> (String, Marks) {
     out.truncate(out.trim_end().len());
     let fixed = fix_spans(&spans, &out);
     let marks = Marks(Arc::new(per_line(&out, &fixed)));
-    (out, marks)
+    (out, marks, found)
 }
 
 fn close(open: &mut Vec<(usize, Mark)>, spans: &mut Vec<(Range<usize>, Mark)>, at: usize, m: Mark) {
@@ -397,7 +433,7 @@ mod tests {
     use super::*;
 
     fn marks_of(md: &str) -> (String, Vec<LineMarks>) {
-        let (t, m) = flatten(md);
+        let (t, m, _) = flatten(md);
         (t, (*m.0).clone())
     }
 
@@ -433,7 +469,7 @@ mod tests {
 
     #[test]
     fn painter_follows_change_line() {
-        let (_, marks) = flatten("**a**\nb\n\n`c`");
+        let (_, marks, _) = flatten("**a**\nb\n\n`c`");
         let mut p = Painter::new(&marks);
         let first: Vec<_> = p.highlight_line("a").collect();
         assert_eq!(first, vec![(0..1, Mark::Bold)]);
@@ -447,6 +483,29 @@ mod tests {
         let (t, m) = marks_of("Veja [a doc](https://x.dev/a) e <https://y.dev>.");
         assert_eq!(t, "Veja a doc (https://x.dev/a) e https://y.dev.");
         assert_eq!(m[0][0], (5..10, Mark::Link), "só o texto do link fica colorido");
+    }
+
+    #[test]
+    fn ctrl_click_finds_the_address() {
+        let (t, _, l) = flatten("Olá\n\nVeja [a doc](https://x.dev/a), https://z.dev/b. e [x](file:///c)");
+        assert_eq!(t, "Olá\n\nVeja a doc (https://x.dev/a), https://z.dev/b. e x (file:///c)");
+        let at = |col| url_at(&t, &l, 2, col);
+        assert_eq!(at(4), None, "o espaço antes do link");
+        assert_eq!(at(5).as_deref(), Some("https://x.dev/a"));
+        assert_eq!(at(9).as_deref(), Some("https://x.dev/a"));
+        assert_eq!(at(10), None, "logo depois do link");
+        assert_eq!(at(14).as_deref(), Some("https://x.dev/a"), "o endereço entre parênteses");
+        let b = t.lines().nth(2).unwrap().find("https://z").unwrap();
+        assert_eq!(at(b).as_deref(), Some("https://z.dev/b"), "URL solta, sem o ponto final");
+        assert_eq!(at(b + "https://z.dev/b".len()), None);
+        assert_eq!(at(t.lines().nth(2).unwrap().find("x (file").unwrap()), None, "só http(s)");
+        assert_eq!(url_at(&t, &l, 0, 0), None);
+        assert_eq!(url_at(&t, &l, 9, 0), None);
+        let (t, _, l) = flatten("[x](https://a.dev/&#x202E;b)");
+        assert_eq!(url_at(&t, &l, 0, 0), None, "endereço com invisível não abre");
+        // Clique no vazio: o cursor cai no fim da linha.
+        let (t, _, l) = flatten("[x](https://a.dev)  \nfim [y](https://a.dev)");
+        assert_eq!(url_at(&t, &l, 1, t.lines().nth(1).unwrap().len()), None);
     }
 
     #[test]

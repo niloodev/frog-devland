@@ -5,6 +5,7 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".
 - [ ] **Aviso**: com uma versão nova, o cartão aparece no topo da Geral e chega um toast; "Depois" esconde até a próxima abertura e "Reiniciar" continua em Opções.
 - [ ] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
+- [ ] **Ctrl+clique**: nas falas do Wooglet, Ctrl+clique num link (no texto ou no endereço) abre o navegador; sem Ctrl, só seleciona; no vazio da linha, nada.
 - [ ] **Assistente**: no 1º passo, o seletor de versões novas e a legenda de cada escolha.
 
 ## 1.2.3: troca de versão (2026-12-22)

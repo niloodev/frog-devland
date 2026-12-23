@@ -81,11 +81,16 @@ pub fn later<M: Send + 'static>(_msg: M) -> Task<M> {
     Task::none()
 }
 
-/// Captura cada janela `(id, ilha)` como `<passo>-<ilha>.bmp` e grava numa thread curta.
+/// Respiro entre a última mensagem e a foto: toda mensagem refaz o layout, que recria os editores de texto, e só
+/// o redesenho seguinte os põe de volta no renderer. Por isso a foto sai de uma tarefa, não de outra mensagem.
+#[cfg(feature = "debug-shot")]
+const REDRAW: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Captura cada janela `(id, ilha)` como `<passo>-<ilha>.bmp` depois de [`REDRAW`] e grava numa thread curta.
 #[cfg(feature = "debug-shot")]
 pub fn shots<M: Send + 'static>(step: usize, ids: Vec<(window::Id, String)>) -> Task<M> {
     let Some(dir) = shot_dir() else { return Task::none() };
-    Task::batch(ids.into_iter().map(move |(w, name)| {
+    let all = Task::batch(ids.into_iter().map(move |(w, name)| {
         let path = dir.join(format!("{step:02}-{name}.bmp"));
         window::screenshot(w).then(move |s| {
             let path = path.clone();
@@ -95,7 +100,14 @@ pub fn shots<M: Send + 'static>(step: usize, ids: Vec<(window::Id, String)>) -> 
             }
             Task::none()
         })
-    }))
+    }));
+    let (tx, rx) = iced::futures::channel::oneshot::channel::<()>();
+    let _ = std::thread::Builder::new().name("devland-shot-timer".into()).stack_size(64 * 1024).spawn(move || {
+        std::thread::sleep(REDRAW);
+        let _ = tx.send(());
+    });
+    let mut all = Some(all);
+    Task::future(rx).then(move |_| all.take().unwrap_or_else(Task::none))
 }
 
 /// Ver acima (feature desligada: nada).

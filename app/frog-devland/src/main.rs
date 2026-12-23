@@ -311,6 +311,10 @@ impl App {
     /// Liga o teclado nas ilhas do módulo que tem um campo de texto aberto (Dev: pesquisa; Task Land:
     /// qualquer campo) e desliga nas outras.
     fn sync_keyboard(&mut self) -> Task<Msg> {
+        // Capturas: nunca tira o foco de quem está usando o PC (e a foto não depende dele).
+        if debug::active() {
+            return Task::none();
+        }
         let want = if self.nilo.keyboard_wanted() {
             Some("nilo")
         } else if self.tasks.keyboard_wanted() {
@@ -812,7 +816,8 @@ fn subscription(app: &App) -> Subscription<Msg> {
         window::close_events().map(Msg::Closed),
         if any { window::resize_events().map(|(id, s)| Msg::Resized(id, s)) } else { Subscription::none() },
         if any { Subscription::run(display_events) } else { Subscription::none() },
-        if any { Subscription::run(desktop_events) } else { Subscription::none() },
+        // Fora das capturas: outra janela por cima "cobriria" as ilhas e pausaria tudo.
+        if any && live_data { Subscription::run(desktop_events) } else { Subscription::none() },
         // Sem a ilha Dev ninguém vê a aba Processos: as janelas deixam de ser vigiadas.
         if nilo { app.nilo.subscription().map(Msg::Nilo) } else { frog_devland_win::winevents::watch_windows(false); Subscription::none() },
         // Um ouvinte só para os eventos de janela: foco perdido (teclado ligado: clicar fora devolve tudo) e
@@ -1179,7 +1184,7 @@ fn setup_keys(e: iced::Event, status: iced::event::Status, id: window::Id) -> Op
 /// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.
 fn window_events(e: iced::Event, _: iced::event::Status, id: window::Id) -> Option<Msg> {
     match e {
-        iced::Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),
+        iced::Event::Window(window::Event::Unfocused) => (!debug::active()).then_some(Msg::Unfocused),
         iced::Event::Window(window::Event::Rescaled(s)) => Some(Msg::Rescaled(id, s)),
         _ => None,
     }

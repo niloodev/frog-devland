@@ -42,20 +42,7 @@ fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Elemen
 
 /// Fala selecionável (arrastar, duplo clique, Ctrl+A, Ctrl+C): um editor só de leitura na largura natural da
 /// fala (medida uma vez na `Sel`; o editor sozinho ocuparia a largura toda).
-fn selectable<'a>(s: &Swamp, l: &Look, sel: &'a Sel, key: SelKey, color: Color) -> Element<'a, Msg> {
-    if s.is_fixed() {
-        // Capturas (dados fixos): a foto do renderer não desenha `text_editor`; o mesmo texto vai como texto
-        // rico, nas mesmas fontes (o link no destaque, como no editor). Só nas capturas: aloca por quadro.
-        let link = l.accent;
-        let spans: Vec<text::Span<'a, Msg>> = selectable::pieces(&sel.content.text(), &sel.marks)
-            .into_iter()
-            .map(|(t, m)| {
-                let sp = text::Span::new(t).font(selectable::font_of(m));
-                if m == Some(selectable::Mark::Link) { sp.color(link) } else { sp }
-            })
-            .collect();
-        return iced::widget::rich_text(spans).size(ui::BODY.0).line_height(text::LineHeight::Absolute(ui::BODY.1.into())).wrapping(Wrapping::WordOrGlyph).color(color).into();
-    }
+fn selectable<'a>(l: &Look, sel: &'a Sel, key: SelKey, color: Color) -> Element<'a, Msg> {
     let selection = Color { a: 0.35, ..l.accent };
     // 2 px de folga: arredondamento da medida não quebra uma linha a mais.
     text_editor(&sel.content)
@@ -410,7 +397,7 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
         let e: Element<'a, Msg> = match item {
             Item::User { text, queued, .. } => {
                 let body: Element<'a, Msg> = match s.user_sel(i, text) {
-                    Some(sel) => selectable(s, l, sel, SelKey::User(i), l.text()),
+                    Some(sel) => selectable(l, sel, SelKey::User(i), l.text()),
                     None => ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph).into(),
                 };
                 let mut c = Column::new().push(body);
@@ -421,7 +408,7 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
             }
             Item::Woo { id, text } => {
                 let body: Element<'a, Msg> = match s.sel_of(*id) {
-                    Some(sel) => selectable(s, l, sel, SelKey::Woo(*id), l.text()),
+                    Some(sel) => selectable(l, sel, SelKey::Woo(*id), l.text()),
                     None => ui::body(l, text.as_str()).wrapping(Wrapping::WordOrGlyph).into(),
                 };
                 bubble(l, w, false, body)

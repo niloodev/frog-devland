@@ -846,11 +846,6 @@ impl Swamp {
         self.plan_md.as_ref().filter(|(i, _, _)| i == id).map(|(_, short, full)| if self.plan_open { full } else { short })
     }
 
-    /// Dados fixos (capturas): a foto do renderer não desenha `text_editor`, então as falas vão como texto.
-    pub(crate) fn is_fixed(&self) -> bool {
-        self.fixed
-    }
-
     pub(crate) fn sel_of(&self, id: u64) -> Option<&crate::selectable::Sel> {
         self.md.get(&id).map(|m| &m.sel)
     }
@@ -1491,11 +1486,18 @@ impl Swamp {
                     SelKey::Woo(id) => self.md.get_mut(&id).map(|m| &mut m.sel),
                     SelKey::User(i) => self.users.get_mut(&i),
                 };
+                // O Ctrl é lido do teclado: a ilha não tem o foco, o iced não sabe dele.
+                let open = matches!(a, iced::widget::text_editor::Action::Click(_)) && frog_devland_win::tools::ctrl_down();
+                let mut url = None;
                 if let Some(s) = sel {
                     s.perform(a);
                     self.sel_focus = true;
+                    url = open.then(|| s.url_at_cursor()).flatten();
                 }
-                Task::none()
+                match url {
+                    Some(u) => self.update(Msg::Url(u)),
+                    None => Task::none(),
+                }
             }
             Msg::Url(u) => {
                 let u = u.to_string();

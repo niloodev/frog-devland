@@ -6,6 +6,9 @@
 - **The app can update itself** (off by default). *Automatic* downloads the new version from GitHub, checks its signature and asks to restart; without a click, it switches the next time the app opens. If the new version doesn't open, the previous one comes back by itself. *Notify* only tells you, and downloads when you ask. Choose in the assistant or in Dev › Options › General. If you already had the notice on, you stay on *Notify*.
 - Going from 1.2.x to 1.3.0 is still by hand; the next versions can come through the app.
 
+### Wooglet
+- **Ctrl+click opens links** in what the Wooglet (or you) said, in the browser. A plain click still just selects.
+
 ## 1.2.3
 
 Updating no longer breaks the Agent Land.
