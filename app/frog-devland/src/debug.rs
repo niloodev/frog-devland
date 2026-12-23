@@ -92,7 +92,9 @@ pub fn shots<M: Send + 'static>(step: usize, ids: Vec<(window::Id, String)>) -> 
     let Some(dir) = shot_dir() else { return Task::none() };
     let all = Task::batch(ids.into_iter().map(move |(w, name)| {
         let path = dir.join(format!("{step:02}-{name}.bmp"));
-        window::screenshot(w).then(move |s| {
+        // Janela minimizada tem tamanho zero, e a captura do renderer CPU cairia.
+        let shot = window::size(w).then(move |s| if s.width >= 1.0 && s.height >= 1.0 { window::screenshot(w) } else { Task::none() });
+        shot.then(move |s| {
             let path = path.clone();
             let r = std::thread::Builder::new().name("devland-shot".into()).stack_size(256 * 1024).spawn(move || bmp(&path, &s));
             if let Err(e) = r {

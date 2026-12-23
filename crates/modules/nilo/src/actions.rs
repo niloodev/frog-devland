@@ -216,14 +216,19 @@ pub(crate) fn wsl_run(wsl: &Path, distro: &str, dir: Option<&str>, profile: &str
     Some(Run { exe: Some(wsl.to_path_buf()), args, profile: profile.to_owned(), ..Run::default() })
 }
 
-/// MSYS2 sem o Windows Terminal: o `mintty.exe` com o bash de login no ambiente MSYS (como o atalho do
-/// próprio MSYS2), sem shell. Bloqueia: fora da UI.
-pub(crate) fn open_mintty(mintty: &Path) -> Result<(), String> {
+/// O `mintty.exe` do MSYS2 (bash de login no ambiente MSYS) ou do Cygwin (shell de login), como o atalho de cada um.
+/// Bloqueia: fora da UI.
+pub(crate) fn open_mintty(mintty: &Path, cygwin: bool) -> Result<(), String> {
     if !(exe_ok(mintty) && mintty.is_file()) {
         return Err(fmt(t!("{} não encontrado", "{} not found"), &[&short(mintty)]));
     }
     let mut c = std::process::Command::new(mintty);
-    c.args(["-t", "MSYS2", "/usr/bin/bash", "--login"]).env("MSYSTEM", "MSYS").env_remove("CHERE_INVOKING");
+    if cygwin {
+        c.args(["-i", "/Cygwin-Terminal.ico", "-"]);
+    } else {
+        c.args(["-t", "MSYS2", "/usr/bin/bash", "--login"]).env("MSYSTEM", "MSYS");
+    }
+    c.env_remove("CHERE_INVOKING");
     if let Some(d) = frog_devland_win::system::user_profile() {
         c.current_dir(d);
     }
@@ -317,24 +322,61 @@ pub fn valid_project(p: &str) -> bool {
     (1..=64).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b)) && !p.starts_with('-')
 }
 
+/// Roda o motor de containers sem janela, se der para chamar sem ligar nada ([`Cmd::awake`]).
+fn run_engine(cmd: &Cmd, args: &[&str]) {
+    let (cmd, args) = (cmd.clone(), cmd.argv(args));
+    spawn(move || {
+        if !cmd.awake() {
+            return;
+        }
+        if let Err(e) = launch::run_hidden(&cmd.exe, &args.iter().map(String::as_str).collect::<Vec<_>>()) {
+            eprintln!("[frog-devland] {}: {e}", cmd.engine.name());
+        }
+    });
+}
+
 /// `docker start|restart <id>` (sem janela).
 pub fn docker_container(cmd: &Cmd, verb: &'static str, id: &str) {
     if valid_container_id(id) && matches!(verb, "start" | "restart") {
-        run_hidden(Some(cmd.exe.clone()), cmd.argv(&[verb, id]), "docker");
+        run_engine(cmd, &[verb, id]);
     }
 }
 
-/// `docker compose -p <projeto> start|stop` (não precisa do arquivo do compose).
+/// `start`/`stop` num projeto do compose: `docker compose -p <projeto>` (não precisa do arquivo) ou, nos motores em
+/// que o compose é um programa à parte, pelos IDs dos containers com o rótulo dele.
 pub fn compose(cmd: &Cmd, project: &str, verb: &'static str) {
-    if valid_project(project) && matches!(verb, "start" | "stop") {
-        run_hidden(Some(cmd.exe.clone()), cmd.argv(&["compose", "-p", project, verb]), "docker compose");
+    if !valid_project(project) || !matches!(verb, "start" | "stop") {
+        return;
     }
+    if cmd.engine == frog_devland_env::Engine::Docker {
+        run_engine(cmd, &["compose", "-p", project, verb]);
+        return;
+    }
+    let (cmd, label) = (cmd.clone(), format!("label=com.docker.compose.project={project}"));
+    spawn(move || {
+        if !cmd.awake() {
+            return;
+        }
+        let limit = Some(std::time::Duration::from_secs(30));
+        let out = launch::output_timeout(&cmd.exe, &["ps", "-aq", "--no-trunc", "--filter", &label], 256 * 1024, limit);
+        let ids = out.map(|(_, o, _)| crate::docker::decode(&o)).unwrap_or_default();
+        let ids = ids.lines().map(str::trim).filter(|i| valid_container_id(i));
+        let args: Vec<&str> = std::iter::once(verb).chain(ids).collect();
+        if args.len() > 1
+            && let Err(e) = launch::run_hidden(&cmd.exe, &args)
+        {
+            eprintln!("[frog-devland] {}: {e}", cmd.engine.name());
+        }
+    });
 }
 
 /// `docker logs -f` do container no terminal `t` (título = nome). Bloqueia: fora da UI.
 pub fn docker_logs(t: &Terminal, cmd: &Cmd, id: &str, name: &str) -> Result<(), String> {
     if !valid_container_id(id) {
         return Err(t!("container inválido", "invalid container").into());
+    }
+    if !cmd.awake() {
+        return Err(fmt(t!("{} parado", "{} stopped"), &[&cmd.engine.name()]));
     }
     // Título só com nome no padrão do Docker; senão o ID curto.
     let ok = !name.is_empty() && name.len() <= 128 && name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
@@ -346,7 +388,7 @@ pub fn docker_logs(t: &Terminal, cmd: &Cmd, id: &str, name: &str) -> Result<(), 
 /// `docker stop <id>` (sem janela).
 pub fn docker_stop(cmd: &Cmd, id: &str) {
     if valid_container_id(id) {
-        run_hidden(Some(cmd.exe.clone()), cmd.argv(&["stop", id]), "docker stop");
+        run_engine(cmd, &["stop", id]);
     }
 }
 
@@ -374,7 +416,7 @@ pub fn emulator_kill(sdk: &Path, serial: &str) {
     }
 }
 
-/// Abre um `.exe` com argumentos (Android Studio, VS Code), sem esperar o resultado.
+/// Abre um `.exe` com argumentos (Android Studio, editor), sem esperar o resultado.
 pub fn exe(path: PathBuf, args: Vec<String>, what: &'static str) {
     open(Target::Exe(path, args), what);
 }

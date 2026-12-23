@@ -23,10 +23,10 @@
 - A **Dev island** that lives on the desktop (it doesn't replace the taskbar), with a side rail of tabs:
   - **General**: CPU / GPU / memory, and listening ports (including Docker's) with hold-to-stop.
   - **Development**: WSL (state, memory use vs. limit, virtual disk usage and compaction, distro tools) and Windows (shells, Android Studio and emulators, tool versions, environment variables).
-  - **Docker**: containers grouped by compose project, start / restart / logs / hold-to-stop, driven by `docker events` (no polling). Works with Docker on Windows (Docker Desktop) or inside a WSL distro.
+  - **Docker**: containers grouped by compose project, start / restart / logs / hold-to-stop, driven by `docker events` (no polling). Works with Docker, Podman or Rancher Desktop on Windows, or Docker inside a WSL distro.
   - **Projects**: one or two project folders (Windows and/or WSL), with git branch.
   - **Processes**: apps, processes and services.
-  - **Cleanup**: system drive space, known caches, Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
+  - **Cleanup**: system drive space, known caches, package caches (pnpm, Gradle, NuGet, cargo), Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - A **Task Land island**: kanban boards (multiple boards, drag-and-drop, Markdown descriptions with pasted images, labels, priority, due dates, checklists, short task keys like `F-12`, archiving done tasks to Markdown files).
 - An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code and Codex), with pinning and "Resume" in a terminal.
@@ -51,9 +51,10 @@
 |---|---|
 | Windows 11 x64 | Officially supported. Windows 10 works on a best-effort basis. |
 | WSL 2 (optional) | Any distro (the default one is picked). Without WSL, the WSL parts stay hidden. |
-| Docker (optional) | Docker Desktop (or any `docker.exe`) on Windows, or Docker Engine inside a WSL distro. `auto` prefers the Windows one. |
+| Containers (optional) | Docker Desktop, Podman or Rancher Desktop on Windows, or Docker Engine inside a WSL distro. `auto` prefers `docker.exe` on Windows, then Docker in WSL, then Podman or nerdctl. |
 | Windows Terminal (optional) | Without it, terminals open in a regular console window. |
-| Shells | PowerShell 7 / Windows PowerShell, Git Bash and MSYS2 are detected. |
+| Shells | PowerShell 7 / Windows PowerShell, Git Bash, MSYS2 and Cygwin are detected. |
+| Editor (optional) | VS Code, VS Code Insiders or a JetBrains IDE; pick the default in Options. |
 | Android SDK (optional) | Emulators and Android Studio. |
 | Claude Code / Codex (optional) | See [AI agents](#ai-agents). |
 

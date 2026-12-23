@@ -97,6 +97,8 @@ fn auto() -> String {
 pub const LANGUAGES: &[&str] = &["auto", "pt-BR", "en"];
 /// Valores aceitos em `[dev] docker` (o 1º é o padrão).
 pub const DOCKER_VALUES: &[&str] = &["auto", "windows", "wsl", "off"];
+/// Valores aceitos em `[dev] editor` (o 1º é o padrão; os outros = `EditorKind::key` do `frog-devland-env`).
+pub const EDITOR_VALUES: &[&str] = &["auto", "vscode", "vscode-insiders", "idea", "pycharm", "webstorm", "phpstorm", "goland", "rider", "clion", "rustrover", "rubymine"];
 /// Valores aceitos em `[dev] terminal` (o 1º é o padrão).
 pub const TERMINAL_VALUES: &[&str] = &["auto", "wt", "console"];
 /// Valores aceitos em `[[island]] monitor` (o 1º é o padrão; = [`MonitorSel::key`]).
@@ -287,6 +289,7 @@ fn normalize(c: &mut Config, warnings: &mut Vec<String>) {
     };
     fix("dev.wsl", &mut c.nilo.wsl, &["auto", "off"], "auto");
     fix("dev.docker", &mut c.nilo.docker, DOCKER_VALUES, DOCKER_VALUES[0]);
+    fix("dev.editor", &mut c.nilo.editor, EDITOR_VALUES, EDITOR_VALUES[0]);
     fix("dev.terminal", &mut c.nilo.terminal, TERMINAL_VALUES, TERMINAL_VALUES[0]);
     fix("agents.wooglet", &mut c.agents.wooglet, &["claude"], "claude");
     c.islands.retain(|i| {
@@ -305,7 +308,7 @@ const KNOWN: &[(&str, &[&str])] = &[
     ("island", &["id", "area", "anchor", "offset", "size", "monitor", "visible", "module"]),
     (
         "dev",
-        &["distro", "terminal_profile", "msys_profile", "projects", "projects_wsl", "android_sdk", "android_studio", "vscode", "claude", "notify", "wsl", "docker", "terminal"],
+        &["distro", "terminal_profile", "msys_profile", "projects", "projects_wsl", "android_sdk", "android_studio", "vscode", "editor", "claude", "notify", "wsl", "docker", "terminal"],
     ),
     ("agents", &["codex", "wooglet"]),
     ("swamp", &["home"]),
@@ -494,7 +497,7 @@ mod tests {
     fn every_known_key_is_known() {
         // Uma config com todas as chaves de todas as seções não gera aviso (lista `KNOWN` em dia).
         let full = "version = 2\nlanguage = \"auto\"\nsetup = 1\nupdates = false\nauto_update = false\n[[island]]\nid = \"d\"\narea = [0,0,3,8]\nanchor = \"top-right\"\noffset = [0, 0]\nsize = [300, 300]\nmonitor = \"primary\"\nvisible = true\nmodule = \"dev\"\n\
-            [dev]\ndistro = \"U\"\nterminal_profile = \"U\"\nmsys_profile = \"\"\nprojects = ''\nprojects_wsl = \"\"\nandroid_sdk = ''\nandroid_studio = ''\nvscode = ''\nclaude = ''\nnotify = true\nwsl = \"auto\"\ndocker = \"auto\"\nterminal = \"auto\"\n\
+            [dev]\ndistro = \"U\"\nterminal_profile = \"U\"\nmsys_profile = \"\"\nprojects = ''\nprojects_wsl = \"\"\nandroid_sdk = ''\nandroid_studio = ''\nvscode = ''\neditor = \"auto\"\nclaude = ''\nnotify = true\nwsl = \"auto\"\ndocker = \"auto\"\nterminal = \"auto\"\n\
             [agents]\ncodex = ''\nwooglet = \"claude\"\n[swamp]\nhome = ''\n[mcp]\nenabled = true\nport = 7457\ntoken = \"\"\n";
         let theme = "mode = \"system\"\nbackdrop = \"system\"\nrenderer = \"cpu\"\naccent = \"system\"\ntint = 0.6\n[space]\nedge = 16\n";
         let l = parse(full, theme).expect("válida");
@@ -514,6 +517,7 @@ mod tests {
         assert_eq!([M::Primary, M::Secondary, M::All].map(M::key), MONITOR_VALUES);
         assert_eq!(DOCKER_VALUES[0], Nilo::default().docker);
         assert_eq!(TERMINAL_VALUES[0], Nilo::default().terminal);
+        assert_eq!(EDITOR_VALUES[0], Nilo::default().editor);
     }
 
     #[test]

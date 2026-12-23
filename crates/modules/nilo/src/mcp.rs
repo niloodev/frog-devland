@@ -53,12 +53,13 @@ impl Nilo {
             }),
             "docker" => {
                 let backend = match self.eff.docker {
-                    frog_devland_env::Docker::Windows(_) => "windows",
+                    frog_devland_env::Docker::Windows(..) => "windows",
                     frog_devland_env::Docker::Wsl => "wsl",
                     frog_devland_env::Docker::Off => "off",
                 };
                 let mut v = self.docker_json();
                 v["backend"] = json!(backend);
+                v["engine"] = json!(self.eff.docker_cmd.as_ref().map(|c| c.engine.name().to_lowercase()));
                 v
             }
             "android" => json!({
@@ -79,6 +80,7 @@ impl Nilo {
                 "note": m!("pasta aberta na aba Projetos (lida ao abrir a aba)", "folder open in the Projects tab (read when the tab opens)"),
             }),
             "cleanup" => json!({
+                "package_caches_gib": self.cleanup.packs.as_ref().map(|v| v.iter().map(|(i, b)| json!({ "cache": crate::cleanup::PACKS[*i].name, "size": b.map(gib) })).collect::<Vec<_>>()),
                 "disk_c_gib": self.cleanup.space.map(|(free, total)| json!({ "free": gib(free), "total": gib(total) })),
                 "system_drive": self.cleanup.drive,
                 "caches_gib": self.cleanup.caches.as_ref().map(|v| crate::cleanup::GROUPS.iter().zip(v).map(|(g, b)| json!({ "group": g.model_name(), "size": gib(*b) })).collect::<Vec<_>>()),

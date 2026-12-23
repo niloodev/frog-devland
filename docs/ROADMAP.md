@@ -48,7 +48,7 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 |---|---|---|---|
 | 1 | Pontas soltas da v1.0: Ctrl+clique nos links do Wooglet, sessões do Codex no WSL, ponte do MCP registrada na distro, capturas estáveis | nada liga o WSL sozinho | 🟡 feito; falta validar |
 | 2 | Persona, skills e MCP em inglês | app em inglês = tudo o que vai ao modelo em inglês; pt-BR igual | 🟡 feito; falta validar |
-| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece | ⬜ |
+| 3 | Podman/Rancher, Cygwin, JetBrains Toolbox, VS Code Insiders; caches pnpm, Gradle, NuGet e cargo | o que não existe na máquina não aparece; Podman, Rancher, Cygwin e JetBrains só por teste puro e cenário `podman` | ✅ (validar) |
 | 4 | Copilot CLI, Antigravity e opencode na camada de agentes | MCP, sessões e retomada do que cada um oferecer | ⬜ |
 | 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ◐ spike feito (`swamp/SPIKE-CODEX.md`): regras ok com configuração estrita; falta decidir os termos do login |
 | 6 | winget (ARM64 fica para depois) | atualizar pelo winget não quebra status line, autostart nem MCP | ◐ manifesto pronto (`scripts/winget-manifest.ps1`); falta o PR no `winget-pkgs` depois da release |

@@ -547,12 +547,12 @@ pub fn skeleton_rows<'a, M: 'a>(l: &Look, phase: f32, n: usize, row_h: f32) -> V
 
 /// Aviso dentro do painel, no formato de uma linha de 2 linhas de texto (mesma grade e altura do
 /// esqueleto/lista: nada pula): ícone na caixa `LIST_LEAD`, título e legenda (ou barra), ação à direita.
-pub fn notice<'a, M: 'a>(l: &Look, i: Icon, title: &'a str, desc: Element<'a, M>, action: Option<Element<'a, M>>) -> Element<'a, M> {
+pub fn notice<'a, M: 'a>(l: &Look, i: Icon, title: impl text::IntoFragment<'a>, desc: Element<'a, M>, action: Option<Element<'a, M>>) -> Element<'a, M> {
     notice_tinted(l, i, l.text_secondary(), title, desc, action)
 }
 
 /// `notice` com o ícone na cor do tom (destaque = informação, `caution`, `critical`).
-pub fn notice_tinted<'a, M: 'a>(l: &Look, i: Icon, tint: Color, title: &'a str, desc: Element<'a, M>, action: Option<Element<'a, M>>) -> Element<'a, M> {
+pub fn notice_tinted<'a, M: 'a>(l: &Look, i: Icon, tint: Color, title: impl text::IntoFragment<'a>, desc: Element<'a, M>, action: Option<Element<'a, M>>) -> Element<'a, M> {
     let lead = container(icons::icon(i, crate::ICON, tint)).center(LIST_LEAD);
     let text = Column::new().push(strong(l, title)).push(desc).width(Length::Fill);
     let mut r = Row::new().push(lead).push(text).spacing(PAD).align_y(Alignment::Center);

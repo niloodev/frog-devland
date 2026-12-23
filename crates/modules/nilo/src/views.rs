@@ -67,13 +67,24 @@ impl Nilo {
             let what = if self.eff.wsl {
                 t!("Instale o Docker Desktop ou o Docker na distro do WSL.", "Install Docker Desktop or Docker in the WSL distro.")
             } else {
-                t!("Instale o Docker Desktop (ou o Rancher/Podman Desktop).", "Install Docker Desktop (or Rancher/Podman Desktop).")
+                t!("Instale o Docker, o Rancher ou o Podman Desktop.", "Install Docker, Rancher or Podman Desktop.")
             };
             vec![kit::notice(l, icons::WARNING, t!("Docker não encontrado", "Docker not found"), ui::caption(l, what).into(), review())]
         } else if !ready {
             vec![self.wsl_notice(l, t!("Ligue para ver os containers.", "Turn it on to see the containers."))]
         } else {
-            let (missing, down) = if in_wsl {
+            let engine = self.engine_name();
+            let rancher = self.eff.docker_cmd.as_ref().is_some_and(|c| frog_devland_env::in_rancher(&c.exe));
+            let (missing, down) = if rancher || self.eff.docker_cmd.as_ref().is_some_and(|c| c.engine != frog_devland_env::Engine::Docker) {
+                let down = match self.eff.docker_cmd.as_ref().map(|c| c.engine) {
+                    _ if rancher => t!("Abra o Rancher Desktop.", "Open Rancher Desktop."),
+                    Some(frog_devland_env::Engine::Podman) => t!("Abra o Podman Desktop ou rode podman machine start.", "Open Podman Desktop or run podman machine start."),
+                    _ => t!("O serviço não está rodando.", "The service isn't running."),
+                };
+                (t!("O programa não está mais lá.", "The program is no longer there."), down)
+            } else if in_wsl && self.windows_other_engine() {
+                (t!("Instale o Docker na distro ou escolha o do Windows em Opções › Revisar.", "Install Docker in the distro or choose the Windows one in Options › Review."), t!("O serviço não está rodando.", "The service isn't running."))
+            } else if in_wsl {
                 (t!("Instale o Docker na distro.", "Install Docker in the distro."), t!("O serviço não está rodando.", "The service isn't running."))
             } else if self.eff.wsl {
                 // Com WSL, o Docker pode estar só na distro.
@@ -86,8 +97,8 @@ impl Nilo {
             };
             match &self.docker.state {
                 State::Loading => kit::skeleton_rows(l, self.phase(SHINE), 3, ui::ROW_H_2),
-                State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, t!("Docker não encontrado", "Docker not found"), ui::caption(l, missing).into(), retry())],
-                State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, t!("Docker parado", "Docker stopped"), ui::caption(l, down).into(), retry())],
+                State::Failed(docker::Error::Missing) => vec![kit::notice(l, icons::WARNING, fmt(t!("{} não encontrado", "{} not found"), &[&engine]), ui::caption(l, missing).into(), retry())],
+                State::Failed(docker::Error::Down) => vec![kit::notice(l, icons::WARNING, fmt(t!("{} parado", "{} stopped"), &[&engine]), ui::caption(l, down).into(), retry())],
                 State::Failed(docker::Error::Other(e)) => vec![kit::notice(l, icons::WARNING, t!("Não deu para listar", "Couldn't list"), ui::caption(l, e.as_str()).into(), retry())],
                 State::Ready(v) if v.is_empty() => vec![kit::notice(l, icons::INFO, t!("Nenhum container", "No containers"), ui::caption(l, t!("Eles aparecem aqui quando forem criados.", "They show up here once created.")).into(), None)],
                 State::Ready(v) => self.containers(l, v.as_slice()),
@@ -362,7 +373,7 @@ impl Nilo {
             });
         }
         let actions = Row::new()
-            .push(open_button(l, icons::CODE, "VS Code", pm(projects::Msg::Open(Opener::Code, None))))
+            .push(open_button(l, icons::CODE, self.editor_name(), pm(projects::Msg::Open(Opener::Code, None))))
             .push(open_button(l, icons::TERMINAL, "Terminal", pm(projects::Msg::Open(Opener::Terminal, None))))
             .push(open_button(l, icons::FOLDER_OPEN, "Explorer", pm(projects::Msg::Open(Opener::Explorer, None))));
         // Recuo esquerdo menor: o ícone de "voltar" (centrado em 28) cai no mesmo x dos ícones das linhas.
@@ -389,7 +400,7 @@ impl Nilo {
         // Espaço fixo à direita: ações no hover, seta fora dele (nada se mexe).
         let trailing: Element<'a, Msg> = if hovered {
             Row::new()
-                .push(open_button(l, icons::CODE, "VS Code", pm(projects::Msg::Open(Opener::Code, Some(i)))))
+                .push(open_button(l, icons::CODE, self.editor_name(), pm(projects::Msg::Open(Opener::Code, Some(i)))))
                 .push(open_button(l, icons::TERMINAL, "Terminal", pm(projects::Msg::Open(Opener::Terminal, Some(i)))))
                 .push(open_button(l, icons::FOLDER_OPEN, "Explorer", pm(projects::Msg::Open(Opener::Explorer, Some(i)))))
                 .into()

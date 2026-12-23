@@ -492,8 +492,8 @@ fn diagnostics(env: &Env) -> Line {
     let mut s = format!("Frog Devland {}\n", env!("CARGO_PKG_VERSION"));
     s.push_str(&format!("Windows UI: {}\n", frog_devland_win::system::locale_name().unwrap_or("?")));
     s.push_str(&format!("WSL: {} distro(s) {:?}\n", env.distros.len(), env.distros.iter().map(|d| format!("{} v{}", d.name, d.version)).collect::<Vec<_>>()));
-    s.push_str(&format!("Docker (Windows): {}\nWindows Terminal: {}\n", env.docker_windows.is_some(), env.wt.is_some()));
-    s.push_str(&format!("Shells: {:?}\nVS Code: {}\nClaude Code: {}\nCodex: {}\n", env.shells.iter().map(|x| x.kind).collect::<Vec<_>>(), env.vscode.is_some(), env.claude.is_some(), env.codex.is_some()));
+    s.push_str(&format!("Containers (Windows): {}\nWindows Terminal: {}\n", env.containers.as_ref().map_or("-", |(e, _)| e.name()), env.wt.is_some()));
+    s.push_str(&format!("Shells: {:?}\nEditors: {:?}\nClaude Code: {}\nCodex: {}\n", env.shells.iter().map(|x| x.kind).collect::<Vec<_>>(), env.editors.iter().map(|e| e.kind.key()).collect::<Vec<_>>(), env.claude.is_some(), env.codex.is_some()));
     let log = std::fs::read_to_string(dir.join("frog-devland.log")).unwrap_or_default();
     let tail: Vec<&str> = log.lines().rev().take(200).collect();
     s.push_str("\n--- log ---\n");

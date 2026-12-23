@@ -1,5 +1,5 @@
-//! View da aba Limpeza: Disco C:, Caches, Docker, Emuladores e Claude Code, no padrão de painéis.
-use crate::cleanup::{self, GROUPS, Job};
+//! View da aba Limpeza: Disco C:, Caches, Caches de pacotes, Docker, Emuladores e Claude Code, no padrão de painéis.
+use crate::cleanup::{self, GROUPS, Job, PACKS};
 use crate::general::action;
 use crate::hold::{self, Target};
 use crate::{Msg, Nilo, SHINE, SPIN, frac, gib};
@@ -71,7 +71,7 @@ impl Nilo {
         if let Some(t) = &c.last_text {
             disk.push(note(ui::caption(l, t.as_str())));
         }
-        if let Some(e) = &c.error {
+        if let Some(e) = c.error.as_ref().filter(|_| !c.pack_error) {
             disk.push(note(ui::caption(l, e.as_str()).color(l.critical())));
         }
         let disk = kit::panel(l, kit::header(l, icons::DISK, c.disk_title(), None, Some(refresh(l))), disk);
@@ -94,6 +94,36 @@ impl Nilo {
         });
         let caches = kit::panel(l, kit::header(l, icons::FOLDER, "Caches", meta, None), caches);
 
+        // Caches de pacotes: só os que existem aqui; cada um com o próprio segurar.
+        let packs = c.packs.as_ref().filter(|v| !v.is_empty()).map(|list| {
+            let mut rows: Vec<Element<'_, Msg>> = list
+                .iter()
+                .map(|&(i, size)| {
+                    let name = PACKS[i].name;
+                    let (v, act): (Element<'_, Msg>, Element<'_, Msg>) = if job == Some(&Job::Pack(i)) {
+                        (kit::busy(l, t!("Apagando…", "Deleting…"), self.phase(SPIN)), Space::new().width(kit::ICON_BUTTON).into())
+                    } else if let (Some(b), Some(_)) = (size, job) {
+                        let off = kit::icon_button(l, icons::DELETE, l.text_secondary(), None);
+                        (value(l, gib(b)), kit::tip(l, off, t!("Espere a limpeza atual terminar", "Wait for the current cleanup to finish")))
+                    } else if let Some(0) = size {
+                        (value(l, gib(0)), Space::new().width(kit::ICON_BUTTON).into())
+                    } else if let Some(b) = size {
+                        let t = Target::Pack(i);
+                        let p = hold::progress(self.hold.as_ref(), &t);
+                        (value(l, gib(b)), hold::icon(l, icons::DELETE, t!("Segure para apagar (o próximo build baixa de novo)", "Hold to delete (the next build downloads it again)"), p, Msg::HoldStart(t), Msg::HoldEnd))
+                    } else {
+                        (ui::caption(l, t!("Medindo…", "Measuring…")).into(), Space::new().width(kit::ICON_BUTTON).into())
+                    };
+                    size_row(l, name, v, Some(act))
+                })
+                .collect();
+            if let Some(e) = c.error.as_ref().filter(|_| c.pack_error) {
+                rows.push(crate::general::error_line(l, e));
+            }
+            let meta = list.iter().map(|(_, b)| *b).sum::<Option<u64>>().map(|b| kit::meta(l, gib(b)));
+            kit::panel(l, kit::header(l, icons::APPS, t!("Caches de pacotes", "Package caches"), meta, None), rows)
+        });
+
         // Docker: `system df` e limpar imagens soltas + cache de build (some sem Docker na máquina).
         let docker_body: Vec<Element<'_, Msg>> = if self.env.is_none() {
             // Ambiente ainda não lido: carregando (nada de "WSL desligado" que depois some).
@@ -103,11 +133,17 @@ impl Nilo {
         } else {
             match &c.docker {
                 None => kit::skeleton_rows(l, self.phase(SHINE), 3, ui::METRIC_H),
-                Some(Err(e)) => vec![kit::notice(l, icons::WARNING, t!("Não deu para ler o Docker", "Couldn't read Docker"), ui::caption(l, e.as_str()).into(), retry())],
+                Some(Err(e)) => vec![kit::notice(l, icons::WARNING, fmt(t!("Não deu para ler o {}", "Couldn't read {}"), &[&self.engine_name()]), ui::caption(l, e.as_str()).into(), retry())],
                 Some(Ok(rows)) => {
                     let mut v: Vec<Element<'_, Msg>> = rows.iter().map(|r| size_row(l, r.kind, value(l, r.size.clone()), None)).collect();
+                    if rows.is_empty() {
+                        v.push(note(ui::caption(l, t!("Esta versão não informa os tamanhos.", "This version doesn't report sizes."))));
+                    }
                     v.push(if job == Some(&Job::Prune) {
-                        busy_line(t!("Limpando o Docker…", "Cleaning Docker…"))
+                        busy_line(t!("Limpando as imagens…", "Cleaning the images…"))
+                    } else if self.eff.docker_cmd.as_ref().is_some_and(|c| c.engine == frog_devland_env::Engine::Podman) {
+                        // O Podman não tem um cache de build à parte.
+                        hold_btn(Target::Prune, t!("Segure para limpar imagens soltas", "Hold to clear dangling images"), t!("Imagens sem tag (containers e volumes ficam)", "Untagged images (containers and volumes stay)"))
                     } else {
                         hold_btn(
                             Target::Prune,
@@ -119,7 +155,7 @@ impl Nilo {
                 }
             }
         };
-        let docker = kit::panel(l, kit::header(l, icons::PACKAGE, "Docker", None, None), docker_body);
+        let docker = kit::panel(l, kit::header(l, icons::PACKAGE, self.engine_name(), None, None), docker_body);
 
         // Emuladores: tamanho e wipe (só parados).
         let emus: Vec<Element<'_, Msg>> = match (self.android.env.as_ref(), &c.avds) {
@@ -185,6 +221,7 @@ impl Nilo {
         let no_docker = (self.env.is_some() && self.eff.docker_cmd.is_none()) || self.docker.state == crate::docker::State::Failed(crate::docker::Error::Missing);
         // Sem Android nesta máquina: o cartão dos emuladores sai.
         let mut v = vec![disk, caches];
+        v.extend(packs);
         if !no_docker {
             v.push(docker);
         }

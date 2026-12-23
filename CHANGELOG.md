@@ -15,6 +15,12 @@
 - **With the app in English, everything that goes to the AI is in English too**: the Wooglet's persona, house rules and memory hooks, the `/tarefas` and `/limpeza-pc` skills and the MCP tools. The Wooglet changes language in its next conversation.
 - **Your edits to an installed skill are kept**: the new version goes to `SKILL.md.novo` next to it, and "Remove integrations" keeps your copy as `SKILL.md.bak`.
 
+### Your tools
+- **Podman and Rancher Desktop** work in the Docker tab, not just Docker. If you also have a WSL distro, *Automatic* uses Docker in WSL before Podman or nerdctl: to use those, choose *Windows* in Review settings.
+- **Default editor**: open projects with VS Code, VS Code Insiders or a JetBrains IDE (Dev › Options › Folders, when there is more than one).
+- **Cygwin** gets a shortcut, next to MSYS2 or Git Bash.
+- **Package caches** in Cleanup: pnpm, Gradle, NuGet and cargo, each with its own hold-to-delete. Only the ones on your machine show up, and Gradle and cargo are refused while in use (an open build or editor), and a package that is in use stays whole.
+
 ### Wooglet
 - **Ctrl+click opens links** in what the Wooglet (or you) said, in the browser. A plain click still just selects.
 

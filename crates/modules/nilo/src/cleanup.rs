@@ -1,4 +1,4 @@
-//! Aba Limpeza (parte sem julgamento da skill `limpeza-pc`): espaço do C:, caches, Docker, emuladores
+//! Aba Limpeza (parte sem julgamento da skill `limpeza-pc`): espaço do C:, caches (também os de pacotes), Docker, emuladores
 //! e histórico; o resto fica com o Claude Code (`/limpeza-pc`). Lido ao abrir a aba ou no ↻, em threads curtas.
 use crate::actions;
 use crate::docker::Cmd;
@@ -26,6 +26,7 @@ const STALE: Duration = Duration::from_secs(24 * 3600);
 enum Base {
     Local,
     Roaming,
+    Profile,
 }
 
 /// Grupo de caches: rótulo, pastas (só os filhos são apagados; a pasta fica) e idade mínima.
@@ -64,6 +65,90 @@ pub const GROUPS: [Group; 4] = [
     Group { label: "Despejos de erro", label_en: "Crash dumps", dirs: &[(Base::Local, "CrashDumps")], min_age: Some(STALE) },
 ];
 
+/// Cache de pacotes: apagado à parte, um por vez (o próximo build baixa tudo de novo).
+pub struct Pack {
+    /// Nome (igual em todo idioma).
+    pub name: &'static str,
+    dirs: &'static [(Base, &'static str)],
+    /// Pastas com `*.lock` que o programa mantém abertos: travado = em uso, não apaga.
+    locks: &'static [(Base, &'static str)],
+}
+
+/// Só as pastas padrão. Do pnpm, só o store; do cargo, nunca o resto do `~\.cargo` (os programas ficam em `bin`).
+pub const PACKS: [Pack; 4] = [
+    Pack { name: "pnpm", dirs: &[(Base::Local, r"pnpm\store")], locks: &[] },
+    Pack { name: "Gradle", dirs: &[(Base::Profile, r".gradle\caches")], locks: &[(Base::Profile, r".gradle\caches"), (Base::Profile, r".gradle\daemon")] },
+    Pack { name: "NuGet", dirs: &[(Base::Profile, r".nuget\packages"), (Base::Local, r"NuGet\v3-cache"), (Base::Local, r"NuGet\http-cache")], locks: &[] },
+    Pack { name: "cargo", dirs: &[(Base::Profile, r".cargo\registry"), (Base::Profile, r".cargo\git")], locks: &[(Base::Profile, ".cargo")] },
+];
+
+/// Algum `*.lock` (ou os do cargo: `.package-cache` ao baixar, `.package-cache-mutate` ao compilar) da pasta ou das filhas diretas está aberto por um programa.
+fn in_use(p: &Pack) -> bool {
+    p.locks.iter().filter_map(|(b, rel)| real_under(base(*b)?, rel)).any(|root| {
+        let files = |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default() };
+        let top = files(&root);
+        let held = |v: &[PathBuf]| v.iter().any(|f| f.is_file() && (f.extension().is_some_and(|x| x.eq_ignore_ascii_case("lock")) || f.file_name().is_some_and(|n| n == ".package-cache" || n == ".package-cache-mutate")) && open_elsewhere(f));
+        // As filhas guardam os locks do Gradle (`journal-1\journal-1.lock`, `daemon\<versão>\registry.bin.lock`).
+        held(&top) || top.iter().filter(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir() && !is_link(&m))).any(|d| held(&files(d)))
+    })
+}
+
+/// Outro processo tem o arquivo aberto (abrir sem compartilhar falha).
+fn open_elsewhere(f: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).share_mode(0).open(f).is_err()
+}
+
+/// `rel` dentro de `root`, se for uma pasta e nenhuma parte do caminho for link (um `.gradle` desviado para outro
+/// lugar não é apagado daqui).
+fn real_under(root: &Path, rel: &str) -> Option<PathBuf> {
+    let mut p = root.to_path_buf();
+    for part in Path::new(rel).components() {
+        p.push(part);
+        if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
+            return None;
+        }
+    }
+    Some(p)
+}
+
+/// O store do pnpm tem projetos ligados direto nele (`<versão>\links`, o "global virtual store"): apagar os quebraria.
+fn linked_store(store: &Path) -> bool {
+    std::fs::read_dir(store).is_ok_and(|r| r.flatten().any(|v| std::fs::read_dir(v.path().join("links")).is_ok_and(|mut l| l.next().is_some())))
+}
+
+/// Apaga os filhos de `root` inteiros ou nada: cada um muda de nome antes, o que falha com algo dele em uso (um pacote
+/// pela metade passaria por completo no próximo build). Devolve quantos ficaram.
+fn clear_whole(root: &Path) -> usize {
+    let mut kept = 0;
+    for (n, (p, m)) in removable(root, None).into_iter().enumerate() {
+        let gone = root.join(format!(".devland-apagar-{}-{n}", std::process::id()));
+        let ok = std::fs::rename(&p, &gone).and_then(|()| if m.is_dir() { std::fs::remove_dir_all(&gone) } else { std::fs::remove_file(&gone) });
+        kept += usize::from(ok.is_err());
+    }
+    kept
+}
+
+fn pack_dirs(p: &Pack) -> Vec<PathBuf> {
+    real_dirs(p.dirs)
+}
+
+/// Apaga o conteúdo das pastas de um cache de pacotes; recusa com o programa aberto. Bloqueia.
+fn clear_pack(p: &Pack) -> Result<(), String> {
+    let mut kept = 0;
+    // As pastas são conferidas de novo a cada uma: um build pode ter começado.
+    for d in pack_dirs(p) {
+        if in_use(p) {
+            return Err(fmt(t!("{} em uso: feche os builds e o editor e tente de novo", "{} is in use: close builds and the editor and try again"), &[&p.name]));
+        }
+        if p.name == "pnpm" && linked_store(&d) {
+            return Err(t!("pnpm: há projetos ligados direto no store; use pnpm store prune", "pnpm: some projects link straight into the store; use pnpm store prune").into());
+        }
+        kept += clear_whole(&d);
+    }
+    if kept > 0 { Err(fmt(t!("{}: parte ficou, em uso ({})", "{}: some items were kept, in use ({})"), &[&p.name, &kept])) } else { Ok(()) }
+}
+
 impl Group {
     /// Rótulo no idioma da interface.
     pub fn name(&self) -> &'static str {
@@ -80,6 +165,7 @@ fn base(b: Base) -> Option<&'static Path> {
     match b {
         Base::Local => frog_devland_win::system::local_app_data(),
         Base::Roaming => frog_devland_win::system::roaming_app_data(),
+        Base::Profile => frog_devland_win::system::user_profile(),
     }
 }
 
@@ -87,9 +173,13 @@ fn is_link(m: &std::fs::Metadata) -> bool {
     m.file_attributes() & REPARSE != 0
 }
 
-/// Pastas do grupo (as que existem e não são junction/symlink).
+/// Pastas do grupo (as que existem, sem junction/symlink em nenhuma parte).
 fn group_dirs(g: &Group) -> Vec<PathBuf> {
-    g.dirs.iter().filter_map(|(b, rel)| Some(base(*b)?.join(rel))).filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !is_link(&m))).collect()
+    real_dirs(g.dirs)
+}
+
+fn real_dirs(dirs: &[(Base, &str)]) -> Vec<PathBuf> {
+    dirs.iter().filter_map(|(b, rel)| real_under(base(*b)?, rel)).collect()
 }
 
 /// Filhos de `root` que podem sair: não são link e, com `min_age`, não mudam há esse tempo.
@@ -264,13 +354,11 @@ fn avd_dir_ok(d: &Path, home: Option<&Path>) -> bool {
 /// Algum `*.lock` da pasta está travado (o emulador mantém `multiinstance.lock` mesmo fechado: vale o
 /// travamento, não a existência). Pasta `*.lock` conta como em uso.
 fn locked(entries: &[PathBuf]) -> bool {
-    use std::os::windows::fs::OpenOptionsExt;
     entries.iter().filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lock"))).any(|p| {
         if p.is_dir() {
             return true;
         }
-        // Sem compartilhamento: falha se outro processo tem o arquivo aberto.
-        std::fs::OpenOptions::new().read(true).share_mode(0).open(p).is_err()
+        open_elsewhere(p)
     })
 }
 
@@ -402,6 +490,8 @@ pub enum Job {
     Caches,
     /// Limpando imagens soltas e cache de build do Docker.
     Prune,
+    /// Limpando um cache de pacotes (posição em [`PACKS`]).
+    Pack(usize),
     /// Wipe do emulador (nome do AVD).
     Wipe(String),
 }
@@ -412,6 +502,7 @@ pub struct Local {
     drive: Option<String>,
     space: Option<(u64, u64)>,
     caches: Vec<u64>,
+    packs: Vec<usize>,
     last: Option<Entry>,
     claude: Option<PathBuf>,
 }
@@ -421,6 +512,8 @@ pub struct Local {
 pub enum Msg {
     /// Leitura local.
     Local(Local),
+    /// Tamanho de um cache de pacotes (posição em [`PACKS`], bytes).
+    Pack(usize, u64),
     /// Tamanho de cada emulador (nome, bytes).
     Avds(Vec<(String, u64)>),
     /// `docker system df`.
@@ -446,6 +539,8 @@ pub struct Cleanup {
     pub space: Option<(u64, u64)>,
     /// Tamanho por grupo de [`GROUPS`] (`None` = medindo).
     pub caches: Option<Vec<u64>>,
+    /// Caches de pacotes que existem aqui: posição em [`PACKS`] e tamanho (`None` = medindo).
+    pub packs: Option<Vec<(usize, Option<u64>)>>,
     /// "Última limpeza: …" (montado ao ler, não por view).
     pub last_text: Option<String>,
     /// `claude.exe` encontrado.
@@ -466,8 +561,12 @@ pub struct Cleanup {
     pub job: Option<Job>,
     /// Erro da última ação.
     pub error: Option<String>,
+    /// O erro é de um cache de pacotes (aparece no painel deles).
+    pub pack_error: bool,
     loading: bool,
     avds_loading: bool,
+    /// Um cache de pacotes sendo medido (um por vez: são muitos arquivos pequenos).
+    measuring: bool,
     docker_loading: bool,
 }
 
@@ -520,8 +619,17 @@ impl Cleanup {
             let space = win.and_then(frog_devland_win::tools::disk_space);
             let caches = GROUPS.iter().map(|g| group_dirs(g).iter().map(|d| tree_size(d)).sum()).collect();
             let last = read_history().pop();
-            Msg::Local(Local { drive, space, caches, last, claude: actions::claude_exe(&cfg) })
+            let packs = (0..PACKS.len()).filter(|&i| !pack_dirs(&PACKS[i]).is_empty()).collect();
+            Msg::Local(Local { drive, space, caches, packs, last, claude: actions::claude_exe(&cfg) })
         })
+    }
+
+    /// Mede o próximo cache de pacotes sem tamanho.
+    fn measure(&mut self) -> Task<Msg> {
+        let next = self.packs.iter().flatten().find(|(_, b)| b.is_none()).map(|(i, _)| *i);
+        let Some(i) = next.filter(|_| !self.measuring) else { return Task::none() };
+        self.measuring = true;
+        actions::bg(move || Msg::Pack(i, pack_dirs(&PACKS[i]).iter().map(|d| tree_size(d)).sum()))
     }
 
     /// Falta medir os emuladores.
@@ -566,8 +674,12 @@ impl Cleanup {
                     GROUPS.iter().for_each(|g| group_dirs(g).iter().for_each(|d| clear(d, g.min_age)));
                     Ok(())
                 }),
+                Job::Pack(i) => match PACKS.get(i) {
+                    Some(p) => measured(&p.name.to_lowercase(), || clear_pack(p)),
+                    None => Err(t!("cache desconhecido", "unknown cache").into()),
+                },
                 Job::Prune => match docker {
-                    Some(cmd) => measured("docker", || docker_prune(&cmd)),
+                    Some(cmd) => measured(&cmd.engine.name().to_lowercase(), || docker_prune(&cmd)),
                     None => Err(t!("Docker indisponível", "Docker unavailable").into()),
                 },
                 Job::Wipe(_) => match avd {
@@ -590,6 +702,18 @@ impl Cleanup {
                 self.caches = Some(l.caches);
                 self.set_last(l.last);
                 self.claude = l.claude;
+                // O tamanho vem depois, um por vez; o que já foi medido fica (o ↻ esquece todos).
+                let old = self.packs.take().unwrap_or_default();
+                let size = |i: usize| old.iter().find(|(x, _)| *x == i).and_then(|(_, b)| *b);
+                self.packs = Some(l.packs.iter().map(|&i| (i, size(i))).collect());
+                return self.measure();
+            }
+            Msg::Pack(i, b) => {
+                self.measuring = false;
+                if let Some(p) = self.packs.as_mut().and_then(|v| v.iter_mut().find(|(x, _)| *x == i)) {
+                    p.1 = Some(b);
+                }
+                return self.measure();
             }
             Msg::Avds(v) => {
                 self.avds_loading = false;
@@ -602,6 +726,7 @@ impl Cleanup {
             Msg::Refresh => return self.refresh(docker),
             Msg::Done(r) => {
                 let job = self.job.take();
+                self.pack_error = matches!(job, Some(Job::Pack(_)));
                 match r {
                     Ok(e) => self.set_last(Some(e)),
                     Err(e) => self.error = Some(e.chars().filter(|c| !c.is_control()).take(120).collect()),
@@ -611,6 +736,14 @@ impl Cleanup {
                     Some(Job::Prune) => {
                         self.docker = None;
                         Task::batch([self.load(), docker.map_or_else(Task::none, |c| self.ensure_docker(c))])
+                    }
+                    Some(Job::Pack(i)) => {
+                        // Só ele volta a "medindo" (mesmo com erro: parte pode ter saído).
+                        if let Some(p) = self.packs.as_mut().and_then(|v| v.iter_mut().find(|(x, _)| *x == i))
+                        {
+                            p.1 = None;
+                        }
+                        self.load()
                     }
                     Some(Job::Wipe(_)) => {
                         self.avds = None;
@@ -644,6 +777,8 @@ impl Cleanup {
             return Task::none();
         }
         self.avds = None;
+        // A lista fica (os painéis de baixo não pulam); só os tamanhos são medidos de novo.
+        self.packs.iter_mut().flatten().for_each(|p| p.1 = None);
         self.docker = None;
         let docker = docker.map_or_else(Task::none, |c| self.ensure_docker(c));
         Task::batch([self.load(), docker])
@@ -655,12 +790,18 @@ fn docker_cmd(cmd: &Cmd, args: &[&str], limit: Duration) -> Result<String, Strin
     if cmd.is_wsl() && !crate::WSL_READY.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(t!("ligue o WSL", "turn on WSL").into());
     }
+    if !cmd.awake() {
+        return Err(fmt(t!("{} parado", "{} stopped"), &[&cmd.engine.name()]));
+    }
     let argv = cmd.argv(args);
     let a: Vec<&str> = argv.iter().map(String::as_str).collect();
     match frog_devland_win::launch::output_timeout(&cmd.exe, &a, 64 * 1024, Some(limit)) {
         Ok((true, out, _)) => Ok(crate::docker::decode(&out)),
         Ok((false, o, e)) => {
             let msg = crate::docker::decode(if e.is_empty() { &o } else { &e });
+            if crate::docker::classify(&msg) == crate::docker::Error::Down {
+                return Err(fmt(t!("{} parado", "{} stopped"), &[&cmd.engine.name()]));
+            }
             Err(msg.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(t!("falhou", "failed")).chars().filter(|c| !c.is_control()).take(80).collect())
         }
         Err(e) => Err(e.to_string()),
@@ -668,13 +809,20 @@ fn docker_cmd(cmd: &Cmd, args: &[&str], limit: Duration) -> Result<String, Strin
 }
 
 fn docker_df(cmd: &Cmd) -> Result<Vec<DfRow>, String> {
-    docker_cmd(cmd, &["system", "df", "--format", "{{.Type}}|{{.Size}}"], DF_LIMIT).map(|s| s.lines().filter_map(parse_df_line).collect())
+    match docker_cmd(cmd, &["system", "df", "--format", "{{.Type}}|{{.Size}}"], DF_LIMIT) {
+        // `nerdctl` antes da 2.4 não tem o `system df`: sem tamanhos, mas dá para limpar.
+        Err(e) if cmd.engine == frog_devland_env::Engine::Nerdctl && e.contains("unknown") => Ok(Vec::new()),
+        r => r.map(|s| s.lines().filter_map(parse_df_line).collect()),
+    }
 }
 
-/// Imagens soltas (sem tag) e cache de build; não mexe em containers, volumes nem imagens com tag.
+/// Imagens soltas (sem tag) e, fora do Podman (que não tem um à parte), o cache de build; não mexe em containers,
+/// volumes nem imagens com tag.
 fn docker_prune(cmd: &Cmd) -> Result<(), String> {
     docker_cmd(cmd, &["image", "prune", "-f"], PRUNE_LIMIT)?;
-    docker_cmd(cmd, &["builder", "prune", "-f"], PRUNE_LIMIT)?;
+    if cmd.engine != frog_devland_env::Engine::Podman {
+        docker_cmd(cmd, &["builder", "prune", "-f"], PRUNE_LIMIT)?;
+    }
     Ok(())
 }
 
@@ -702,6 +850,40 @@ mod tests {
         assert!(d.is_dir(), "a raiz fica");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn packs_refuse_links_and_open_programs() {
+        let root = scratch("packs");
+        std::fs::create_dir_all(root.join(r"a\b\c")).unwrap();
+        assert_eq!(real_under(&root, r"a\b"), Some(root.join(r"a\b")));
+        assert_eq!(real_under(&root, r"a\x"), None, "não existe");
+        // Só pastas de cache: nunca a raiz do programa.
+        for p in &PACKS {
+            assert!(p.dirs.iter().all(|(_, d)| d.contains('\\')), "{}", p.name);
+        }
+        // Um item com arquivo em uso fica inteiro; o outro sai.
+        let nuget = root.join("nuget");
+        for f in [r"solto\1.0\x.dll", r"preso\1.0\x.dll", r"preso\1.0\y.dll"] {
+            let f = nuget.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "x").unwrap();
+        }
+        let held = std::fs::File::open(nuget.join(r"preso\1.0\x.dll")).unwrap();
+        assert_eq!(clear_whole(&nuget), 1);
+        assert!(!nuget.join("solto").exists() && nuget.join(r"preso\1.0\y.dll").exists());
+        drop(held);
+        assert_eq!(clear_whole(&nuget), 0);
+        assert!(!linked_store(&root));
+        std::fs::create_dir_all(root.join(r"v11\links\react")).unwrap();
+        assert!(linked_store(&root), "projetos ligados no store");
+        let lock = root.join("journal-1.lock");
+        std::fs::write(&lock, "").unwrap();
+        assert!(!open_elsewhere(&lock));
+        let held = std::fs::File::open(&lock).unwrap();
+        assert!(open_elsewhere(&lock), "aberto por outro");
+        drop(held);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

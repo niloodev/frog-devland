@@ -22,3 +22,4 @@ Uso: `.\scripts\visual-check.ps1 [-Update] [-NoBuild] [-Scenarios base,en,pseudo
 | `docker-win` | Dev com o Docker do Windows |
 | `no-docker` | Dev sem Docker |
 | `no-wt` | Dev sem Windows Terminal (console) |
+| `podman` | Dev sem WSL, com Podman, Cygwin e o IntelliJ como editor padrão |

@@ -7,12 +7,15 @@ Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captur
 - [ ] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
 - [ ] **Assistente**: no 1º passo, o seletor de versões novas e a legenda de cada escolha.
 
-## 1.3.0: Wooglet e WSL (2026-12-22)
+## 1.3.0: Wooglet, WSL e ferramentas (2026-12-22)
 - [ ] **Ctrl+clique**: nas falas do Wooglet, Ctrl+clique num link (no texto ou no endereço) abre o navegador; sem Ctrl, só seleciona; no vazio da linha, nada.
 - [ ] **Agente no WSL**: com a distro rodando, Opções › Revisar configuração › Agentes de IA › "Dentro do WSL": ligar um agente, aplicar e, de dentro do WSL, chamar `tasks_list_boards`. Quem já tem um servidor `frog-devland` próprio vê o aviso, e ele fica como está. Com a distro desligada, a tela diz e nada a liga.
 - [ ] **Retomar no WSL**: uma sessão do Claude Code abre rápido, na pasta certa. Com o Codex instalado na distro, as dele aparecem com "Codex · WSL" e também retomam.
 - [ ] **Inglês**: com o app em inglês, uma conversa nova do Wooglet responde em inglês e mantém o humor; de volta ao português, tudo como antes. `/tarefas` num agente e `/limpeza-pc` pela Dev seguem o idioma.
 - [ ] **Skill editada**: mudar uma linha da `/tarefas` instalada e trocar o idioma: ela fica igual. "Aplicar" no assistente põe a nova em `SKILL.md.novo`; "Remover integrações" guarda a sua em `SKILL.md.bak`.
+- [ ] **Caches de pacotes** (Limpeza): tamanhos batem com o Explorer; segurar num deles apaga só aquele; com o Android Studio aberto, o Gradle é recusado com o motivo.
+- [ ] **Editor padrão**: com mais de um editor, Opções › Pastas › "Abrir projetos com" troca o botão dos Projetos e o atalho.
+- [ ] **Sem máquina para testar**: Podman, Rancher (moby e containerd), Cygwin e JetBrains foram feitos pela documentação e só passaram em teste puro e na captura `podman`. Quem tiver um deles: a aba Docker lista, reage a iniciar/parar, e nada liga o WSL.
 - [ ] **Negar uma ferramenta** ao Wooglet: a linha diz "Você não permitiu".
 
 ## 1.2.3: troca de versão (2026-12-22)

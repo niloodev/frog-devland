@@ -6,7 +6,7 @@ use crate::{HISTORY, Nilo, Port, Ring, WslOp, tab_index};
 use crate::updates::{State, Updates};
 use crate::{android, cleanup, dev, docker, options, procs, projects};
 use frog_devland_config::UpdateMode;
-use frog_devland_env::{Env, Shell, ShellKind};
+use frog_devland_env::{Editor, EditorKind, Engine, Env, Shell, ShellKind};
 use frog_devland_i18n::{decimal, t};
 use frog_devland_win::procs::Proc;
 use frog_devland_win::registry::Distro;
@@ -22,6 +22,8 @@ enum Machine {
     DockerWin,
     NoDocker,
     NoWt,
+    /// Sem WSL do usuário: Podman, Cygwin e vários editores.
+    Podman,
 }
 
 impl Machine {
@@ -31,12 +33,13 @@ impl Machine {
             "docker-win" => Self::DockerWin,
             "no-docker" => Self::NoDocker,
             "no-wt" => Self::NoWt,
+            "podman" => Self::Podman,
             _ => Self::Base,
         }
     }
 
     fn wsl(self) -> bool {
-        self != Self::NoWsl
+        !matches!(self, Self::NoWsl | Self::Podman)
     }
 }
 
@@ -111,7 +114,8 @@ fn cfg(m: Machine) -> frog_devland_config::Nilo {
         distro: "Ubuntu".into(),
         terminal_profile: "Ubuntu".into(),
         // Sem WSL, a pessoa não teria perfil do MSYS no WT nem pasta do WSL (a do WSL fica: tem que sumir).
-        msys_profile: if m == Machine::NoWsl { String::new() } else { "MSYS2 UCRT64".into() },
+        editor: if m == Machine::Podman { "idea".into() } else { "auto".into() },
+        msys_profile: if !m.wsl() { String::new() } else { "MSYS2 UCRT64".into() },
         projects: r"C:\Users\dev\projects".into(),
         projects_wsl: "/home/dev/projects".into(),
         notify: true,
@@ -132,14 +136,28 @@ fn env(m: Machine) -> Env {
             shells.retain(|s| s.kind != ShellKind::Msys2);
         }
     }
+    if m == Machine::Podman {
+        shells = vec![shells.remove(0), shell(ShellKind::Cygwin, r"C:\cygwin64\bin\mintty.exe")];
+    }
+    let mut editors = vec![Editor { kind: EditorKind::VsCode, exe: path(r"C:\Users\dev\AppData\Local\Programs\Microsoft VS Code\Code.exe") }];
+    if m == Machine::Podman {
+        editors.push(Editor { kind: EditorKind::JetBrains(0), exe: path(r"C:\Users\dev\AppData\Local\Programs\IntelliJ IDEA Ultimate\bin\idea64.exe") });
+    }
+    let podman = (m == Machine::Podman).then(|| (Engine::Podman, path(r"C:\Program Files\RedHat\Podman\podman.exe")));
     let docker_desktop = matches!(m, Machine::NoWsl | Machine::DockerWin);
     Env {
         distros: if m.wsl() { vec![distro("Ubuntu", true), distro("Debian", false)] } else { Vec::new() },
-        engine_distros: if docker_desktop { vec!["docker-desktop".into()] } else { Vec::new() },
-        docker_windows: docker_desktop.then(|| path(r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")),
+        engine_distros: if docker_desktop {
+            vec!["docker-desktop".into()]
+        } else if m == Machine::Podman {
+            vec!["podman-machine-default".into()]
+        } else {
+            Vec::new()
+        },
+        containers: docker_desktop.then(|| (Engine::Docker, path(r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"))).or(podman),
         wt: (m != Machine::NoWt).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WindowsApps\wt.exe")),
         shells,
-        vscode: Some(path(r"C:\Users\dev\AppData\Local\Programs\Microsoft VS Code\Code.exe")),
+        editors,
         claude: Some(path(r"C:\Users\dev\.local\bin\claude.exe")),
         codex: (m == Machine::DockerWin).then(|| path(r"C:\Users\dev\AppData\Local\Microsoft\WinGet\Links\codex.exe")),
     }
@@ -314,13 +332,26 @@ fn cleanup_state(m: Machine) -> cleanup::Cleanup {
     let mut c = cleanup::Cleanup::default();
     c.space = Some((total / 5 * 2, total));
     c.caches = Some(vec![1_288_490_189, 3_650_722_201, 2_254_857_830, 322_122_547]);
+    // Um ainda medindo no cenário do Podman; sem nenhum no `no-wsl` (o painel some).
+    c.packs = Some(match m {
+        Machine::NoWsl => Vec::new(),
+        Machine::Podman => vec![(1, Some(4_831_838_208)), (2, None)],
+        _ => vec![(0, Some(3_543_348_019)), (1, Some(4_831_838_208)), (2, Some(1_395_864_371)), (3, Some(2_576_980_377))],
+    });
     let last = cleanup::Entry { at: NOW - 3 * 86_400, what: "caches".into(), freed: 5_046_586_573 };
     c.last_text = Some(cleanup::last_line(&last, NOW));
     c.claude = Some(path(r"C:\Users\dev\.local\bin\claude.exe"));
     c.avds = Some(vec![("Medium_Tablet_API_34".into(), 6_549_825_126), ("Pixel_8_API_35".into(), 10_522_669_875)]);
     // Rótulos e tamanhos como o `parse_df_line` monta (no idioma da interface).
     let row = |kind, n: f64, unit: &str| cleanup::DfRow { kind, size: format!("{} {unit}", decimal(n, 1)) };
-    c.docker = (m != Machine::NoDocker).then(|| Ok(vec![row(t!("Imagens", "Images"), 12.4, "GB"), row("Containers", 184.2, "MB"), row("Volumes", 3.8, "GB"), row(t!("Cache de build", "Build cache"), 2.6, "GB")]));
+    c.docker = (m != Machine::NoDocker).then(|| {
+        let mut v = vec![row(t!("Imagens", "Images"), 12.4, "GB"), row("Containers", 184.2, "MB"), row("Volumes", 3.8, "GB")];
+        // O `podman system df` não tem a linha do cache de build.
+        if m != Machine::Podman {
+            v.push(row(t!("Cache de build", "Build cache"), 2.6, "GB"));
+        }
+        Ok(v)
+    });
     c
 }
 
@@ -448,13 +479,13 @@ mod tests {
         let mut n = Nilo::default();
         n.fixture("base");
         assert!(n.eff.wsl && n.eff.docker == Docker::Wsl && matches!(n.eff.terminal, Terminal::Wt(_)));
-        assert_eq!(n.eff.shortcuts, [dev::Shortcut::Shell(ShellKind::Msys2), dev::Shortcut::Terminal, dev::Shortcut::Code], "base: MSYS, Terminal, VS Code (como antes)");
+        assert_eq!(n.eff.shortcuts, [dev::Shortcut::Shell(ShellKind::Msys2), dev::Shortcut::Terminal, dev::Shortcut::Editor(EditorKind::VsCode)], "base: MSYS, Terminal, VS Code (como antes)");
         n.fixture("no-wsl");
-        assert!(!n.eff.wsl && matches!(n.eff.docker, Docker::Windows(_)));
+        assert!(!n.eff.wsl && matches!(n.eff.docker, Docker::Windows(..)));
         assert!(n.cfg.projects_wsl.is_empty() && n.projects.side == projects::Side::Windows, "sem o lado WSL");
         assert!(n.docker_ready(), "Docker do Windows não depende do WSL");
         n.fixture("docker-win");
-        assert!(n.eff.wsl && matches!(n.eff.docker, Docker::Windows(_)));
+        assert!(n.eff.wsl && matches!(n.eff.docker, Docker::Windows(..)));
         assert!(n.options.codex.is_some());
         n.fixture("no-docker");
         assert_eq!(n.eff.docker, Docker::Wsl);

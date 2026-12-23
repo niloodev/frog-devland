@@ -65,7 +65,7 @@ for d in "$L/Temp" "$L/CrashDumps"; do [ -d "$d" ] && find "$d" -mindepth 1 -max
 
 Arquivos em uso falham silenciosamente, o que é normal. Avise que os jogos vão recriar o cache de shaders (primeira abertura mais lenta) e sugira limitar o tamanho no painel do driver de vídeo.
 
-Caches de pacotes (perguntar antes, um a um; o app tem um painel para eles): `AppData\Local\pnpm\store`, `~\.gradle\caches` (com o Gradle e o Android Studio fechados), `~\.nuget\packages`, `~\.cargo\registry` e `~\.cargo\git` (nunca o resto do `~\.cargo`: os programas instalados ficam em `bin`). O próximo build baixa tudo de novo.
+Caches de pacotes (perguntar antes, um a um; o app tem um painel para eles): `AppData\Local\pnpm\store`, `~\.gradle\caches` (com o Gradle e o Android Studio fechados), `~\.nuget\packages` e `AppData\Local\NuGet\{v3-cache,http-cache}`, `~\.cargo\registry` e `~\.cargo\git` (nunca o resto do `~\.cargo`: os programas instalados ficam em `bin`). O próximo build baixa tudo de novo.
 
 Opcional (perguntar antes, grande mas recriável): `docker system prune` dentro do WSL (o app só limpa imagens soltas e cache de build; o prune completo apaga containers parados).
 

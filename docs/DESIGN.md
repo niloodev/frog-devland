@@ -27,7 +27,7 @@ Quando usar cada peça (Fluent compacto do Windows 11). Medidas e API: `crates/f
 ## Estados e ações
 | Situação | Padrão |
 |---|---|
-| Carregando | esqueleto na altura das linhas (`kit::skeleton_rows`) |
+| Carregando | esqueleto na altura das linhas (`kit::skeleton_rows`); linha já conhecida com valor demorado: "Medindo…" no lugar do valor, sem ação |
 | Vazio / nada encontrado / erro | `kit::notice` como linha do cartão (erro em `critical`) |
 | Estado de algo | bolinha + texto (`kit::status` ou bolinha na caixa à esquerda) |
 | Destrutivo (parar, encerrar, limpar) | segurar 0,9 s (`hold::icon` / `framed` / `wide`); o rótulo diz tudo o que será apagado; hover por `kit::hover_veil` |

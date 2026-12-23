@@ -16,7 +16,9 @@ pub enum Target {
     Project(String),
     /// Limpar os caches (aba Limpeza).
     Caches,
-    /// Limpar imagens soltas e cache de build do Docker.
+    /// Um cache de pacotes já medido (posição em `cleanup::PACKS`).
+    Pack(usize),
+    /// Limpar imagens soltas e, fora do Podman, o cache de build.
     Prune,
     /// Wipe de um emulador (nome do AVD).
     Wipe(String),

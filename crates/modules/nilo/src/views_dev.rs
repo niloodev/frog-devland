@@ -224,7 +224,7 @@ impl Nilo {
         vec![distro, disk, tools]
     }
 
-    /// Windows: atalhos (shells detectados, Terminal, VS Code), Android, ferramentas e variáveis.
+    /// Windows: atalhos (shells detectados, Terminal, editor), Android, ferramentas e variáveis.
     fn dev_windows(&self, l: &Look) -> Vec<Element<'_, Msg>> {
         let d = &self.dev;
         let dm = Msg::Dev;
@@ -234,7 +234,7 @@ impl Nilo {
         for chunk in self.eff.shortcuts.chunks(per_row) {
             let mut terms = Row::new().spacing(ui::GAP).align_y(Alignment::Center);
             for s in chunk {
-                let icon = if *s == Shortcut::Code { icons::CODE } else { icons::TERMINAL };
+                let icon = if matches!(s, Shortcut::Editor(_)) { icons::CODE } else { icons::TERMINAL };
                 terms = terms.push(action(l, icon, s.label(), Some(Msg::Shortcut(*s)), false).width(Length::Fill));
             }
             // Linha incompleta: a vaga fica vazia (os botões mantêm a largura das outras linhas).
@@ -426,6 +426,14 @@ impl Nilo {
         let mut pastas = vec![option_row_fill(l, t!("Projetos (Windows)", "Projects (Windows)"), folder(self.raw.projects.clone(), Folder::Windows, true))];
         if self.eff.wsl {
             pastas.push(option_row_fill(l, t!("Projetos (WSL)", "Projects (WSL)"), folder(self.raw.projects_wsl.clone(), Folder::Wsl, self.wsl_ready())));
+        }
+        // Editor: só com mais de um na máquina.
+        if self.eff.editors.len() > 1 {
+            let cur = self.eff.editor.as_ref().map(|e| e.kind.name().to_owned());
+            let names: Vec<String> = self.eff.editors.iter().map(|e| e.kind.name().to_owned()).collect();
+            let kinds: Vec<_> = self.eff.editors.iter().map(|e| e.kind).collect();
+            let set_editor = move |v: String| set(Change::NiloText("editor", kinds.iter().find(|k| k.name() == v).map_or("auto", |k| k.key()).into()));
+            pastas.push(option_row(l, t!("Abrir projetos com", "Open projects with"), kit::select(l, names, cur, SELECT_W, set_editor)));
         }
         panels.push(kit::panel(l, kit::header(l, icons::FOLDER, t!("Pastas", "Folders"), None, None), pastas));
         // Aparência.

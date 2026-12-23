@@ -137,16 +137,22 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     } else {
         wsl.push(row(l, icons::TERMINAL, t!("Sem WSL nesta máquina", "No WSL on this machine"), t!("As partes do WSL ficam escondidas", "WSL parts stay hidden"), None));
     }
-    let docker_found = match (&env.docker_windows, env.has_wsl()) {
-        (Some(_), _) => t!("docker.exe no Windows encontrado", "docker.exe found on Windows"),
-        (None, true) => t!("Sem docker.exe no Windows; no WSL, se a distro tiver", "No docker.exe on Windows; in WSL, if the distro has it"),
-        (None, false) => t!("Docker não encontrado", "Docker not found"),
-    };
-    // Só as escolhas que valem nesta máquina (sem WSL não há "WSL"; sem docker.exe, sem "Windows"; sem WT,
-    // sem "Windows Terminal"). A escolhida aparece mesmo assim, para não sumir de baixo da pessoa.
     let wsl_on = env.has_wsl() && s.d.wsl;
+    let docker_found = match (&env.containers, wsl_on) {
+        (Some((e, _)), _) => fmt(t!("{} no Windows encontrado", "{} found on Windows"), &[&e.name()]),
+        (None, true) => t!("Sem Docker no Windows; no WSL, se a distro tiver", "No Docker on Windows; in WSL, if the distro has it").to_owned(),
+        (None, false) => t!("Docker não encontrado", "Docker not found").to_owned(),
+    };
+    let docker_auto = match &env.containers {
+        // O Podman e o nerdctl não passam na frente do Docker da distro.
+        Some((e, _)) if *e != frog_devland_env::Engine::Docker && wsl_on => fmt(t!("Automático usa o Docker do WSL; para o {}, escolha Windows", "Automatic uses Docker in WSL; for {}, choose Windows"), &[&e.name()]),
+        _ if !wsl_on => t!("Automático usa o do Windows, se houver", "Automatic uses the Windows one, if there is one").to_owned(),
+        _ => t!("Automático usa o do Windows se houver; senão, o do WSL", "Automatic prefers the Windows one; otherwise the WSL one").to_owned(),
+    };
+    // Só as escolhas que valem nesta máquina (sem WSL não há "WSL"; sem motor no Windows, sem "Windows"; sem WT,
+    // sem "Windows Terminal"). A escolhida aparece mesmo assim, para não sumir de baixo da pessoa.
     let dvalid = |v: &str| match v {
-        "windows" => env.docker_windows.is_some(),
+        "windows" => env.containers.is_some(),
         "wsl" => wsl_on,
         _ => true,
     };
@@ -159,7 +165,7 @@ fn environment<'a>(s: &'a Setup, l: &Look) -> Vec<Element<'a, Msg>> {
     let wt = if env.wt.is_some() { t!("Windows Terminal encontrado", "Windows Terminal found") } else { t!("Sem Windows Terminal: abre no console do Windows", "No Windows Terminal: opens in the Windows console") };
     vec![
         panel(l, icons::TERMINAL, "WSL", wsl),
-        panel(l, icons::PACKAGE, "Docker", vec![row(l, if env.docker_windows.is_some() { icons::CHECK } else { icons::INFO }, docker_found, t!("Automático usa o do Windows se houver; senão, o do WSL", "Automatic prefers the Windows one; otherwise the WSL one"), None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
+        panel(l, icons::PACKAGE, "Docker", vec![row(l, if env.containers.is_some() { icons::CHECK } else { icons::INFO }, docker_found, docker_auto, None), seg(kit::segmented(l, &dlabels, dsel, move |j| Msg::Docker(didx[j])))]),
         panel(l, icons::TERMINAL, t!("Terminal", "Terminal"), vec![row(l, if env.wt.is_some() { icons::CHECK } else { icons::INFO }, wt, "", None), seg(kit::segmented(l, &tlabels, tsel, move |j| Msg::Terminal(tidx[j])))]),
     ]
 }

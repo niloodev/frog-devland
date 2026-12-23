@@ -1,10 +1,11 @@
-﻿//! Aba Docker: todos os containers (`docker ps -a`, até 30 parados), pelo `docker.exe` do Windows ou o da
+﻿//! Aba Docker: todos os containers (`docker ps -a`, até 30 parados), pelo motor do Windows (Docker, Podman, nerdctl) ou o Docker da
 //! distro ([`Cmd`]). Um `docker events` persistente (0 CPU parado) e `docker ps` só depois de um evento
 //! (agrupado em [`DEBOUNCE`]). No WSL só roda com ele ligado; o processo vivo mantém o WSL acordado (não
 //! desliga por ociosidade; "segure para desligar" funciona).
 use crate::actions;
 use std::path::PathBuf;
-use frog_devland_i18n::t;
+use frog_devland_env::Engine;
+use frog_devland_i18n::{fmt, t};
 use iced::futures::{SinkExt, StreamExt};
 use std::io::{BufRead, Read};
 use std::sync::{Arc, Mutex};
@@ -24,25 +25,90 @@ const MAX_STOPPED: usize = 30;
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Formato do `docker ps` (campos separados por `|`, que não aparece em nomes/imagens/portas).
 const FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label `com.docker.compose.project`}}";
+/// O do `nerdctl`, que não tem `.State` (sai do `.Status`, [`state_of`]).
+const FORMAT_NERDCTL: &str = "{{.ID}}|{{.Names}}|{{.Image}}||{{.Status}}|{{.Ports}}|{{.Label `com.docker.compose.project`}}";
+/// Distro onde roda o `nerdctl` do Rancher.
+const RANCHER_DISTRO: &str = "rancher-desktop";
 
-/// Como chamar o `docker`: o `docker.exe` do Windows direto ou `wsl.exe -d <distro> --exec docker`.
+/// O `ps` do Podman 4, que não tem o `.Label` (sem o projeto do compose).
+const FORMAT_NO_LABEL: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|";
+
+/// Argumentos do vigia de eventos de cada motor. Puro.
+fn events_args(e: Engine) -> Vec<&'static str> {
+    // `destroy` no Docker = `remove` no Podman; o `nerdctl` só filtra `start`: o corte é na leitura ([`event_counts`]).
+    let events: &[&str] = match e {
+        Engine::Docker => &["create", "start", "die", "pause", "unpause", "rename", "destroy"],
+        Engine::Podman => &["create", "start", "died", "pause", "unpause", "rename", "remove"],
+        Engine::Nerdctl => return vec!["events", "--format", "{{.Namespace}} {{.Topic}} {{.Event}}"],
+    };
+    let mut a = vec!["events", "--filter", "type=container"];
+    for ev in events {
+        a.extend(["--filter", match *ev {
+            "create" => "event=create",
+            "start" => "event=start",
+            "die" => "event=die",
+            "died" => "event=died",
+            "pause" => "event=pause",
+            "unpause" => "event=unpause",
+            "rename" => "event=rename",
+            "remove" => "event=remove",
+            _ => "event=destroy",
+        }]);
+    }
+    a.extend(["--format", if e == Engine::Podman { "{{.Status}}" } else { "{{.Action}}" }]);
+    a
+}
+
+/// A linha de evento muda a lista? No `nerdctl` vêm também imagens, o Kubernetes e o fim de cada `exec`
+/// (healthcheck: o `id` do processo difere do `container_id`). Puro.
+fn event_counts(e: Engine, line: &[u8]) -> bool {
+    if e != Engine::Nerdctl {
+        return true;
+    }
+    let t = String::from_utf8_lossy(line);
+    let mut f = t.trim().splitn(3, ' ');
+    let (ns, topic, event) = (f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().unwrap_or(""));
+    let field = |k: &str| event.split_once(k).and_then(|(_, r)| r.split('"').next());
+    let own = match (field("\"container_id\":\""), field("\"id\":\"")) {
+        (Some(c), Some(id)) => c == id,
+        _ => true,
+    };
+    ns != "k8s.io" && (topic.starts_with("/containers/") || matches!(topic, "/tasks/start" | "/tasks/paused" | "/tasks/resumed") || (topic == "/tasks/exit" && own))
+}
+
+/// Estado pelo texto do `nerdctl` ("Up", "Exited (0) 2 hours ago"…). Puro.
+fn state_of(status: &str) -> &'static str {
+    let s = status.trim_start().to_ascii_lowercase();
+    [("up", "running"), ("paused", "paused"), ("restarting", "restarting"), ("created", "created")].into_iter().find(|(p, _)| s.starts_with(p)).map_or("exited", |(_, v)| v)
+}
+
+/// Como chamar o motor de containers: o `.exe` do Windows direto ou `wsl.exe -d <distro> --exec docker`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Cmd {
-    /// Programa (`docker.exe` ou `wsl.exe`).
+    /// Programa (o `.exe` do motor ou `wsl.exe`).
     pub exe: PathBuf,
     /// Argumentos antes dos do `docker` (vazio no Windows).
     pub pre: Vec<String>,
+    /// Qual CLI é.
+    pub engine: Engine,
 }
 
 impl Cmd {
-    /// `docker.exe` do Windows.
-    pub fn windows(exe: PathBuf) -> Self {
-        Self { exe, pre: Vec::new() }
+    /// Motor do Windows.
+    pub fn windows(engine: Engine, exe: PathBuf) -> Self {
+        Self { exe, pre: Vec::new(), engine }
+    }
+
+    /// Dá para chamar sem ligar nada: o `nerdctl.exe` do Rancher é um `wsl -d rancher-desktop`, que ligaria o WSL
+    /// (na dúvida, com essa distro instalada, vale para qualquer `nerdctl`). Bloqueia (só nele): fora da UI.
+    pub fn awake(&self) -> bool {
+        let rancher = || frog_devland_env::in_rancher(&self.exe) || frog_devland_env::has_rancher_distro();
+        self.engine != Engine::Nerdctl || !rancher() || actions::distro_running_checked(RANCHER_DISTRO) == Some(true)
     }
 
     /// `docker` dentro da distro. `None` com distro vazia ou inválida (a mesma regra do lançador).
     pub fn wsl(wsl: PathBuf, distro: &str) -> Option<Self> {
-        actions::distro_ok(distro).then(|| Self { exe: wsl, pre: ["-d", distro, "--exec", "docker"].map(str::to_owned).to_vec() })
+        actions::distro_ok(distro).then(|| Self { exe: wsl, pre: ["-d", distro, "--exec", "docker"].map(str::to_owned).to_vec(), engine: Engine::Docker })
     }
 
     /// Passa pelo WSL (só com ele pronto: `wsl -d` religaria a distro).
@@ -233,10 +299,10 @@ pub(crate) fn decode(b: &[u8]) -> String {
 }
 
 /// Classifica a mensagem de erro. Puro.
-fn classify(msg: &str) -> Error {
+pub(crate) fn classify(msg: &str) -> Error {
     let m = msg.to_ascii_lowercase();
     // Docker Desktop fechado: o `docker.exe` não acha o pipe do motor.
-    if m.contains("cannot connect to the docker daemon") || m.contains("is the docker daemon running") || m.contains("error during connect") || m.contains("//./pipe/") {
+    if m.contains("cannot connect to the docker daemon") || m.contains("is the docker daemon running") || m.contains("error during connect") || m.contains("//./pipe/") || m.contains("cannot connect to podman") || m.contains("containerd.sock") {
         Error::Down
     } else if m.contains("permission denied") {
         Error::Other(t!("Sem permissão no socket do Docker (adicione seu usuário ao grupo docker).", "No permission on the Docker socket (add your user to the docker group).").into())
@@ -282,6 +348,7 @@ pub fn parse_line(line: &str) -> Option<Container> {
     let image = cut(f.next()?);
     let state = cut(f.next()?);
     let status = cut(f.next()?);
+    let state = if state.is_empty() { state_of(&status).to_owned() } else { state };
     let ports = parse_ports(f.next().unwrap_or(""));
     let project = cut(f.next().unwrap_or(""));
     let project = if project == "<no value>" { String::new() } else { project };
@@ -293,9 +360,19 @@ const LIST_LIMIT: Duration = Duration::from_secs(30);
 
 /// `docker ps -a`.
 fn list(cmd: &Cmd) -> Result<Vec<Container>, Error> {
-    let argv = cmd.argv(&["ps", "-a", "--no-trunc", "--format", FORMAT]);
+    if !cmd.awake() {
+        return Err(Error::Down);
+    }
+    match list_with(cmd, if cmd.engine == Engine::Nerdctl { FORMAT_NERDCTL } else { FORMAT }) {
+        Err(Error::Other(e)) if cmd.engine == Engine::Podman && e.contains("Label") => list_with(cmd, FORMAT_NO_LABEL),
+        r => r,
+    }
+}
+
+fn list_with(cmd: &Cmd, format: &str) -> Result<Vec<Container>, Error> {
+    let argv = cmd.argv(&["ps", "-a", "--no-trunc", "--format", format]);
     let (ok, out, err) = frog_devland_win::launch::output_timeout(&cmd.exe, &argv.iter().map(String::as_str).collect::<Vec<_>>(), OUT_MAX, Some(LIST_LIMIT)).map_err(|e| {
-        Error::Other(if e.kind() == std::io::ErrorKind::TimedOut { t!("o Docker não respondeu a tempo", "Docker didn't respond in time").into() } else { e.to_string() })
+        Error::Other(if e.kind() == std::io::ErrorKind::TimedOut { fmt(t!("o {} não respondeu a tempo", "{} didn't respond in time"), &[&cmd.engine.name()]) } else { e.to_string() })
     })?;
     if !ok {
         let msg = decode(&err);
@@ -356,10 +433,13 @@ fn watch(key: &(Cmd, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
             if !send(Msg::Listed(first)) || !ok || gone() {
                 return;
             }
-            let argv = cmd.argv(&[
-                "events", "--filter", "type=container", "--filter", "event=create", "--filter", "event=start", "--filter", "event=die", "--filter", "event=pause", "--filter",
-                "event=unpause", "--filter", "event=rename", "--filter", "event=destroy", "--format", "{{.Action}}",
-            ]);
+            // A distro do Rancher pode ter caído desde a lista.
+            if !cmd.awake() {
+                send(Msg::Ended);
+                return;
+            }
+            let argv = cmd.argv(&events_args(cmd.engine));
+            let engine = cmd.engine;
             let args: Vec<&str> = argv.iter().map(String::as_str).collect();
             let (mut child, job) = match frog_devland_win::launch::spawn_piped(&cmd.exe, &args) {
                 Ok(c) => c,
@@ -388,6 +468,7 @@ fn watch(key: &(Cmd, u32)) -> impl iced::futures::Stream<Item = Msg> + use<> {
                     // Linha limitada: o excesso de uma linha enorme vira "linhas" seguintes, sem crescer.
                     match (&mut r).take(LINE_MAX).read_until(b'\n', &mut buf) {
                         Ok(0) | Err(_) => break,
+                        Ok(_) if !event_counts(engine, &buf) => {}
                         Ok(_) => {
                             if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) = ltx.try_send(()) {
                                 break;
@@ -469,13 +550,32 @@ mod tests {
         assert_eq!(Cmd::wsl(PathBuf::from("wsl.exe"), "-x"), None);
         let w = Cmd::wsl(PathBuf::from(r"C:\Windows\System32\wsl.exe"), "Ubuntu").unwrap();
         assert_eq!(w.argv(&["ps", "-a"]), ["-d", "Ubuntu", "--exec", "docker", "ps", "-a"]);
-        let d = Cmd::windows(PathBuf::from(r"C:\Docker\docker.exe"));
+        let d = Cmd::windows(Engine::Docker, PathBuf::from(r"C:\Docker\docker.exe"));
         assert!(w.is_wsl() && !d.is_wsl());
         assert_eq!(d.argv(&["ps", "-a"]), ["ps", "-a"]);
         assert!(matches!(classify("permission denied while trying to connect"), Error::Other(_)));
         let w: Vec<u8> = "erro".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(decode(&w), "erro");
         assert_eq!(decode(b"ok\n"), "ok\n");
+    }
+
+    #[test]
+    fn engines() {
+        // Podman com a máquina parada e nerdctl sem o containerd: parado, não "erro".
+        assert_eq!(classify("Cannot connect to Podman. Please verify your connection to the Linux system using `podman system connection list`"), Error::Down);
+        assert_eq!(classify("level=fatal msg=\"cannot access containerd socket \\\"/run/k3s/containerd/containerd.sock\\\": no such file or directory\""), Error::Down);
+        let id = "d".repeat(64);
+        let state = |s: &str| parse_line(&format!("{id}|web|nginx||{s}|0.0.0.0:80->80/tcp|shop")).unwrap().state;
+        assert_eq!(["Up", "Exited (0) 2 hours ago", "Created", "Paused", "Restarting (1) 3 seconds ago"].map(state), ["running", "exited", "created", "paused", "restarting"]);
+        assert!(events_args(Engine::Podman).contains(&"event=died") && events_args(Engine::Docker).contains(&"event=die"));
+        assert!(!events_args(Engine::Nerdctl).contains(&"--filter"));
+        let n = |l: &str| event_counts(Engine::Nerdctl, l.as_bytes());
+        assert!(n("default /containers/create {\"id\":\"a\"}\n") && n("default /tasks/exit {\"container_id\":\"a\",\"id\":\"a\",\"pid\":1}\n"));
+        assert!(!n("default /tasks/exit {\"container_id\":\"a\",\"id\":\"exec-1\"}\n"), "fim de um healthcheck");
+        assert!(!n("default /tasks/exec-started {}\n") && !n("k8s.io /tasks/start {}\n") && !n("\n"));
+        assert!(event_counts(Engine::Docker, b"start\n"));
+        // Só o nerdctl do Rancher passa pelo WSL.
+        assert!(Cmd::windows(Engine::Podman, PathBuf::from(r"C:\p\podman.exe")).awake());
     }
 
     #[test]

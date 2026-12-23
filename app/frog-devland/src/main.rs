@@ -184,7 +184,8 @@ impl App {
         self.setup = Some((id, s));
         // Janela normal (não ilha): o ícone do exe vai junto, como em qualquer app do Windows.
         let icon = open.then(surfaces::icon_task).discard();
-        Task::batch([icon, detect.map(Msg::Setup)])
+        // Capturas: nada da máquina é lido (a mensagem, mesmo ignorada, refaria o layout na hora da foto).
+        if debug::fixture().is_some() { icon } else { Task::batch([icon, detect.map(Msg::Setup)]) }
     }
 
     /// Telas do roteiro de capturas de um módulo.

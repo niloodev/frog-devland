@@ -2,7 +2,7 @@
 //! - **WSL**: distro (estado, memória × limite do `.wslconfig`, versão do WSL/kernel, rede), disco
 //!   (ocupado no Windows × usado via `df`; Compactar: esparso = `fstrim` com o WSL ligado,
 //!   senão diskpart elevado com ele parado) e versões das ferramentas da distro.
-//! - **Windows**: atalhos (shells detectados, Terminal, VS Code), Android (Studio + emuladores), versões
+//! - **Windows**: atalhos (shells detectados, Terminal, editor), Android (Studio + emuladores), versões
 //!   das ferramentas pelo recurso do `.exe` (sem executar) e variáveis/PATH com copiar.
 //!
 //! Sem WSL (`[dev] wsl = "off"` ou nenhuma distro), só o lado Windows existe e nada do WSL é lido.
@@ -117,12 +117,12 @@ pub enum Msg {
 /// Atalho do cartão Windows (a lista sai de `Eff::shortcuts`, conforme o que a máquina tem).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
-    /// Um shell detectado (PowerShell, Git Bash, MSYS2).
+    /// Um shell detectado (PowerShell, Git Bash, MSYS2, Cygwin).
     Shell(frog_devland_env::ShellKind),
     /// Windows Terminal no perfil padrão.
     Terminal,
-    /// VS Code (`dev.vscode` ou o detectado).
-    Code,
+    /// O editor padrão (`dev.editor`).
+    Editor(frog_devland_env::EditorKind),
 }
 
 impl Shortcut {
@@ -134,8 +134,9 @@ impl Shortcut {
             Self::Shell(K::GitBash) => "Git Bash",
             // O ambiente MSYS do MSYS2 (o que o atalho abre).
             Self::Shell(K::Msys2) => "MSYS",
+            Self::Shell(K::Cygwin) => "Cygwin",
             Self::Terminal => "Terminal",
-            Self::Code => "VS Code",
+            Self::Editor(e) => e.name(),
         }
     }
 }

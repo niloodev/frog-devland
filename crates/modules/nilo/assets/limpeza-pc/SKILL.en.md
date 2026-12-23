@@ -65,7 +65,7 @@ for d in "$L/Temp" "$L/CrashDumps"; do [ -d "$d" ] && find "$d" -mindepth 1 -max
 
 Files in use fail silently, which is normal. Say that games will rebuild the shader cache (slower first launch) and suggest limiting its size in the video driver panel.
 
-Package caches (ask first, one by one; the app has a panel for them): `AppData\Local\pnpm\store`, `~\.gradle\caches` (with Gradle and Android Studio closed), `~\.nuget\packages`, `~\.cargo\registry` and `~\.cargo\git` (never the rest of `~\.cargo`: installed programs live in `bin`). The next build downloads everything again.
+Package caches (ask first, one by one; the app has a panel for them): `AppData\Local\pnpm\store`, `~\.gradle\caches` (with Gradle and Android Studio closed), `~\.nuget\packages` and `AppData\Local\NuGet\{v3-cache,http-cache}`, `~\.cargo\registry` and `~\.cargo\git` (never the rest of `~\.cargo`: installed programs live in `bin`). The next build downloads everything again.
 
 Optional (ask first, big but rebuildable): `docker system prune` inside WSL (the app only clears dangling images and the build cache; the full prune deletes stopped containers).
 
