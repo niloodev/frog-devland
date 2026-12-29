@@ -123,6 +123,11 @@ impl Look {
         if self.dark { hex(0xFFFFFF, 0.545) } else { hex(0x000000, 0.56) }
     }
 
+    /// Fundo do texto selecionado.
+    pub fn selection(&self) -> Color {
+        Color { a: 0.35, ..self.accent }
+    }
+
     /// Fundo da janela: sólido sem material; com Mica/Acrylic, a mesma cor a `tint` (camada que
     /// escurece/clareia o vidro, como a barra do Windows).
     pub fn window_bg(&self) -> Color {

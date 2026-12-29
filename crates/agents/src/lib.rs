@@ -398,6 +398,14 @@ pub fn resume_args(kind: Kind, id: &str, name: Option<&str>) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// Na dúvida, sem o nome: a opção desconhecida impediria a sessão de abrir.
+    #[test]
+    fn programa_sem_a_opcao_nao_recebe_o_nome() {
+        let system = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32");
+        assert!(!takes_name(&system.join("where.exe")));
+        assert!(!takes_name(&system.join("nao-existe.exe")));
+    }
+
     #[test]
     fn mcp_args_per_agent() {
         let url = "http://127.0.0.1:7457/mcp";

@@ -514,7 +514,7 @@ pub fn typed_name(t: &str) -> String {
     t.chars().filter(|c| !c.is_control()).map(swap).take(MAX_NAME).collect()
 }
 
-/// Nome pronto para guardar e para virar argumento: [`typed_name`] sem `-` no início (viraria opção), sem `\\` no
+/// Nome pronto para guardar e para virar argumento: [`typed_name`] sem `-` no início (viraria opção), sem `\` no
 /// fim (escaparia a aspa) e sem o `%` que abre uma `%VARIÁVEL%` (o Windows Terminal trocaria pelo valor). Puro.
 pub fn clean_name(t: &str) -> String {
     let t = typed_name(t);
@@ -627,7 +627,7 @@ mod tests {
         assert_eq!(clean_name("  --Pix; \"v2\"\n "), "Pix, 'v2'");
         assert_eq!(clean_name(&"ç".repeat(200)).chars().count(), MAX_NAME);
         assert_eq!(clean_name(" - "), "");
-        // O Windows Terminal trocaria `%VAR%` pelo valor e leria `\\"` como aspa.
+        // O Windows Terminal trocaria `%VAR%` pelo valor e leria `\"` como aspa.
         assert_eq!(clean_name("%ProgramFiles% de 50% para 100%"), "ProgramFiles% de 50% para 100%");
         assert_eq!(clean_name("a %A%B% c"), "a AB% c");
         assert_eq!(clean_name("loja nova \\\\ "), "loja nova");

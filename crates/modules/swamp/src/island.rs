@@ -475,8 +475,18 @@ fn today() -> String {
 
 /// A sessão de hoje (um dia, uma sessão: a do dia anterior é apagada; o que importava fica no diário).
 fn read_day() -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(day_file()?).ok()?).ok()?;
-    (v.get("dia")?.as_str()? == today()).then(|| v.get("id")?.as_str().map(str::to_string)).flatten().filter(|id| nilo::session_id_ok(id))
+    day_id(&std::fs::read_to_string(day_file()?).ok()?, &today())
+}
+
+/// O id guardado em `text`, se for do dia `today` e válido (vazio = [`forget_day`]). Puro.
+fn day_id(text: &str, today: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    (v.get("dia")?.as_str()? == today).then(|| v.get("id")?.as_str().map(str::to_string)).flatten().filter(|id| nilo::session_id_ok(id))
+}
+
+/// O que vai em `sessao.json`. Puro.
+fn day_text(id: &str, today: &str) -> String {
+    serde_json::json!({"dia": today, "id": id}).to_string()
 }
 
 fn write_day(id: &str) {
@@ -484,7 +494,7 @@ fn write_day(id: &str) {
     if let Some(dir) = f.parent()
         && nilo::limpeza::real_dir(dir).is_ok()
     {
-        let _ = nilo::limpeza::write_if_changed(&f, &serde_json::json!({"dia": today(), "id": id}).to_string());
+        let _ = nilo::limpeza::write_if_changed(&f, &day_text(id, &today()));
     }
 }
 
@@ -495,6 +505,9 @@ fn forget_day() -> Task<Msg> {
         Msg::Saved
     })
 }
+
+/// Passos do roteiro de capturas.
+const STEPS: usize = 8;
 
 /// Por que o Wooglet foi dormir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1691,9 +1704,9 @@ impl Swamp {
         }
     }
 
-    /// Telas do roteiro de capturas (`debug-shot`): os 8 estados sintéticos da conversa.
+    /// Telas do roteiro de capturas (`debug-shot`): os estados sintéticos da conversa.
     pub fn debug_steps(&self) -> usize {
-        8
+        STEPS
     }
 
     /// Dados fixos para capturas comparáveis: sapo sem animação (movimento reduzido: poses paradas), lar
@@ -1719,10 +1732,10 @@ impl Swamp {
 
     /// Captura (`debug-shot`), tela `n`: cada uma monta um estado sintético da conversa, sem processo.
     pub fn debug_step(&mut self, n: usize) -> Task<Msg> {
-        self.debug_focus = Some(n % 8 == 1);
+        self.debug_focus = Some(n % STEPS == 1);
         #[cfg(feature = "fixture")]
         {
-            self.debug_hearts = n.is_multiple_of(8);
+            self.debug_hearts = n.is_multiple_of(STEPS);
         }
         use serde_json::json;
         let ev = |v: serde_json::Value| proto::parse(&v.to_string());
@@ -1740,7 +1753,7 @@ impl Swamp {
         self.exited = false;
         self.chat.model = "claude-opus-5-5".into();
         let mut events = Vec::new();
-        match n % 8 {
+        match n % STEPS {
             0 => {}
             1 => {
                 self.chat.user("Arruma o aviso da status line pra mostrar o caminho antigo");
@@ -1810,7 +1823,7 @@ impl Swamp {
             }
         }
         let t: Vec<Task<Msg>> = events.into_iter().map(|e| self.handle(e)).collect();
-        if n % 8 == 7 {
+        if n % STEPS == 7 {
             self.chat.user("e depois abre ele");
             self.slept = Some((SleepWhy::Waiting, false));
             self.chat.expire_cards();
@@ -1903,7 +1916,7 @@ impl Swamp {
 }
 
 /// Uma sessão: só a geração a identifica (mudar a config no meio não sobe um 2º processo). Muda quando a
-/// sessão acaba (`close_session`) e no "Reabrir"; o que chega de outra geração é ignorado.
+/// sessão acaba (`close_session`); o que chega de outra geração é ignorado.
 #[derive(Debug, Clone)]
 struct Key {
     generation: u64,
@@ -2607,6 +2620,16 @@ mod tests {
         s.resume = None;
         let _ = s.update(Msg::Lar(Ok(ready())));
         assert!(s.resume.is_none());
+    }
+
+    #[test]
+    fn conversa_do_dia_esquecida_nao_volta() {
+        use super::{day_id, day_text};
+        let id = "0123abcd-0000-4000-8000-000000000000";
+        assert_eq!(day_id(&day_text(id, "2026-12-29"), "2026-12-29").as_deref(), Some(id));
+        assert_eq!(day_id(&day_text(id, "2026-12-28"), "2026-12-29"), None, "a de ontem");
+        assert_eq!(day_id(&day_text("", "2026-12-29"), "2026-12-29"), None, "Nova conversa");
+        assert_eq!(day_id("lixo", "2026-12-29"), None);
     }
 
     #[test]

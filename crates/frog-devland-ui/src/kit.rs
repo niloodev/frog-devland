@@ -203,6 +203,7 @@ pub fn search_box<'a, M: Clone + 'a>(
     width: f32,
 ) -> Element<'a, M> {
     use iced::widget::text_input;
+    let selection = l.selection();
     let (fill, stroke, accent, txt, sec) = (l.control_fill()[0], l.stroke(), l.accent, l.text(), l.text_secondary());
     let h = crate::CONTROL_H;
     let field: Element<'a, M> = if typing {
@@ -219,7 +220,7 @@ pub fn search_box<'a, M: Clone + 'a>(
                 icon: sec,
                 placeholder: sec,
                 value: txt,
-                selection: Color { a: 0.4, ..accent },
+                selection,
             })
             .into()
     } else if value.is_empty() {

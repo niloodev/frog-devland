@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.0
+
+Name your sessions, and a Wooglet that no longer gets stuck after a nap.
+
+### Agent Land
+- **Rename sessions**: the pencil on each row turns the title into a field. Enter saves, Esc cancels and an empty name brings the original title back. Pin a session to keep it at the top.
+- **The name goes to Claude Code** when you resume the session from the island, on Windows and in WSL. Names you give with `/rename` show up in the island too: the most recent one wins. For Codex, Copilot and opencode, the name stays in the island.
+- The time now comes before the model, so a narrow island cuts the model instead of the time.
+
+### Task Land
+- **Esc cancels** when you edit a board or column name, a title or a checklist item (it used to save). Enter and clicking outside still save. The description still saves on Esc.
+
+### Wooglet
+- **The chat no longer freezes after he sleeps**: sleeping with an approval on screen, or writing while he saved the diary, left the conversation stuck until *New conversation*.
+- **What was left unanswered stays in the chat**: after 20 minutes waiting for you, he sleeps and the chat shows the command, question or plan he dropped.
+- **Queued messages wait for you**: they go when you wake him up, reopen the session or write again. A message that got no reply before a crash goes back to the queue.
+- Text written instead of approving a card, *Compact* and *Save to diary* are sent only once.
+- A message sent right after opening the app continues today's conversation, and *New conversation* holds even if you restart the app right away.
+- If Claude Code no longer has today's conversation, he starts a new one with the same message.
+
+### Fixed
+- Clicking a text field in one island while typing in another moves the keyboard to it at once.
+
 ## 1.3.0
 
 ### Updates

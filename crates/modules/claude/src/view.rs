@@ -248,7 +248,7 @@ fn sessions_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
 fn rename_row<'a>(l: &Look, s: &'a SessionRow, value: &'a str) -> Element<'a, Msg> {
     let hint = t!("Enter salva · Esc cancela · vazio restaura", "Enter saves · Esc cancels · empty resets");
     let original = if s.original.is_empty() { t!("Sem título", "Untitled") } else { s.original.as_str() };
-    let (text, faint, accent) = (l.text(), l.text_tertiary(), l.accent);
+    let (text, faint, selection) = (l.text(), l.text_tertiary(), l.selection());
     let field = text_input(original, value)
         .id(iced::widget::Id::new(crate::ID_RENAME))
         .on_input(Msg::RenameInput)
@@ -257,7 +257,7 @@ fn rename_row<'a>(l: &Look, s: &'a SessionRow, value: &'a str) -> Element<'a, Ms
         .size(ui::BODY.0)
         .line_height(iced::widget::text::LineHeight::Absolute(ui::BODY.1.into()))
         .padding(0)
-        .style(move |_, _| text_input::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), icon: faint, placeholder: faint, value: text, selection: Color { a: 0.35, ..accent } });
+        .style(move |_, _| text_input::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), icon: faint, placeholder: faint, value: text, selection });
     let body = Column::new().push(field).push(one_line(ui::caption(l, hint).color(l.text_secondary()))).width(Length::Fill);
     let actions = Row::new()
         .push(kit::tip(l, kit::icon_button(l, icons::CHECK, l.accent, Some(Msg::RenameDone)), t!("Salvar o nome", "Save the name")))

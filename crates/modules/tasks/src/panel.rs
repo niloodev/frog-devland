@@ -8,7 +8,7 @@ use frog_devland_ui::icons::{self, Icon};
 use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::{Column as Col, Row, Space, Stack, button, container, mouse_area, text, text_editor};
-use iced::{Alignment, Background, Border, Color, Element, Length, Padding, mouse};
+use iced::{Alignment, Background, Border, Element, Length, Padding, mouse};
 
 /// Coluna dos rótulos das propriedades.
 const LABEL_W: f32 = 136.0;
@@ -223,6 +223,7 @@ fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
     }
     let head = container(head).height(ui::HEADER_H).center_y(ui::HEADER_H).padding([0, 4]);
     let body: Element<'a, Msg> = if let Some(c) = &t.body {
+        let selection = l.selection();
         let (bg, accent, txt, sec) = (l.control_fill()[0], l.accent, l.text(), l.text_tertiary());
         text_editor(c)
             .id(iced::widget::Id::new(ID_BODY))
@@ -233,7 +234,7 @@ fn description<'a>(t: &'a Tasks, l: &Look, task: &'a Task) -> Element<'a, Msg> {
             .line_height(text::LineHeight::Absolute(ui::BODY.1.into()))
             .padding(12)
             .height(Length::Shrink)
-            .style(move |_, _| text_editor::Style { background: Background::Color(bg), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: accent }, placeholder: sec, value: txt, selection: Color { a: 0.35, ..accent } })
+            .style(move |_, _| text_editor::Style { background: Background::Color(bg), border: Border { radius: ui::RADIUS_CARD.into(), width: 1.0, color: accent }, placeholder: sec, value: txt, selection })
             .into()
     } else if task.body.trim().is_empty() {
         button(container(ui::body(l, t!("Clique para escrever uma descrição. Markdown e imagens coladas (Ctrl+V) funcionam.", "Click to write a description. Markdown and pasted images (Ctrl+V) work.")).color(l.text_tertiary())).padding([10, 8]))

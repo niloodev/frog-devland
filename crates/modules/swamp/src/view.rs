@@ -43,7 +43,7 @@ fn bubble<'a>(l: &Look, w: f32, mine: bool, content: Element<'a, Msg>) -> Elemen
 /// Fala selecionável (arrastar, duplo clique, Ctrl+A, Ctrl+C): um editor só de leitura na largura natural da
 /// fala (medida uma vez na `Sel`; o editor sozinho ocuparia a largura toda).
 fn selectable<'a>(l: &Look, sel: &'a Sel, key: SelKey, color: Color) -> Element<'a, Msg> {
-    let selection = Color { a: 0.35, ..l.accent };
+    let selection = l.selection();
     // 2 px de folga: arredondamento da medida não quebra uma linha a mais.
     text_editor(&sel.content)
         .highlight_with::<selectable::Painter>(sel.marks.clone(), selectable::format)
@@ -593,7 +593,7 @@ fn hint(s: &Swamp, k: &Keys, narrow: bool) -> String {
 fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32, matches: &[&(String, String)]) -> Element<'a, Msg> {
     let busy = s.chat.busy;
     let has = !typed.trim().is_empty();
-    let (txt, ph, accent) = (l.text(), l.text_tertiary(), l.accent);
+    let (txt, ph, selection) = (l.text(), l.text_tertiary(), l.selection());
     let placeholder = if s.sleeping {
         t!("Escreva para acordar o Wooglet…", "Type to wake Wooglet…")
     } else if s.exited {
@@ -645,7 +645,7 @@ fn composer<'a>(s: &'a Swamp, l: &Look, typed: &str, w: f32, matches: &[&(String
                 _ => text_editor::Binding::from_key_press(kp),
             }
         })
-        .style(move |_, _| text_editor::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), placeholder: ph, value: txt, selection: Color { a: 0.35, ..accent } });
+        .style(move |_, _| text_editor::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), placeholder: ph, value: txt, selection });
     // Com um cartão esperando, o texto vai no lugar dele (Enter): o botão é "mandar", não "parar".
     let send: Element<'a, Msg> = if busy && s.chat.pending().is_none() {
         // Parar = quadrado cheio (o glifo do Windows é vazado e parece caixa de seleção; DESIGN).

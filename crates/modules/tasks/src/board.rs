@@ -80,7 +80,7 @@ fn meta<'a>(l: &Look, i: Icon, s: String, c: Color) -> Element<'a, Msg> {
 
 /// Campo de texto sem moldura (edição no lugar), `size` = (tamanho, altura da linha).
 pub fn input<'a>(l: &Look, value: &'a str, placeholder: &'a str, size: (f32, f32), strong: bool) -> Element<'a, Msg> {
-    let (txt, sec, accent) = (l.text(), l.text_tertiary(), l.accent);
+    let (txt, sec, selection) = (l.text(), l.text_tertiary(), l.selection());
     text_input(placeholder, value)
         .id(iced::widget::Id::new(ID_INPUT))
         .on_input(Msg::Input)
@@ -95,7 +95,7 @@ pub fn input<'a>(l: &Look, value: &'a str, placeholder: &'a str, size: (f32, f32
             icon: sec,
             placeholder: sec,
             value: txt,
-            selection: Color { a: 0.35, ..accent },
+            selection,
         })
         .into()
 }
