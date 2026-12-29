@@ -1,30 +1,30 @@
 # Validação visual (acumulada)
 
 ## 1.4.0: o chat do Wooglet depois do sono (2026-12-29)
-Conferido por teste, também com o Claude Code de verdade (prazo do sono adiantado): cartão esperando, volta com o diário travado, queda no meio da resposta e acordar continuando a conversa. Com o app instalado:
+Conferido por teste, também com o Claude Code de verdade (prazo do sono adiantado): cartão esperando, volta com o diário travado, queda no meio da resposta e acordar continuando a conversa. Com o app instalado (o usuário validou os marcados em 2026-12-29; os outros pedem 20 min de espera):
 - [ ] **Cartão esperando**: pedir algo que precise de aprovação, sair por mais de 20 min e voltar: ele dormiu, a conversa mostra o que ficou sem resposta (comando, pergunta ou plano) e uma mensagem nova acorda e é respondida.
 - [ ] **Fila com ele dormindo**: a mensagem que esperava diz "vai quando ele acordar"; "Acordar" manda ela na hora. Clicar na caixa não esconde o botão.
-- [ ] **Escrever no lugar de aprovar**: o texto vai uma vez só, sem "Na fila".
-- [ ] **Compactar ou guardar no diário no meio de uma resposta**: vai uma vez só, depois que ela termina.
+- [x] **Escrever no lugar de aprovar**: o texto vai uma vez só, sem "Na fila".
+- [x] **Compactar ou guardar no diário no meio de uma resposta**: vai uma vez só, depois que ela termina.
 - [ ] **PC suspenso**: conversar 3 vezes ou mais, suspender o PC por mais de 20 min, voltar e escrever logo: a resposta chega inteira e ele segue acordado (com o diário travado, em até 2 min).
-- [ ] **Monitor desligado ou desconectado** com a Swamp Land nele: ao voltar, o chat responde e continua a conversa.
+- [x] **Monitor desligado ou desconectado** com a Swamp Land nele: ao voltar, o chat responde e continua a conversa.
 
 ## 1.4.0: renomear sessões na Agent Land (2026-12-29)
-Conferido por teste, por captura e com o `--name` do Claude Code de verdade; no WSL, com um comando de teste no lugar do agente. Com o app instalado:
-- [ ] **Renomear**: lápis, escrever, Enter; Esc cancela; clique fora guarda; vazio volta ao título original. Reiniciar o app: o nome continua.
-- [ ] **Clique fora**: numa área vazia da própria ilha, em outra ilha e em outro programa; os três salvam.
-- [ ] **Com o chat do Wooglet focado**, clicar no lápis: o que você digita vai para o nome. E o contrário: com o nome aberto, clicar no chat ou na pesquisa da Dev.
-- [ ] **Clique duplo** no lápis, no ✓ e no ×: nada abre nem é fixado sem querer.
-- [ ] **Retomar com nome novo**, no Windows e no WSL: o Claude Code mostra o nome (e na lista do `/resume`).
-- [ ] **`/rename` no terminal** depois de renomear na ilha: a ilha passa a mostrar o do terminal.
-- [ ] **Ilha estreita**: lápis, alfinete e ▷ cabem, o título corta sem invadir os botões e o horário aparece inteiro (vem antes do modelo).
-- [ ] **Task Land, Esc**: editando o nome do quadro ou da coluna, o título ou um item, Esc volta ao que era; Enter e clicar fora salvam. Na descrição, Esc conclui e grava.
+Conferido por teste, por captura e com o `--name` do Claude Code de verdade; no WSL, com um comando de teste no lugar do agente. Validado pelo usuário com o app instalado (2026-12-29):
+- [x] **Renomear**: lápis, escrever, Enter; Esc cancela; clique fora guarda; vazio volta ao título original. Reiniciar o app: o nome continua.
+- [x] **Clique fora**: numa área vazia da própria ilha, em outra ilha e em outro programa; os três salvam.
+- [x] **Com o chat do Wooglet focado**, clicar no lápis: o que você digita vai para o nome. E o contrário: com o nome aberto, clicar no chat ou na pesquisa da Dev.
+- [x] **Clique duplo** no lápis, no ✓ e no ×: nada abre nem é fixado sem querer.
+- [x] **Retomar com nome novo**, no Windows e no WSL: o Claude Code mostra o nome (e na lista do `/resume`).
+- [x] **`/rename` no terminal** depois de renomear na ilha: a ilha passa a mostrar o do terminal.
+- [x] **Ilha estreita**: lápis, alfinete e ▷ cabem, o título corta sem invadir os botões e o horário aparece inteiro (vem antes do modelo).
+- [x] **Task Land, Esc**: editando o nome do quadro ou da coluna, o título ou um item, Esc volta ao que era; Enter e clicar fora salvam. Na descrição, Esc conclui e grava.
 
 ## 1.3.0: atualização pelo app (2026-12-22)
-Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real pelo app será a da versão seguinte à 1.3.0. Com o app instalado:
+Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real, da 1.3.0 para a 1.4.0, funcionou em 2026-12-29. Com o app instalado:
 - [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".
 - [ ] **Aviso**: com uma versão nova, o cartão aparece no topo da Geral e chega um toast; "Depois" esconde até a próxima abertura e "Reiniciar" continua em Opções.
-- [ ] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
+- [x] **Reiniciar**: o app fecha e volta em segundos na versão nova, com as tarefas, a config e a status line como estavam.
 - [ ] **Assistente**: no 1º passo, o seletor de versões novas e a legenda de cada escolha.
 
 ## 1.3.0: Wooglet, WSL e ferramentas (2026-12-22)
