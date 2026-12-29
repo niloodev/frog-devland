@@ -20,14 +20,14 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 /// Sem conversa por este tempo, o Wooglet guarda no diário o que importa (com ≥ 3 turnos) e vai dormir.
-const SLEEP_AFTER: Duration = Duration::from_secs(20 * 60);
+const SLEEP_AFTER: Duration = Duration::from_secs(if cfg!(test) { 20 } else { 20 * 60 });
 /// Barra da ação em andamento: um passo a cada… (4 por segundo, por prazo), só nos primeiros `BAR_FOR`.
 const BAR_STEP: Duration = Duration::from_millis(250);
 const BAR_FOR: Duration = Duration::from_secs(30);
 /// As teclas e cliques de aprovação esperam isto depois que o cartão aparece.
 const CARD_GUARD: Duration = Duration::from_millis(300);
 /// O diário de antes de dormir tem este tempo; depois, o processo fecha assim mesmo.
-const DIARY_MAX: Duration = Duration::from_secs(120);
+const DIARY_MAX: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 120 });
 /// A conversa mostra no máximo estes itens.
 pub(crate) const SHOWN: usize = 150;
 
@@ -2406,6 +2406,7 @@ mod tests {
         let _ = s.update(super::Msg::Connected(s.generation, super::Link(Arc::new(Mutex::new(ses)))));
     }
 
+    /// Os prazos são curtos nos testes: no Windows, o `Instant` não volta para antes de o PC ligar.
     fn ago(d: std::time::Duration) -> std::time::Instant {
         std::time::Instant::now().checked_sub(d + std::time::Duration::from_secs(1)).unwrap()
     }
