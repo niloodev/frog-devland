@@ -8,8 +8,8 @@ use frog_devland_i18n::{fmt, t};
 use frog_devland_ui::icons;
 use frog_devland_ui::{self as ui, Look, kit};
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Row, Space, container};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Column, Row, Space, container, text_input};
+use iced::{Alignment, Background, Border, Color, Element, Length};
 
 /// Colunas da linha de métrica (as mesmas da aba Sistema da Dev): rótulo e valor alinhado à direita.
 const LABEL_W: f32 = ui::METRIC_LABEL_W;
@@ -235,16 +235,42 @@ fn sessions_panel<'a>(c: &'a Claude, l: &Look) -> Element<'a, Msg> {
             let pinned: Vec<&SessionRow> = u.sessions.iter().filter(|s| s.pinned).collect();
             if !pinned.is_empty() {
                 body.push(kit::subheader(l, t!("Fixadas", "Pinned")));
-                body.extend(pinned.into_iter().map(|s| session_row(l, s)));
+                body.extend(pinned.into_iter().map(|s| session_row(c, l, s)));
                 body.push(kit::subheader(l, t!("Recentes", "Recent")));
             }
-            body.extend(u.sessions.iter().filter(|s| !s.pinned).map(|s| session_row(l, s)));
+            body.extend(u.sessions.iter().filter(|s| !s.pinned).map(|s| session_row(c, l, s)));
         }
     }
     fill_panel(l, head, body)
 }
 
-fn session_row<'a>(l: &Look, s: &'a SessionRow) -> Element<'a, Msg> {
+/// A linha com o título virado campo: ✓ e × no lugar das ações, e na 2ª linha o que cada tecla faz.
+fn rename_row<'a>(l: &Look, s: &'a SessionRow, value: &'a str) -> Element<'a, Msg> {
+    let hint = t!("Enter salva · Esc cancela · vazio restaura", "Enter saves · Esc cancels · empty resets");
+    let original = if s.original.is_empty() { t!("Sem título", "Untitled") } else { s.original.as_str() };
+    let (text, faint, accent) = (l.text(), l.text_tertiary(), l.accent);
+    let field = text_input(original, value)
+        .id(iced::widget::Id::new(crate::ID_RENAME))
+        .on_input(Msg::RenameInput)
+        .on_submit(Msg::RenameDone)
+        .font(ui::FONT)
+        .size(ui::BODY.0)
+        .line_height(iced::widget::text::LineHeight::Absolute(ui::BODY.1.into()))
+        .padding(0)
+        .style(move |_, _| text_input::Style { background: Background::Color(Color::TRANSPARENT), border: Border::default(), icon: faint, placeholder: faint, value: text, selection: Color { a: 0.35, ..accent } });
+    let body = Column::new().push(field).push(one_line(ui::caption(l, hint).color(l.text_secondary()))).width(Length::Fill);
+    let actions = Row::new()
+        .push(kit::tip(l, kit::icon_button(l, icons::CHECK, l.accent, Some(Msg::RenameDone)), t!("Salvar o nome", "Save the name")))
+        .push(kit::tip(l, kit::icon_button(l, icons::CLOSE, l.text_secondary(), Some(Msg::RenameCancel)), t!("Cancelar", "Cancel")))
+        .spacing(ui::SPACE_XS)
+        .align_y(Alignment::Center);
+    kit::line(Row::new().push(lead(icons::icon(icons::EDIT, ui::ICON, l.accent))).push(body).push(actions).spacing(ui::PAD).align_y(Alignment::Center), ui::ROW_H_2)
+}
+
+fn session_row<'a>(c: &'a Claude, l: &Look, s: &'a SessionRow) -> Element<'a, Msg> {
+    if let Some((_, value)) = c.rename.as_ref().filter(|(id, _)| *id == s.id) {
+        return rename_row(l, s, value);
+    }
     // Sem título gerado: "Sem título" apagado e o projeto vai para a 2ª linha (desempata sessões iguais).
     let title = if s.title.is_empty() { ui::body(l, t!("Sem título", "Untitled")).color(l.text_secondary()) } else { ui::body(l, s.title.as_str()) };
     let mut parts: Vec<&str> = Vec::new();
@@ -293,6 +319,7 @@ fn session_row<'a>(l: &Look, s: &'a SessionRow) -> Element<'a, Msg> {
     } else {
         kit::tip(l, kit::icon_button(l, icons::PIN, l.text_tertiary(), Some(Msg::Pin(s.id.clone()))), t!("Fixar no topo", "Pin to top"))
     };
-    let actions = Row::new().push(pin).push(action).spacing(ui::SPACE_XS).align_y(Alignment::Center);
+    let edit = kit::tip(l, kit::icon_button(l, icons::EDIT, l.text_tertiary(), Some(Msg::Rename(s.id.clone()))), t!("Renomear", "Rename"));
+    let actions = Row::new().push(edit).push(pin).push(action).spacing(ui::SPACE_XS).align_y(Alignment::Center);
     kit::line(Row::new().push(lead(dot)).push(text).push(actions).spacing(ui::PAD).align_y(Alignment::Center), ui::ROW_H_2)
 }

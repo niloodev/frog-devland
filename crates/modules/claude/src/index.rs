@@ -15,6 +15,10 @@ const KEEP_SESSIONS: usize = 60;
 const RECENT_IDS: usize = 4;
 /// Teto de uma linha lida (respostas enormes são puladas sem guardar na memória).
 const MAX_LINE: usize = 8 * 1024 * 1024;
+/// Trecho do fim onde o nome é procurado num arquivo já lido (`Index::find_name`).
+const NAME_TAIL: u64 = 256 * 1024;
+/// Linha com o nome da sessão.
+const CUSTOM: &[u8] = br#""type":"custom-title""#;
 /// Teto do `index.json`.
 const MAX_INDEX: u64 = 16 * 1024 * 1024;
 
@@ -27,6 +31,9 @@ struct FileState {
     /// Transcript do Claude Code do WSL.
     #[serde(default)]
     wsl: bool,
+    /// O nome já foi procurado no trecho lido antes de o índice guardar nomes.
+    #[serde(default)]
+    named: bool,
 }
 
 /// Uma sessão do Claude Code.
@@ -37,6 +44,9 @@ pub struct Session {
     pub cwd: String,
     /// Título gerado pelo Claude Code (`ai-title`), se houver.
     pub title: String,
+    /// Nome dado no Claude Code (`custom-title`: `/rename`, `--name` ou uma ramificação), se houver.
+    #[serde(default)]
+    pub custom: String,
     /// Modelo da última resposta ("Opus 5.5").
     pub model: String,
     /// Última resposta (Unix, s).
@@ -73,6 +83,8 @@ struct Line {
     session_id: String,
     #[serde(rename = "aiTitle", default)]
     ai_title: String,
+    #[serde(rename = "customTitle", default)]
+    custom_title: String,
     message: Option<Message>,
 }
 
@@ -129,6 +141,11 @@ pub fn project_of(cwd: &str) -> String {
     p.rsplit(['\\', '/']).next().unwrap_or(p).chars().filter(|c| !c.is_control()).take(64).collect()
 }
 
+/// Título de uma linha, sem controles, com teto.
+fn clean(t: &str) -> String {
+    t.chars().filter(|c| !c.is_control()).take(120).collect()
+}
+
 /// FNV-1a de 64 bits (estável entre versões do Rust: o hash fica gravado no índice).
 fn fnv(b: &[u8]) -> u64 {
     b.iter().fold(0xcbf2_9ce4_8422_2325, |h, &x| (h ^ x as u64).wrapping_mul(0x0100_0000_01b3))
@@ -143,15 +160,22 @@ impl Index {
     fn line(&mut self, raw: &[u8], st: &mut FileState) {
         // Filtro barato antes do parse (SIMD): só respostas e títulos interessam.
         let has = |pat: &[u8]| memchr::memmem::find(raw, pat).is_some();
-        if !has(br#""type":"assistant""#) && !has(br#""type":"ai-title""#) {
+        // Linhas de título são curtas: as grandes (resultados de ferramentas) só pagam uma busca.
+        let small = raw.len() <= 64 * 1024;
+        if !has(br#""type":"assistant""#) && !(small && (has(br#""type":"ai-title""#) || has(CUSTOM))) {
             return;
         }
         let Ok(l) = serde_json::from_slice::<Line>(raw) else { return };
-        if l.kind == "ai-title" {
-            if !l.session_id.is_empty() && !l.ai_title.is_empty() {
+        let custom = l.kind == "custom-title";
+        if custom || l.kind == "ai-title" {
+            if !l.session_id.is_empty() && (custom || !l.ai_title.is_empty()) {
                 let s = self.sessions.entry(l.session_id.clone()).or_insert_with(|| Session { id: l.session_id.clone(), ..Session::default() });
                 s.wsl = st.wsl;
-                s.title = l.ai_title.chars().filter(|c| !c.is_control()).take(120).collect();
+                if custom {
+                    s.custom = clean(&l.custom_title);
+                } else {
+                    s.title = clean(&l.ai_title);
+                }
             }
             return;
         }
@@ -192,6 +216,11 @@ impl Index {
             st = FileState::default();
         }
         st.wsl = wsl;
+        // Índice de antes dos nomes: só o fim do que já foi lido (o Claude Code repete o nome ao longo do arquivo).
+        if !st.named && path.file_stem().is_some_and(|s| self.sessions.contains_key(&*s.to_string_lossy())) {
+            self.find_name(path, &mut st);
+        }
+        st.named = true;
         if len > st.len
             && let Ok(mut f) = std::fs::File::open(path)
             && f.seek(std::io::SeekFrom::Start(st.len)).is_ok()
@@ -235,6 +264,19 @@ impl Index {
             }
         }
         self.keep(key, st);
+    }
+
+    /// Procura o nome da sessão nos últimos [`NAME_TAIL`] bytes já lidos de `path`.
+    fn find_name(&mut self, path: &Path, st: &mut FileState) {
+        let from = st.len.saturating_sub(NAME_TAIL);
+        let mut buf = Vec::new();
+        if let Ok(mut f) = std::fs::File::open(path)
+            && f.seek(std::io::SeekFrom::Start(from)).is_ok()
+            && f.take(st.len - from).read_to_end(&mut buf).is_ok()
+            && let Some(l) = buf.split(|b| *b == b'\n').rev().find(|l| memchr::memmem::find(l, CUSTOM).is_some())
+        {
+            self.line(l, st);
+        }
     }
 
     fn keep(&mut self, key: String, st: FileState) {
@@ -397,6 +439,32 @@ mod tests {
         i.read_file(&file, len, false);
         assert_eq!(i.files[&file.to_string_lossy().into_owned()].len, len);
         assert_eq!(transcripts(&dir.join("projects")).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn o_nome_dado_no_claude_code_e_achado() {
+        let name = |n: &str| format!("{{\"type\":\"custom-title\",\"customTitle\":\"{n}\",\"sessionId\":\"s1\"}}\n");
+        let mut i = Index::fresh();
+        let mut st = FileState::default();
+        i.line(name("Loja").as_bytes(), &mut st);
+        assert_eq!((i.sessions["s1"].custom.as_str(), i.sessions["s1"].title.as_str()), ("Loja", ""));
+        // Índice de uma versão antiga: arquivo já lido, sem o nome. Procura só uma vez, no que já foi lido.
+        let dir = std::env::temp_dir().join(format!("devland-claude-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("s1.jsonl");
+        std::fs::write(&file, format!("{A}\n{}{}{A}\n", name("Velho"), name("Novo"))).unwrap();
+        let len = std::fs::metadata(&file).unwrap().len();
+        let key = file.to_string_lossy().into_owned();
+        let mut i = Index::fresh();
+        i.sessions.insert("s1".into(), Session { id: "s1".into(), ..Session::default() });
+        i.files.insert(key.clone(), FileState { len, ..FileState::default() });
+        i.read_file(&file, len, false);
+        assert_eq!(i.sessions["s1"].custom, "Novo");
+        assert!(i.files[&key].named && i.files[&key].len == len);
+        i.sessions.get_mut("s1").unwrap().custom.clear();
+        i.read_file(&file, len, false);
+        assert_eq!(i.sessions["s1"].custom, "", "não procura de novo");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

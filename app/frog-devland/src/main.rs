@@ -84,7 +84,7 @@ enum Msg {
     /// Servidor MCP subiu (porta) ou falhou.
     McpStatus(Result<u16, String>),
     /// Uma janela nossa perdeu o foco (só ouvido com o teclado ligado).
-    Unfocused,
+    Unfocused(window::Id),
     /// Depuração (feature `debug-shot`): capturar as ilhas no passo `n` do roteiro e seguir para o próximo.
     DebugShot(usize),
     /// Depuração: levar cada módulo à tela `n` do roteiro (a captura vem depois).
@@ -293,6 +293,7 @@ impl App {
             tasks.push(open.map(Msg::Opened));
         }
         self.nilo.set_copies(self.live.values().filter(|l| l.island.module == "nilo").count());
+        tasks.push(self.drop_orphan_keyboard());
         self.sync_swamp();
         Task::batch(tasks)
     }
@@ -317,36 +318,61 @@ impl App {
     }
 
     /// Liga o teclado nas ilhas do módulo que tem um campo de texto aberto (Dev: pesquisa; Task Land:
-    /// qualquer campo) e desliga nas outras.
+    /// qualquer campo; Swamp Land: caixa e falas; Agent Land: renomear) e desliga nas outras.
     fn sync_keyboard(&mut self) -> Task<Msg> {
         // Capturas: nunca tira o foco de quem está usando o PC (e a foto não depende dele).
         if debug::active() {
             return Task::none();
         }
-        let want = if self.nilo.keyboard_wanted() {
-            Some("nilo")
-        } else if self.tasks.keyboard_wanted() {
-            Some("tasks")
-        } else if self.swamp.keyboard_wanted() {
-            Some("swamp")
-        } else {
-            None
-        };
+        let wanted = [("nilo", self.nilo.keyboard_wanted()), ("tasks", self.tasks.keyboard_wanted()), ("swamp", self.swamp.keyboard_wanted()), ("claude", self.claude.keyboard_wanted())];
+        let want = keyboard_owner(wanted, self.kbd);
         if want == self.kbd {
             return Task::none();
         }
+        let mut closed = Task::none();
         if let Some(old) = self.kbd.take() {
             frog_devland_win::style::set_keyboard(&self.hwnds(old), false);
+            // Outra ilha pediu o teclado: os campos da antiga fecham (não ficam abertos sem receber teclas).
+            if want.is_some() {
+                let t = self.keyboard_lost(old);
+                // A Swamp Land só devolve "solte o foco", que tiraria o do campo novo (e ele, ao focar, já solta os outros).
+                if old != "swamp" {
+                    closed = t;
+                }
+            }
         }
-        let Some(m) = want else { return Task::none() };
+        let Some(m) = want else { return closed };
         if frog_devland_win::style::set_keyboard(&self.hwnds(m), true) {
             self.kbd = Some(m);
-            return Task::none();
+            return closed;
         }
         // O Windows negou o foco: os campos fecham (sem modo teclado preso).
-        self.nilo.keyboard_lost();
-        let s = self.swamp.keyboard_lost().map(Msg::Swamp);
-        Task::batch([s, self.tasks.keyboard_lost().map(Msg::Tasks)])
+        Task::batch([closed, self.keyboard_lost(m)])
+    }
+
+    /// A ilha com o teclado ficou sem janela (fora da config, sem monitor): o aviso de foco não chega, fecha aqui.
+    fn drop_orphan_keyboard(&mut self) -> Task<Msg> {
+        match self.kbd {
+            Some(m) if !self.live.values().any(|l| l.island.module == m) => {
+                self.kbd = None;
+                self.keyboard_lost(m)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Fecha os campos de texto do módulo `m` (ele ficou sem o teclado).
+    fn keyboard_lost(&mut self, m: &str) -> Task<Msg> {
+        match m {
+            "nilo" => {
+                self.nilo.keyboard_lost();
+                Task::none()
+            }
+            "tasks" => self.tasks.keyboard_lost().map(Msg::Tasks),
+            "swamp" => self.swamp.keyboard_lost().map(Msg::Swamp),
+            "claude" => self.claude.keyboard_lost().map(Msg::Claude),
+            _ => Task::none(),
+        }
     }
 
     /// O que a aba Opções precisa da config (fora do `[dev]`).
@@ -601,10 +627,11 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Closed(wid) => {
             app.live.remove(&wid);
+            let t = app.drop_orphan_keyboard();
             app.sync_swamp();
             app.sync_watch();
             app.sync_layout();
-            Task::none()
+            t
         }
         Msg::Display(frog_devland_win::display::Event::Displays) => {
             // Monitor entrou/saiu/mudou: abre/fecha cópias (`all`) e reposiciona todas.
@@ -711,15 +738,15 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Some(l) if l.island.module == "swamp" => app.swamp.update(swamp::Msg::Scale(s)).map(Msg::Swamp),
             _ => Task::none(),
         },
-        Msg::Unfocused => {
-            // O ouvinte também existe pela escala da Swamp Land: sem teclado ligado, nada a devolver.
-            if app.kbd.is_none() {
+        Msg::Unfocused(wid) => {
+            // Só a ilha que está com o teclado o perde: ao trocar de ilha, o aviso da antiga chega depois da troca.
+            let Some(m) = app.kbd.filter(|m| app.live.get(&wid).is_some_and(|l| l.island.module == *m)) else { return Task::none() };
+            // Foi para outra cópia da mesma ilha (`monitor = "all"`): o campo segue aberto lá.
+            if frog_devland_win::style::any_in_front(&app.hwnds(m)) {
                 return Task::none();
             }
-            app.nilo.keyboard_lost();
-            let s = app.swamp.keyboard_lost().map(Msg::Swamp);
-            let t = app.tasks.keyboard_lost().map(Msg::Tasks);
-            Task::batch([s, t, app.sync_keyboard()])
+            let t = app.keyboard_lost(m);
+            Task::batch([t, app.sync_keyboard()])
         }
         Msg::Mcp(p) => app.mcp_call(p),
         Msg::McpStatus(s) => {
@@ -730,7 +757,10 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let t = app.tasks.update(m).map(Msg::Tasks);
             Task::batch([t, app.sync_keyboard()])
         }
-        Msg::Claude(m) => app.claude.update(m).map(Msg::Claude),
+        Msg::Claude(m) => {
+            let t = app.claude.update(m).map(Msg::Claude);
+            Task::batch([t, app.sync_keyboard()])
+        }
         Msg::Swamp(m) => {
             let t = app.swamp.update(m).map(Msg::Swamp);
             Task::batch([t, app.sync_keyboard()])
@@ -1218,10 +1248,16 @@ fn setup_keys(e: iced::Event, status: iced::event::Status, id: window::Id) -> Op
     }
 }
 
+/// De quem é o teclado: da ilha que acabou de pedir (`wanted`); sem pedido novo, segue com quem está (`now`). Puro.
+fn keyboard_owner(wanted: [(&'static str, bool); 4], now: Option<&'static str>) -> Option<&'static str> {
+    let asks = |m: &str| wanted.iter().any(|(n, w)| *n == m && *w);
+    wanted.iter().find(|(m, w)| *w && Some(*m) != now).map(|(m, _)| *m).or(now.filter(|m| asks(m)))
+}
+
 /// Janela perdeu o foco → `Msg::Unfocused`; escala de uma janela mudou → `Msg::Rescaled`.
 fn window_events(e: iced::Event, _: iced::event::Status, id: window::Id) -> Option<Msg> {
     match e {
-        iced::Event::Window(window::Event::Unfocused) => (!debug::active()).then_some(Msg::Unfocused),
+        iced::Event::Window(window::Event::Unfocused) => (!debug::active()).then_some(Msg::Unfocused(id)),
         iced::Event::Window(window::Event::Rescaled(s)) => Some(Msg::Rescaled(id, s)),
         _ => None,
     }
@@ -1229,8 +1265,18 @@ fn window_events(e: iced::Event, _: iced::event::Status, id: window::Id) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::config_arg;
+    use super::{config_arg, keyboard_owner};
     use std::path::PathBuf;
+
+    #[test]
+    fn teclado_vai_para_quem_pediu_por_ultimo() {
+        let w = |s: bool, c: bool| [("nilo", false), ("tasks", false), ("swamp", s), ("claude", c)];
+        assert_eq!(keyboard_owner(w(true, false), None), Some("swamp"));
+        assert_eq!(keyboard_owner(w(true, true), Some("swamp")), Some("claude"), "lápis com o chat focado");
+        assert_eq!(keyboard_owner(w(true, true), Some("claude")), Some("swamp"), "e o contrário");
+        assert_eq!(keyboard_owner(w(true, false), Some("swamp")), Some("swamp"));
+        assert_eq!(keyboard_owner(w(false, false), Some("swamp")), None);
+    }
 
     #[test]
     fn cli() {

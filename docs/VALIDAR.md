@@ -9,6 +9,16 @@ Conferido por teste, também com o Claude Code de verdade (prazo do sono adianta
 - [ ] **PC suspenso**: conversar 3 vezes ou mais, suspender o PC por mais de 20 min, voltar e escrever logo: a resposta chega inteira e ele segue acordado (com o diário travado, em até 2 min).
 - [ ] **Monitor desligado ou desconectado** com a Swamp Land nele: ao voltar, o chat responde e continua a conversa.
 
+## 1.4.0: renomear sessões na Agent Land (2026-12-29)
+Conferido por teste, por captura e com o `--name` do Claude Code de verdade; no WSL, com um comando de teste no lugar do agente. Com o app instalado:
+- [ ] **Renomear**: lápis, escrever, Enter; Esc cancela; clique fora guarda; vazio volta ao título original. Reiniciar o app: o nome continua.
+- [ ] **Clique fora**: numa área vazia da própria ilha, em outra ilha e em outro programa; os três salvam.
+- [ ] **Com o chat do Wooglet focado**, clicar no lápis: o que você digita vai para o nome. E o contrário: com o nome aberto, clicar no chat ou na pesquisa da Dev.
+- [ ] **Clique duplo** no lápis, no ✓ e no ×: nada abre nem é fixado sem querer.
+- [ ] **Retomar com nome novo**, no Windows e no WSL: o Claude Code mostra o nome (e na lista do `/resume`).
+- [ ] **`/rename` no terminal** depois de renomear na ilha: a ilha passa a mostrar o do terminal.
+- [ ] **Ilha estreita**: lápis, alfinete e ▷ cabem, e o título corta sem invadir os botões.
+
 ## 1.3.0: atualização pelo app (2026-12-22)
 Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real pelo app será a da versão seguinte à 1.3.0. Com o app instalado:
 - [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".

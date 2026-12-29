@@ -216,7 +216,7 @@ pub fn parse(head: &str, tail: &str) -> (Option<Session>, Option<Limits>) {
             }
         }
     }
-    let session = id.filter(|i| agents::session_id_ok(i)).map(|id| Session { id, cwd: cwd.unwrap_or_default(), title: title.unwrap_or_default(), model, last, wsl: false, kind: agents::Kind::Codex });
+    let session = id.filter(|i| agents::session_id_ok(i)).map(|id| Session { id, cwd: cwd.unwrap_or_default(), title: title.unwrap_or_default(), model, last, kind: agents::Kind::Codex, ..Session::default() });
     (session, limits)
 }
 

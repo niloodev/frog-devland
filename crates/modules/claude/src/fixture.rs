@@ -62,6 +62,7 @@ impl Claude {
         self.errors = 0;
         self.error = None;
         self.confirm = step == STEP_CONFIRM;
+        self.rename = None;
         self.plan = Some("Max 5x".into());
         self.wsl = None;
         // 5 h renova às 17:00 de hoje; a semana, sexta às 09:00.
@@ -81,6 +82,8 @@ impl Claude {
             .map(|f| SessionRow {
                 id: f.id.into(),
                 title: f.title.into(),
+                original: f.title.into(),
+                custom: String::new(),
                 project: f.project.into(),
                 cwd: PathBuf::from(f.cwd),
                 model: f.model.into(),
@@ -93,6 +96,8 @@ impl Claude {
             })
             .collect();
         match step {
+            // Renomeando a 2ª fixada.
+            6 => self.rename = Some((SESSIONS[1].id.into(), "Estorno: rodar no staging antes".into())),
             // Status line de outro programa: o convite para ligar (e, no passo seguinte, a confirmação).
             1 | STEP_CONFIRM => self.line = Some(Ok(Line::Other("npx ccstatusline".into()))),
             // Limites altos (cor de nível) e o Claude Code do WSL ainda sem a status line.
@@ -145,6 +150,6 @@ mod tests {
             let _ = c.debug_step(i);
             assert!(c.fixed() && !c.animating(), "passo {i}");
         }
-        assert!(c.error.is_some() && c.usage.as_ref().is_some_and(|u| u.sessions.len() == 6), "último passo: erros");
+        assert!(c.error.is_none() && c.rename.is_some() && c.usage.as_ref().is_some_and(|u| u.sessions.len() == 6), "último passo: renomear");
     }
 }

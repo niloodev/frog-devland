@@ -372,10 +372,21 @@ pub fn session_id_any(id: &str) -> bool {
     Kind::ALL.into_iter().any(|k| session_id_of(k, id))
 }
 
+/// A opção do Claude Code que dá nome à sessão (desde a 2.1.76).
+pub(crate) const NAME_FLAG: &str = "--name";
+
+/// O Claude Code `exe` aceita [`NAME_FLAG`]? Uma opção desconhecida o faria sair sem abrir a sessão; na dúvida, `false`.
+/// Roda `--help` (dezenas de ms, até 5 s): fora da UI.
+pub fn takes_name(exe: &Path) -> bool {
+    frog_devland_win::launch::output_timeout(exe, &["--help"], 256 * 1024, Some(std::time::Duration::from_secs(5)))
+        .is_ok_and(|(ok, out, _)| ok && String::from_utf8_lossy(&out).contains(NAME_FLAG))
+}
+
 /// Argumentos para retomar a sessão `id` (já validado). Puro.
-pub fn resume_args(kind: Kind, id: &str) -> Vec<String> {
+/// `name` = nome novo da sessão (só o Claude Code aceita ao retomar).
+pub fn resume_args(kind: Kind, id: &str, name: Option<&str>) -> Vec<String> {
     match kind {
-        Kind::Claude => vec!["--resume".into(), id.into()],
+        Kind::Claude => ["--resume", id].into_iter().chain(name.into_iter().flat_map(|n| [NAME_FLAG, n])).map(str::to_owned).collect(),
         Kind::Codex => vec!["resume".into(), id.into()],
         Kind::Copilot => vec![format!("--resume={id}")],
         Kind::Antigravity => vec!["--conversation".into(), id.into()],
@@ -509,8 +520,9 @@ mod tests {
         let ses = "ses_d5f979e05ffeeietfY2UpHGoLg";
         assert!(session_id_of(Kind::Opencode, ses) && !session_id_of(Kind::Claude, ses) && session_id_any(ses) && session_id_any("0b1c2d3e-aaaa"));
         assert!(!session_id_of(Kind::Opencode, "ses_abcdefgh --x") && !session_id_any("ses_") && !session_id_any("--version1"));
-        assert_eq!(resume_args(Kind::Copilot, "0b1c2d3e"), ["--resume=0b1c2d3e"]);
-        assert_eq!(resume_args(Kind::Codex, "0b1c2d3e"), ["resume", "0b1c2d3e"]);
-        assert_eq!(resume_args(Kind::Claude, "0b1c2d3e"), ["--resume", "0b1c2d3e"]);
+        assert_eq!(resume_args(Kind::Copilot, "0b1c2d3e", Some("x")), ["--resume=0b1c2d3e"]);
+        assert_eq!(resume_args(Kind::Codex, "0b1c2d3e", None), ["resume", "0b1c2d3e"]);
+        assert_eq!(resume_args(Kind::Claude, "0b1c2d3e", None), ["--resume", "0b1c2d3e"]);
+        assert_eq!(resume_args(Kind::Claude, "0b1c2d3e", Some("Pix e cartão")), ["--resume", "0b1c2d3e", "--name", "Pix e cartão"]);
     }
 }

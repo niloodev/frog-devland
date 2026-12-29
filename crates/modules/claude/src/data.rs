@@ -180,7 +180,12 @@ pub fn read_live() -> Vec<Live> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionRow {
     pub id: String,
+    /// O que a tela mostra (ver [`title_of`]).
     pub title: String,
+    /// Título gerado pelo agente: o que volta ao apagar o nome.
+    pub original: String,
+    /// Nome guardado no Claude Code (`custom-title`).
+    pub custom: String,
     pub project: String,
     pub cwd: PathBuf,
     pub model: String,
@@ -198,6 +203,11 @@ pub struct SessionRow {
 }
 
 impl SessionRow {
+    /// Nome dado na ilha que o Claude Code ainda não conhece (vai no "Retomar").
+    pub fn new_name(&self) -> Option<&str> {
+        (self.kind == agents::Kind::Claude && !self.title.is_empty() && self.title != self.custom && self.title != self.original).then_some(self.title.as_str())
+    }
+
     /// Título da sessão, ou o projeto quando o Claude Code não gerou um.
     pub fn label(&self) -> String {
         if self.title.is_empty() { self.project.clone() } else { self.title.clone() }
@@ -321,7 +331,7 @@ pub fn norm_cwd(p: &str) -> String {
 }
 
 /// Monta as sessões a partir do índice, sem as das pastas em `hide` (já passadas por [`norm_cwd`]).
-pub fn summarize(i: &Index, others: &[&Session], live: &[Live], now: i64, pins: &[String], hide: &[String]) -> Usage {
+pub fn summarize(i: &Index, others: &[&Session], live: &[Live], now: i64, pins: &[String], names: &[Named], hide: &[String]) -> Usage {
     // As dos outros agentes (`others`) entram como sessões comuns; o `kind` escolhe o "Retomar".
     // Fixadas (todas, mais recentes primeiro) e depois as recentes: abertas primeiro, até 12.
     let ok = |s: &&Session| s.last > 0 && !s.cwd.is_empty() && !hide.contains(&norm_cwd(&s.cwd));
@@ -335,7 +345,9 @@ pub fn summarize(i: &Index, others: &[&Session], live: &[Live], now: i64, pins: 
         .map(|s| SessionRow {
             pinned: pins.contains(&s.id),
             id: s.id.clone(),
-            title: s.title.clone(),
+            title: title_of(names, &s.id, &s.title, &s.custom).to_owned(),
+            original: s.title.clone(),
+            custom: s.custom.clone(),
             project: index::project_of(&s.cwd),
             cwd: PathBuf::from(&s.cwd),
             model: s.model.clone(),
@@ -453,10 +465,95 @@ pub fn read_pins(data: &Path) -> Vec<String> {
 
 /// Grava `pins.json` (tmp + rename). Falha volta como erro para a ilha avisar.
 pub fn write_pins(data: &Path, pins: &[String]) -> Result<(), String> {
+    write_json(data, "pins.json", &pins)
+}
+
+/// Grava `v` em `file` (tmp + rename).
+fn write_json(data: &Path, file: &str, v: &impl Serialize) -> Result<(), String> {
     std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
-    let tmp = data.join("pins.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(pins).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, data.join("pins.json")).map_err(|e| e.to_string())
+    let tmp = data.join(format!("{file}.tmp"));
+    std::fs::write(&tmp, serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, data.join(file)).map_err(|e| e.to_string())
+}
+
+/// Máximo de nomes guardados.
+pub const MAX_NAMES: usize = 200;
+/// Máximo de caracteres num nome.
+pub const MAX_NAME: usize = 80;
+
+/// Nome dado na ilha a uma sessão (`names.json`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    /// Id da sessão (de qualquer agente).
+    pub id: String,
+    /// Vazio = o título original, no lugar do nome de lá.
+    pub name: String,
+    /// O nome que a sessão tinha no Claude Code nessa hora: se mudar depois, vale o de lá (`/rename`).
+    #[serde(default)]
+    pub over: String,
+}
+
+/// Título de uma sessão: o nome mais recente, da ilha ou do Claude Code (`custom`), senão o gerado (`auto`). Puro.
+pub fn title_of<'a>(names: &'a [Named], id: &str, auto: &'a str, custom: &'a str) -> &'a str {
+    match names.iter().find(|n| n.id == id).filter(|n| n.over == custom || n.name == custom) {
+        Some(n) if n.name.is_empty() => auto,
+        Some(n) => &n.name,
+        None if custom.is_empty() => auto,
+        None => custom,
+    }
+}
+
+/// Texto do campo enquanto se digita: uma linha, até [`MAX_NAME`], com `;` e aspas duplas (o Windows Terminal
+/// recusa) já trocadas, para a pessoa ver o que será guardado. Puro.
+pub fn typed_name(t: &str) -> String {
+    let swap = |c| match c {
+        ';' => ',',
+        '"' => '\'',
+        c => c,
+    };
+    t.chars().filter(|c| !c.is_control()).map(swap).take(MAX_NAME).collect()
+}
+
+/// Nome pronto para guardar e para virar argumento: [`typed_name`] sem `-` no início (viraria opção), sem `\\` no
+/// fim (escaparia a aspa) e sem o `%` que abre uma `%VARIÁVEL%` (o Windows Terminal trocaria pelo valor). Puro.
+pub fn clean_name(t: &str) -> String {
+    let t = typed_name(t);
+    let mut out = String::with_capacity(t.len());
+    let mut it = t.chars().peekable();
+    while let Some(c) = it.next() {
+        // "50% feito" e "100%" ficam: nenhuma variável começa por espaço ou pontuação.
+        if c != '%' || it.peek().is_none_or(|n| n.is_whitespace() || ",.:!?)".contains(*n)) {
+            out.push(c);
+        }
+    }
+    out.trim_start_matches(|c: char| c == '-' || c.is_whitespace()).trim_end_matches(|c: char| c == '\\' || c.is_whitespace()).to_owned()
+}
+
+/// Guarda o nome (`name` já limpo) da sessão. Passou do teto: sai o mais antigo das não fixadas. Puro.
+pub fn set_name(names: &mut Vec<Named>, id: &str, name: &str, custom: &str, pins: &[String]) {
+    names.retain(|n| n.id != id);
+    // Sem nome nem o que esconder: nada a guardar.
+    if name.is_empty() && custom.is_empty() {
+        return;
+    }
+    names.push(Named { id: id.to_owned(), name: name.to_owned(), over: custom.to_owned() });
+    while names.len() > MAX_NAMES {
+        let i = names.iter().position(|n| !pins.contains(&n.id)).unwrap_or(0);
+        names.remove(i);
+    }
+}
+
+/// `names.json`: nomes dados na ilha (de qualquer agente, até [`MAX_NAMES`]).
+pub fn read_names(data: &Path) -> Vec<Named> {
+    let p = data.join("names.json");
+    let small = std::fs::metadata(&p).is_ok_and(|m| m.len() <= 512 * 1024);
+    let v: Vec<Named> = small.then(|| std::fs::read(&p).ok()).flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    v.into_iter().filter(|n| agents::session_id_any(&n.id)).map(|n| Named { name: clean_name(&n.name), ..n }).take(MAX_NAMES).collect()
+}
+
+/// Grava `names.json`. Falha volta como erro para a ilha avisar.
+pub fn write_names(data: &Path, names: &[Named]) -> Result<(), String> {
+    write_json(data, "names.json", &names)
 }
 
 /// Grava `alerts.json` (falha é ignorada: no pior caso o aviso se repete depois de reiniciar).
@@ -509,6 +606,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nome_mais_recente_ganha() {
+        let mut n = Vec::new();
+        assert_eq!(title_of(&n, "a", "auto", ""), "auto");
+        assert_eq!(title_of(&n, "a", "auto", "do terminal"), "do terminal");
+        set_name(&mut n, "a", "da ilha", "", &[]);
+        assert_eq!(title_of(&n, "a", "auto", ""), "da ilha");
+        assert_eq!(title_of(&n, "a", "auto", "da ilha"), "da ilha", "retomada: o Claude Code já sabe o nome");
+        assert_eq!(title_of(&n, "a", "auto", "outro"), "outro", "um /rename depois vale mais");
+        assert_eq!(title_of(&n, "b", "auto", ""), "auto");
+        // Apagar o nome: volta o título original, mesmo com um nome no Claude Code.
+        set_name(&mut n, "a", "", "outro", &[]);
+        assert_eq!(title_of(&n, "a", "auto", "outro"), "auto");
+        set_name(&mut n, "a", "", "", &[]);
+        assert!(n.is_empty(), "nada a guardar");
+    }
+
+    #[test]
+    fn nome_limpo_e_teto_dos_nomes() {
+        assert_eq!(clean_name("  --Pix; \"v2\"\n "), "Pix, 'v2'");
+        assert_eq!(clean_name(&"ç".repeat(200)).chars().count(), MAX_NAME);
+        assert_eq!(clean_name(" - "), "");
+        // O Windows Terminal trocaria `%VAR%` pelo valor e leria `\\"` como aspa.
+        assert_eq!(clean_name("%ProgramFiles% de 50% para 100%"), "ProgramFiles% de 50% para 100%");
+        assert_eq!(clean_name("a %A%B% c"), "a AB% c");
+        assert_eq!(clean_name("loja nova \\\\ "), "loja nova");
+        let mut n = Vec::new();
+        for i in 0..MAX_NAMES + 1 {
+            set_name(&mut n, &format!("s{i}"), "x", "", &["s0".to_owned()]);
+        }
+        assert!(n.len() == MAX_NAMES && n[0].id == "s0" && n[1].id == "s2", "a fixada fica, sai a solta mais antiga");
+    }
+
+    #[test]
+    fn so_o_nome_novo_vai_ao_retomar() {
+        let row = |title: &str, custom: &str, kind| SessionRow { id: "a".into(), title: title.into(), original: "auto".into(), custom: custom.into(), project: String::new(), cwd: PathBuf::new(), model: String::new(), last: 0, when: None, wsl: false, live: None, pinned: false, kind };
+        assert_eq!(row("da ilha", "", agents::Kind::Claude).new_name(), Some("da ilha"));
+        assert_eq!(row("da ilha", "da ilha", agents::Kind::Claude).new_name(), None);
+        assert_eq!(row("auto", "x", agents::Kind::Claude).new_name(), None);
+        assert_eq!(row("da ilha", "", agents::Kind::Codex).new_name(), None);
+    }
+
+    #[test]
     fn utc_clock() {
         let t = index::parse_ts("2026-03-10T14:30:00Z").expect("data válida");
         assert_eq!(utc_time(t), Some(LocalTime { year: 2026, month: 3, day: 10, hour: 14, minute: 30 }));
@@ -553,8 +692,8 @@ mod tests {
         let mut i = Index::default();
         i.sessions.insert("a".into(), Session { id: "a".into(), cwd: r"C:\p\frog".into(), last: 10, ..Session::default() });
         i.sessions.insert("b".into(), Session { id: "b".into(), cwd: r"C:\p\site".into(), last: 20, ..Session::default() });
-        let u = summarize(&i, &[], &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()], &[]);
-        let sem_site = summarize(&i, &[], &[], 0, &[], &[norm_cwd("C:/P/Site/")]);
+        let u = summarize(&i, &[], &[Live { id: "a".into(), busy: true }], 0, &["b".to_owned()], &[], &[]);
+        let sem_site = summarize(&i, &[], &[], 0, &[], &[], &[norm_cwd("C:/P/Site/")]);
         assert!(sem_site.sessions.iter().all(|s| s.id != "b"), "pasta escondida (o lar do Wooglet) não entra");
         assert_eq!((u.sessions[0].id.as_str(), u.sessions[0].pinned), ("b", true), "fixada primeiro");
         assert_eq!(u.sessions[0].project, "site");

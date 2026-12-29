@@ -58,4 +58,4 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | # | Entrega | Critério | Status |
 |---|---|---|---|
 | 1 | O chat do Wooglet não trava mais depois do sono | dormir sempre libera a conversa; voltar durante o diário cancela o sono | 🟡 feito; falta validar |
-| 2 | Renomear sessões na Agent Land (lápis na linha; o nome vai ao Claude Code ao retomar) | o nome sobrevive a reiniciar o app; `/rename` do terminal aparece na ilha | ⏳ |
+| 2 | Renomear sessões na Agent Land (lápis na linha; o nome vai ao Claude Code ao retomar) | o nome sobrevive a reiniciar o app; vale o mais recente entre o da ilha e o `/rename` do terminal | 🟡 feito; falta validar |

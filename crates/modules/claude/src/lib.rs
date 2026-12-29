@@ -92,6 +92,20 @@ pub enum Msg {
     Resume(String),
     /// Fixar ou soltar a sessão (id).
     Pin(String),
+    /// Renomear a sessão (id): o título vira campo.
+    Rename(String),
+    /// Texto do campo.
+    RenameInput(String),
+    /// Enter ou ✓: guarda o nome.
+    RenameDone,
+    /// Clique numa área vazia: guarda.
+    RenameOutside,
+    /// Clique num controle: o campo ainda tem o foco?
+    RenameClicked,
+    /// A resposta (`false` = perdeu).
+    RenameFocused(bool),
+    /// Esc ou ×: fecha sem guardar.
+    RenameCancel,
     /// Erro de uma ação: onde mostrar, título e detalhe (some sozinho).
     Error(Place, &'static str, String),
     ErrorExpired(u64),
@@ -181,7 +195,13 @@ pub struct Claude {
     index: Arc<Mutex<Option<index::Index>>>,
     alerts: Alerts,
     /// Sessões fixadas (ids); compartilhado com as leituras do índice (a poda não as tira).
-    pins: Arc<Mutex<Option<Vec<String>>>>,
+    pins: Arc<Lazy<Vec<String>>>,
+    /// Nomes dados às sessões na ilha; compartilhado com as leituras do índice.
+    names: Arc<Lazy<Vec<data::Named>>>,
+    /// Sessão sendo renomeada (id e texto do campo).
+    rename: Option<(String, String)>,
+    /// Quando o campo abriu ou fechou por último ([`RENAME_GUARD`]).
+    rename_at: Option<std::time::Instant>,
     /// Reset marcado por janela (um despertador por janela).
     scheduled: [Option<i64>; 2],
     visible: bool,
@@ -198,10 +218,43 @@ pub struct Claude {
 }
 
 /// Passos do roteiro de capturas: base, status line de outro, confirmação de ligar, limites altos com o
-/// WSL sem a status line, primeiro uso (nada ainda) e erros (`settings.json` ilegível, ação que falhou).
-const STEPS: usize = 6;
+/// WSL sem a status line, primeiro uso (nada ainda), erros (`settings.json` ilegível, ação que falhou) e uma
+/// sessão sendo renomeada.
+const STEPS: usize = 7;
 /// Passo da confirmação inline de ligar (o único que também vale sem dados fixos).
 const STEP_CONFIRM: usize = 2;
+
+/// Id do campo de renomear.
+const ID_RENAME: &str = "agent-rename";
+
+/// Foca o campo de renomear.
+fn focus_rename() -> Task<Msg> {
+    iced::widget::operation::focus(iced::widget::Id::new(ID_RENAME))
+}
+
+/// Com o campo aberto: Esc cancela; clique que nenhum controle pegou (área vazia da ilha) guarda; o que um controle
+/// pegou (barra de rolagem, botão) tira o foco do campo, que o recebe de volta.
+fn rename_events(e: iced::Event, status: iced::event::Status, _: iced::window::Id) -> Option<Msg> {
+    use iced::keyboard::{Event as K, Key, key::Named};
+    use iced::mouse::{Button, Event as M};
+    match e {
+        iced::Event::Keyboard(K::KeyPressed { key: Key::Named(Named::Escape), .. }) => Some(Msg::RenameCancel),
+        iced::Event::Mouse(M::ButtonPressed(Button::Left)) => Some(if status == iced::event::Status::Ignored { Msg::RenameOutside } else { Msg::RenameClicked }),
+        _ => None,
+    }
+}
+
+/// Logo depois de o campo abrir ou fechar, os botões da linha trocam de lugar: o 2º clique de um clique duplo
+/// não pode cair no que apareceu ali (retomar, fixar, salvar).
+const RENAME_GUARD: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Grava a lista de agora (não a de quando o pedido saiu), uma gravação por vez: duas seguidas não se desfazem.
+fn save_latest<T: Clone>(list: &Lazy<Vec<T>>, write: fn(&std::path::Path, &[T]) -> Result<(), String>) -> Result<(), String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let now = list.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_default();
+    write(&paths::data().ok_or_else(|| t!("pasta de dados indisponível", "data folder unavailable").to_owned())?, &now)
+}
 
 /// Roda `f` numa thread curta `devland-io` e entrega a mensagem.
 fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
@@ -230,11 +283,15 @@ fn toast(title: String, body: String) {
 /// Sessões do Copilot e do opencode, da última consulta.
 static OTHERS: Mutex<Vec<index::Session>> = Mutex::new(Vec::new());
 
+/// Lido do disco na 1ª vez, fora da UI (`None` = ainda não).
+type Lazy<T> = Mutex<Option<T>>;
+
 /// Com o índice (carregado na 1ª vez): `f`, grava (sempre com `force`, senão no máximo a cada
 /// [`SAVE_EVERY`]) e resume. `codex` = o que reler do Codex. Bloqueia (disco): fora da UI.
-fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<String>>>, hide: &[String], force: bool, codex: codex::Scan, f: impl FnOnce(&mut index::Index)) -> Usage {
+fn with_index(shared: &Mutex<Option<index::Index>>, (pins, names): (&Lazy<Vec<String>>, &Lazy<Vec<data::Named>>), hide: &[String], force: bool, codex: codex::Scan, f: impl FnOnce(&mut index::Index)) -> Usage {
     // Pins lidos do disco antes da 1ª poda (senão uma fixada antiga sairia do índice).
     let pins = pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| paths::data().map(|d| data::read_pins(&d)).unwrap_or_default()).clone();
+    names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| paths::data().map(|d| data::read_names(&d)).unwrap_or_default());
     static SAVED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
     let Some(path) = paths::index() else { return Usage::default() };
     let mut g = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -256,7 +313,9 @@ fn with_index(shared: &Mutex<Option<index::Index>>, pins: &Mutex<Option<Vec<Stri
     // Copilot e opencode: o que a última consulta trouxe ([`Claude::ask_others`]).
     let others = OTHERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     sessions.extend(others.iter());
-    let mut u = data::summarize(idx, &sessions, &data::read_live(), data::now(), &pins, hide);
+    // Copiados só agora: um nome dado durante a leitura já vale.
+    let names = names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_default();
+    let mut u = data::summarize(idx, &sessions, &data::read_live(), data::now(), &pins, &names, hide);
     u.codex = limits;
     u
 }
@@ -372,7 +431,7 @@ impl Claude {
             return Task::none();
         }
         let shared = self.index.clone();
-        let pins = self.pins.clone();
+        let (pins, names) = (self.pins.clone(), self.names.clone());
         let hide = self.hide.clone();
         if std::mem::take(&mut self.full) {
             // A completa termina pelo WSL: cobre o pedido só do WSL.
@@ -383,7 +442,7 @@ impl Claude {
             let others = self.ask_others();
             let scan = bg(move || {
                 let Some(home) = paths::claude_home() else { return Msg::Usage(Box::default(), None, Stage::Wsl) };
-                Msg::Usage(Box::new(with_index(&shared, &pins, &hide, true, codex::Scan::Windows, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
+                Msg::Usage(Box::new(with_index(&shared, (&pins, &names), &hide, true, codex::Scan::Windows, |i| index::scan(i, &[(home.join("projects"), false)]))), None, Stage::Windows)
             });
             return Task::batch([scan, others]);
         }
@@ -404,7 +463,7 @@ impl Claude {
             if let Some(p) = wsl_path.and_then(|p| data::wsl::unc(&distro, &p)) {
                 files.push((p, true));
             }
-            Msg::Usage(Box::new(with_index(&shared, &pins, &hide, false, codex::Scan::Keep, |i| index::read_paths(i, &files))), None, Stage::Quick)
+            Msg::Usage(Box::new(with_index(&shared, (&pins, &names), &hide, false, codex::Scan::Keep, |i| index::read_paths(i, &files))), None, Stage::Quick)
         })
     }
 
@@ -423,7 +482,7 @@ impl Claude {
     /// 2ª etapa da varredura: o Claude Code do WSL (pelo `\\wsl.localhost`, bem mais lento na 1ª leitura).
     fn scan_wsl(&self) -> Task<Msg> {
         let shared = self.index.clone();
-        let pins = self.pins.clone();
+        let (pins, names) = (self.pins.clone(), self.names.clone());
         let hide = self.hide.clone();
         let distro = self.cfg.distro.clone();
         bg(move || {
@@ -431,7 +490,7 @@ impl Claude {
             let user = data::wsl::user_home(&distro);
             let home = user.as_ref().map(|u| u.join(".claude")).filter(|p| p.is_dir());
             let roots: Vec<_> = home.iter().map(|h| (h.join("projects"), true)).collect();
-            let usage = with_index(&shared, &pins, &hide, !roots.is_empty(), codex::Scan::Wsl(&distro, user.as_deref()), |i| index::scan(i, &roots));
+            let usage = with_index(&shared, (&pins, &names), &hide, !roots.is_empty(), codex::Scan::Wsl(&distro, user.as_deref()), |i| index::scan(i, &roots));
             let wsl = home.map(|h| WslSide { line: settings::read(&h.join("settings.json")).map(|(v, _)| settings::state(&v)), home: h });
             Msg::Usage(Box::new(usage), wsl, Stage::Wsl)
         })
@@ -599,7 +658,14 @@ impl Claude {
             }
             Msg::Retry => bg(|| Msg::Line(read_line())),
             Msg::Usage(u, wsl, stage) => {
-                self.usage = Some(*u);
+                let mut u = *u;
+                // Renomeando: a lista fica parada (linha que muda de lugar perde o foco); refaz ao fechar o campo.
+                if self.rename.is_some()
+                    && let Some(old) = self.usage.take()
+                {
+                    u.sessions = old.sessions;
+                }
+                self.usage = Some(u);
                 match stage {
                     // Windows já aparece; o WSL soma por cima (o `indexing` continua até o fim).
                     Stage::Windows => return self.scan_wsl(),
@@ -691,6 +757,14 @@ impl Claude {
             }
             Msg::Picked(1) => self.toggle(Toggle::Off),
             Msg::Picked(_) => Task::none(),
+            // 2º clique de um clique duplo no ✓ ou no ×.
+            Msg::Pin(_) | Msg::Resume(_) if self.rename.is_none() && self.rename_just_moved() => Task::none(),
+            // Outra ação com o campo aberto: guarda o nome antes (a lista vai mudar de ordem).
+            m @ (Msg::Pin(_) | Msg::Resume(_)) if self.rename.is_some() => {
+                let t = self.finish_rename();
+                self.rename_at = None;
+                Task::batch([t, self.update(m)])
+            }
             Msg::Pin(id) => {
                 let list = {
                     // Trava só por um instante (as leituras do índice só copiam a lista).
@@ -714,18 +788,46 @@ impl Claude {
                     }
                 }
                 self.resummarize = true;
-                let save = bg(move || match paths::data().ok_or_else(|| t!("pasta de dados indisponível", "data folder unavailable").to_owned()).and_then(|d| data::write_pins(&d, &list)) {
+                let pins = self.pins.clone();
+                let save = bg(move || match save_latest(&pins, data::write_pins) {
                     Ok(()) => Msg::Picked(0),
                     Err(e) => Msg::Error(Place::Sessions, t!("Não deu para guardar as fixadas", "Couldn't save the pinned sessions"), e),
                 });
                 Task::batch([save, self.drain()])
+            }
+            Msg::Rename(id) => {
+                // Outro campo aberto: guarda antes.
+                let t = self.finish_rename();
+                let Some(s) = self.usage.as_ref().and_then(|u| u.sessions.iter().find(|s| s.id == id)) else { return t };
+                self.rename = Some((id, s.title.clone()));
+                self.rename_at = Some(std::time::Instant::now());
+                Task::batch([t, focus_rename(), iced::widget::operation::select_all(iced::widget::Id::new(ID_RENAME))])
+            }
+            Msg::RenameInput(text) => {
+                if let Some((_, t)) = self.rename.as_mut() {
+                    *t = data::typed_name(&text);
+                }
+                Task::none()
+            }
+            // 2º clique de um clique duplo no lápis: o campo acabou de abrir.
+            Msg::RenameOutside if self.rename_just_moved() => focus_rename(),
+            Msg::RenameDone | Msg::RenameOutside => self.finish_rename(),
+            // O clique pode ter fechado o campo (outra ilha pediu o teclado): só vale com ele aberto.
+            Msg::RenameClicked if self.rename.is_some() => iced::widget::operation::is_focused(iced::widget::Id::new(ID_RENAME)).map(Msg::RenameFocused),
+            Msg::RenameFocused(false) if self.rename.is_some() => focus_rename(),
+            Msg::RenameClicked | Msg::RenameFocused(_) => Task::none(),
+            Msg::RenameCancel => {
+                self.rename = None;
+                self.rename_at = Some(std::time::Instant::now());
+                self.resummarize = true;
+                self.drain()
             }
             Msg::Resume(id) => {
                 let Some(row) = self.usage.as_ref().and_then(|u| u.sessions.iter().find(|s| s.id == id)).cloned() else { return Task::none() };
                 let cfg = self.cfg.clone();
                 bg(move || {
                     let r = if row.wsl {
-                        nilo::agent_resume_wsl(row.kind, &cfg.profile, &cfg.distro, &row.cwd.to_string_lossy(), &row.id)
+                        nilo::agent_resume_wsl(row.kind, &cfg.profile, &cfg.distro, &row.cwd.to_string_lossy(), &row.id, row.new_name())
                     } else {
                         let path = match row.kind {
                             agents::Kind::Claude => cfg.claude.as_str(),
@@ -733,7 +835,7 @@ impl Claude {
                             _ => "",
                         };
                         match nilo::agent_exe(row.kind, path) {
-                            Some(exe) => nilo::agent_resume(row.kind, exe, row.cwd.clone(), &row.id, &row.label()),
+                            Some(exe) => nilo::agent_resume(row.kind, exe, row.cwd.clone(), &row.id, &row.label(), row.new_name()),
                             None if row.kind != agents::Kind::Claude => Err(fmt(t!("{} não encontrado: confira se ainda está instalado", "{} not found: check that it is still installed"), &[&row.kind.name()])),
                             None => Err(t!("claude.exe não encontrado: informe o caminho em [dev] claude na config.", "claude.exe not found: set its path in [dev] claude in the config.").into()),
                         }
@@ -750,14 +852,15 @@ impl Claude {
                     self.ready = true;
                     self.line.get_or_insert_with(|| Err(e.clone()));
                 }
-                self.fail(place, title, e)
+                // A linha do erro entra na lista (e sai em `ErrorExpired`): o campo muda de lugar e perderia o foco.
+                let moved = self.rename.is_some() && place == Place::Sessions;
+                let t = self.fail(place, title, e);
+                if moved { Task::batch([t, focus_rename()]) } else { t }
             }
-            Msg::ErrorExpired(n) => {
-                if self.error.as_ref().is_some_and(|s| s.n == n) {
-                    self.error = None;
-                }
-                Task::none()
-            }
+            Msg::ErrorExpired(n) => match self.error.take_if(|s| s.n == n) {
+                Some(s) if s.place == Place::Sessions && self.rename.is_some() => focus_rename(),
+                _ => Task::none(),
+            },
             Msg::Reset(k, at) => {
                 if self.scheduled[k as usize] != Some(at) {
                     return Task::none();
@@ -781,6 +884,47 @@ impl Claude {
             }
             Msg::Frame => Task::none(),
         }
+    }
+
+    /// Campo de renomear aberto: a ilha precisa do teclado.
+    pub fn keyboard_wanted(&self) -> bool {
+        self.rename.is_some()
+    }
+
+    /// O app tirou o teclado (clique fora): guarda o nome.
+    pub fn keyboard_lost(&mut self) -> Task<Msg> {
+        self.finish_rename()
+    }
+
+    fn rename_just_moved(&self) -> bool {
+        self.rename_at.is_some_and(|t| t.elapsed() < RENAME_GUARD)
+    }
+
+    /// Fecha o campo e guarda o nome, se mudou (vazio = volta o título original).
+    fn finish_rename(&mut self) -> Task<Msg> {
+        let Some((id, text)) = self.rename.take() else { return Task::none() };
+        self.rename_at = Some(std::time::Instant::now());
+        // A lista esperava o campo fechar.
+        self.resummarize = true;
+        let name = data::clean_name(&text);
+        let row = self.usage.as_mut().and_then(|u| u.sessions.iter_mut().find(|s| s.id == id));
+        let Some(row) = row.filter(|r| r.title != name && r.title != text) else { return self.drain() };
+        let list = {
+            let pins = self.pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_default();
+            let mut g = self.names.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Ainda não lidos do disco: a lista de sessões nem apareceu; nada a fazer.
+            let Some(n) = g.as_mut() else { return Task::none() };
+            data::set_name(n, &id, &name, &row.custom, &pins);
+            n.clone()
+        };
+        // Na tela já (a releitura pode demorar).
+        row.title = data::title_of(&list, &id, &row.original, &row.custom).to_owned();
+        let names = self.names.clone();
+        let save = bg(move || match save_latest(&names, data::write_names) {
+            Ok(()) => Msg::Picked(0),
+            Err(e) => Msg::Error(Place::Sessions, t!("Não deu para guardar o nome", "Couldn't save the name"), e),
+        });
+        Task::batch([save, self.drain()])
     }
 
     /// Telas do roteiro de capturas (`debug-shot`): a ilha é uma tela só; os passos mudam o estado.
@@ -821,6 +965,7 @@ impl Claude {
         };
         Subscription::batch([
             dirs.map_or_else(Subscription::none, |d| Subscription::run_with(d, watch_files)),
+            if self.rename.is_some() { iced::event::listen_with(rename_events) } else { Subscription::none() },
             if self.animating() && self.visible { iced::window::frames().map(|_| Msg::Frame) } else { Subscription::none() },
         ])
     }
@@ -892,6 +1037,80 @@ pub use settings::Line as StatusLine;
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// Ilha com uma sessão `a` ("auto") e os nomes já lidos do disco.
+    fn with_session() -> Claude {
+        let mut i = index::Index::default();
+        i.sessions.insert("a".into(), index::Session { id: "a".into(), cwd: r"C:\p\loja".into(), title: "auto".into(), last: 10, ..index::Session::default() });
+        let c = Claude { usage: Some(data::summarize(&i, &[], &[], 0, &[], &[], &[])), ..Claude::default() };
+        *c.names.lock().unwrap() = Some(Vec::new());
+        c
+    }
+
+    #[test]
+    fn renomear_guarda_cancela_e_volta_ao_original() {
+        let title = |c: &Claude| c.usage.as_ref().unwrap().sessions[0].title.clone();
+        let rename = |c: &mut Claude, t: &str| {
+            let _ = c.update(Msg::Rename("a".into()));
+            let _ = c.update(Msg::RenameInput(t.into()));
+        };
+        let mut c = with_session();
+        rename(&mut c, "  Loja; v2 ");
+        assert!(c.keyboard_wanted());
+        let _ = c.update(Msg::RenameDone);
+        assert!(!c.keyboard_wanted());
+        assert_eq!(title(&c), "Loja, v2");
+        rename(&mut c, "outro");
+        let _ = c.update(Msg::RenameCancel);
+        assert_eq!(title(&c), "Loja, v2", "Esc não guarda");
+        rename(&mut c, "clique fora");
+        let _ = c.keyboard_lost();
+        assert_eq!(title(&c), "clique fora");
+        rename(&mut c, "");
+        let _ = c.update(Msg::RenameDone);
+        assert_eq!(title(&c), "auto", "vazio volta ao original");
+        assert!(c.names.lock().unwrap().as_ref().unwrap().is_empty());
+        // Fechar sem mexer não cria nome.
+        let _ = c.update(Msg::Rename("a".into()));
+        let _ = c.update(Msg::RenameDone);
+        assert!(c.names.lock().unwrap().as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn clique_duplo_e_acoes_com_o_campo_aberto() {
+        let title = |c: &Claude| c.usage.as_ref().unwrap().sessions[0].title.clone();
+        let pinned = |c: &Claude| c.usage.as_ref().unwrap().sessions[0].pinned;
+        let mut c = with_session();
+        *c.pins.lock().unwrap() = Some(Vec::new());
+        // Clique duplo no lápis: o 2º cai na linha e não fecha o campo.
+        let _ = c.update(Msg::Rename("a".into()));
+        let _ = c.update(Msg::RenameOutside);
+        assert!(c.rename.is_some());
+        let _ = c.update(Msg::RenameInput("novo".into()));
+        c.rename_at = None;
+        let _ = c.update(Msg::RenameOutside);
+        assert_eq!((title(&c).as_str(), c.rename.is_some()), ("novo", false), "clique em área vazia guarda");
+        // Clique duplo no ✓: o 2º cai no alfinete.
+        let _ = c.update(Msg::Pin("a".into()));
+        assert!(!pinned(&c));
+        // Fixar com o campo aberto: guarda o nome e fixa.
+        let _ = c.update(Msg::Rename("a".into()));
+        let _ = c.update(Msg::RenameInput("outro".into()));
+        let _ = c.update(Msg::Pin("a".into()));
+        assert_eq!((title(&c).as_str(), pinned(&c), c.rename.is_some()), ("outro", true, false));
+    }
+
+    #[test]
+    fn lista_parada_enquanto_renomeia() {
+        let mut c = with_session();
+        let _ = c.update(Msg::Rename("a".into()));
+        let _ = c.update(Msg::Usage(Box::default(), None, Stage::Quick));
+        assert_eq!(c.usage.as_ref().unwrap().sessions.len(), 1);
+        let _ = c.update(Msg::RenameCancel);
+        assert!(c.resummarize, "refaz a lista ao fechar");
+        let _ = c.update(Msg::Usage(Box::default(), None, Stage::Quick));
+        assert!(c.usage.as_ref().unwrap().sessions.is_empty());
+    }
 
     #[test]
     fn vigia_ignora_as_conversas_do_wooglet() {

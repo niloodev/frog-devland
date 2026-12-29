@@ -29,7 +29,7 @@
   - **Cleanup**: system drive space, known caches, package caches (npm, pnpm, Gradle, NuGet, cargo), Docker images, Android emulator wipe, and a one-click agent session with a bundled cleanup skill.
   - **Options**: everything editable from the UI, written back to `config.toml` with comments kept.
 - A **Task Land island**: kanban boards (multiple boards, drag-and-drop, Markdown descriptions with pasted images, labels, priority, due dates, checklists, short task keys like `F-12`, archiving done tasks to Markdown files).
-- An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code, Codex, Copilot CLI and opencode), with pinning and "Resume" in a terminal.
+- An **Agent Land island**: usage limits and sessions of your AI coding agents (Claude Code, Codex, Copilot CLI and opencode), with pinning, renaming and "Resume" in a terminal.
 - A **Swamp Land island**: Wooglet, a pixel frog that fronts a headless Claude Code session (approvals, questions, plan mode, queue, daily memory).
 - A **setup assistant** on first run: language, what it found on your machine, project folders, AI agents and islands. Nothing is written until you press Apply.
 - A **12 × 8 grid** for the islands. Resize by dragging an edge, or press **Win+Shift+G** for layout mode; **Win+Shift+D** brings the islands to the front.

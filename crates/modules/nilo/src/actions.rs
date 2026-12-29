@@ -259,23 +259,26 @@ pub fn claude_cleanup(t: &Terminal, claude: PathBuf, dir: PathBuf) -> Result<(),
 }
 
 /// Retoma a sessão `id` do agente `kind` numa aba do Windows Terminal (ou console, pelo `[dev] terminal`) na pasta
-/// `dir`. O id é validado pelo formato do agente; título só exibição. Bloqueia: fora da UI.
-pub fn agent_resume(kind: agents::Kind, exe: PathBuf, dir: PathBuf, id: &str, title: &str) -> Result<(), String> {
+/// `dir`. O id é validado pelo formato do agente; `title` é da aba; `name`, o nome novo da sessão. Bloqueia: fora da UI.
+pub fn agent_resume(kind: agents::Kind, exe: PathBuf, dir: PathBuf, id: &str, title: &str, name: Option<&str>) -> Result<(), String> {
     let local = frog_devland_env::local_path;
     if !agents::session_id_of(kind, id) || !local(&dir) || !local(&exe) || !dir.is_dir() {
         return Err(t!("sessão ou pasta inválida", "invalid session or folder").into());
     }
     let title = if title.trim().is_empty() { kind.name() } else { title };
-    open_terminal(&terminal_now(), &Run { exe: Some(exe), args: agents::resume_args(kind, id), dir: Some(dir), title: Some(title.into()), profile: String::new() })
+    // O nome é um extra: um Claude Code que não o aceita retoma sem ele.
+    let name = name.filter(|_| kind != agents::Kind::Claude || agents::takes_name(&exe));
+    open_terminal(&terminal_now(), &Run { exe: Some(exe), args: agents::resume_args(kind, id, name), dir: Some(dir), title: Some(title.into()), profile: String::new() })
 }
 
 /// Retoma a sessão `id` de um agente do WSL: `wsl -d <distro> --cd <dir>` rodando `claude --resume <id>` ou
-/// `codex resume <id>` (`agents::wsl::resume_script`), no perfil `profile` do WT (ou console). Bloqueia: fora da UI.
-pub fn agent_resume_wsl(kind: agents::Kind, profile: &str, distro: &str, dir: &str, id: &str) -> Result<(), String> {
+/// `codex resume <id>` (`agents::wsl::resume_script`), no perfil `profile` do WT (ou console). `name` = nome novo
+/// da sessão (só o Claude Code usa). Bloqueia: fora da UI.
+pub fn agent_resume_wsl(kind: agents::Kind, profile: &str, distro: &str, dir: &str, id: &str, name: Option<&str>) -> Result<(), String> {
     let wsl = wsl_exe().ok_or(t!("wsl.exe não encontrado", "wsl.exe not found"))?;
     let mut r = wsl_run(&wsl, distro, Some(dir), profile).filter(|_| session_id_ok(id)).ok_or(t!("sessão, distro ou pasta inválida", "invalid session, distro or folder"))?;
-    // O id já foi validado (só hex e `-`): não há como virar outro comando. `--exec`: sem o shell do meio, que expandiria o `$`.
-    r.args.extend(["--exec".into(), "bash".into(), "-lc".into(), agents::wsl::resume_script(kind, id)]);
+    // O id já foi validado (só hex e `-`) e o nome vai em base64: não há como virar outro comando. `--exec`: sem o shell do meio, que expandiria o `$`.
+    r.args.extend(["--exec".into(), "bash".into(), "-lc".into(), agents::wsl::resume_script(kind, id, name)]);
     open_terminal(&terminal_now(), &r)
 }
 

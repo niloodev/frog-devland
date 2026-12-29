@@ -10,7 +10,7 @@
 
 - **Ilha Dev**: Geral (CPU, GPU, memória, portas), Desenvolvimento (WSL e Windows), Docker (Docker, Podman ou Rancher no Windows, ou o Docker dentro do WSL), Projetos (uma ou duas pastas), Processos, Limpeza e Opções.
 - **Task Land**: quadros kanban com Markdown, imagens coladas, etiquetas, prioridade, entrega e checklist; cada tarefa tem uma chave curta (`F-12`) e as concluídas podem ser arquivadas em arquivos Markdown.
-- **Agent Land**: limites de uso e sessões dos seus agentes de IA (Claude Code, Codex, Copilot CLI e opencode), com "Retomar" no terminal.
+- **Agent Land**: limites de uso e sessões dos seus agentes de IA (Claude Code, Codex, Copilot CLI e opencode), com fixar, renomear e "Retomar" no terminal.
 - **Swamp Land**: o Wooglet, um sapinho de pixel que conversa com um Claude Code headless.
 - **Assistente de configuração** na primeira execução (idioma, o que existe na máquina, pastas, agentes e ilhas). Nada é gravado antes do "Aplicar".
 - **Servidor MCP local** (só nesta máquina, com token em instalação nova) e uma ponte para agentes dentro do WSL, registrada pelo assistente (Opções › Revisar configuração › Agentes de IA) com a distro rodando.

@@ -306,6 +306,13 @@ pub fn set_keyboard(islands: &[SurfaceHwnd], on: bool) -> bool {
     ok
 }
 
+/// Alguma destas ilhas é a janela em primeiro plano (a que recebe as teclas).
+pub fn any_in_front(islands: &[SurfaceHwnd]) -> bool {
+    // SAFETY: consulta pura; o HWND só é comparado, nunca usado.
+    let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    islands.iter().any(|h| h.hwnd() == front)
+}
+
 /// Põe/tira `WS_EX_NOACTIVATE` (sem mexer no foco). O restyle (`make_surface`) sempre põe.
 pub fn set_noactivate(h: SurfaceHwnd, on: bool) {
     let (clear, set) = if on { (0, WS_EX_NOACTIVATE.0) } else { (WS_EX_NOACTIVATE.0, 0) };

@@ -2,6 +2,7 @@
 //! Uma sondagem ([`probe`]) acha agentes, arquivos de config e o caminho da ponte na distro. Nada liga o WSL:
 //! [`Distro::running`] é conferido antes de cada comando e de cada acesso à pasta. Bloqueia: fora da UI.
 use crate::{Kind, backup_as, mcp_name_ok, mcp_remove_args};
+use base64::Engine;
 use frog_devland_i18n::{fmt, t};
 use frog_devland_win::launch::output_timeout;
 use std::collections::BTreeMap;
@@ -123,10 +124,21 @@ fn known(k: &str) -> String {
 }
 
 /// Script do `bash -lc` que retoma a sessão `id` (validado por quem chama): direto pelo caminho conhecido, ou pelo
-/// shell interativo se o agente só existe no PATH dele. Puro.
-pub fn resume_script(kind: Kind, id: &str) -> String {
-    let (k, args) = (kind.id(), crate::resume_args(kind, id).join(" "));
-    format!("p={} && [[ -n $p ]] && PATH=${{p%/*}}:$PATH && exec $p {args} || exec bash -lic 'exec {k} {args}'", known(k))
+/// shell interativo se o agente só existe no PATH dele. `name` (texto livre) vai em base64 e só volta a ser texto
+/// dentro de uma variável: nunca é lido como comando. Sem `--name` no agente (ou sem `base64`), retoma sem o nome. Puro.
+pub fn resume_script(kind: Kind, id: &str, name: Option<&str>) -> String {
+    let (k, args) = (kind.id(), crate::resume_args(kind, id, None).join(" "));
+    let run = |exe: &str| match name.filter(|_| kind == Kind::Claude) {
+        // Sem `IFS` nem glob (`set -f`), `$n` sem aspas é um argumento só, como está; vazio, somem os dois. Lido no
+        // shell que vai usar: um `n` do `.bashrc` não o troca.
+        Some(n) => format!(
+            "IFS= && n=$({exe} --help | grep -qe {NAME_FLAG} && base64 -d<<<{} || :) && set -f && exec {exe} {args} ${{n:+{NAME_FLAG}}} $n",
+            base64::engine::general_purpose::STANDARD.encode(n),
+            NAME_FLAG = crate::NAME_FLAG
+        ),
+        None => format!("exec {exe} {args}"),
+    };
+    format!("p={} && [[ -n $p ]] && PATH=${{p%/*}}:$PATH && {} || exec bash -lic '{}'", known(k), run("$p"), run(k))
 }
 
 /// Script da sondagem: uma linha `frog:<campo>=<valor>` por resposta. `bridge` = `C:/…` já entre aspas. Puro.
@@ -344,7 +356,10 @@ mod tests {
 
     #[test]
     fn args_and_quotes() {
-        let r = resume_script(Kind::Codex, "0123abcd");
+        let named = resume_script(Kind::Claude, "0123abcd", Some("$(rm -rf ~) * 'x' ção"));
+        assert!(!named.contains([';', '"']) && !named.contains("rm -rf") && named.contains("exec $p --resume 0123abcd ${n:+--name} $n ||") && named.ends_with("exec claude --resume 0123abcd ${n:+--name} $n'"), "{named}");
+        assert_eq!(resume_script(Kind::Codex, "0123abcd", Some("x")), resume_script(Kind::Codex, "0123abcd", None));
+        let r = resume_script(Kind::Codex, "0123abcd", None);
         assert!(r.contains(".nvm/versions/node/*/bin/codex") && r.ends_with("'exec codex resume 0123abcd'") && !r.contains([';', '"']), "o Windows Terminal recusa ; e aspas: {r}");
         assert_eq!(agent_line("/home/a b/claude", vec!["mcp".into()]).as_deref(), Ok("PATH='/home/a b':$PATH '/home/a b/claude' 'mcp'"));
         let b = ["/mnt/c/Program Files/frog/frog-mcp-bridge.exe".to_owned()];
