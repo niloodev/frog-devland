@@ -265,8 +265,6 @@ impl App {
             let visible = !self.paused();
             self.swamp.configure(sc, visible).map(Msg::Swamp)
         } else {
-            // Sem a ilha: nada do Wooglet fica vivo (processo, relógio).
-            self.swamp.shutdown();
             Task::none()
         };
         let mut tasks = vec![configured, tasks_cfg, claude_cfg, swamp_cfg];
@@ -295,7 +293,16 @@ impl App {
             tasks.push(open.map(Msg::Opened));
         }
         self.nilo.set_copies(self.live.values().filter(|l| l.island.module == "nilo").count());
+        self.sync_swamp();
         Task::batch(tasks)
+    }
+
+    /// Sem janela da Swamp Land (fora da config, fechada ou sem monitor), ninguém lê a sessão nem o relógio
+    /// dela: nada do Wooglet fica vivo.
+    fn sync_swamp(&mut self) {
+        if !self.live.values().any(|l| l.island.module == "swamp") {
+            self.swamp.shutdown();
+        }
     }
 
     fn restyle(&self, wid: window::Id) -> Task<Msg> {
@@ -594,6 +601,7 @@ fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Closed(wid) => {
             app.live.remove(&wid);
+            app.sync_swamp();
             app.sync_watch();
             app.sync_layout();
             Task::none()

@@ -160,14 +160,14 @@ pub enum SelKey {
 pub enum Msg {
     /// Lar instalado (e a sessão de hoje para continuar), ou o erro.
     Lar(Result<Ready, String>),
-    /// O processo subiu.
-    Connected(Link),
-    /// Linha do stream (ou o fim).
-    Session(Out),
+    /// O processo subiu (geração da sessão, canal).
+    Connected(u64, Link),
+    /// Linha do stream, ou o fim (geração da sessão, evento).
+    Session(u64, Out),
     /// Não deu para subir o `claude`.
-    SpawnFailed(String),
+    SpawnFailed(u64, String),
     /// O lar não passou na conferência antes de subir (ex.: um `settings.json` estranho no `.claude`).
-    Blocked(String),
+    Blocked(u64, String),
     /// O relógio do sapo está pronto (canal de prazos).
     Clock(mpsc::Sender<Option<Instant>>),
     /// Prazo do relógio.
@@ -278,6 +278,16 @@ pub struct Swamp {
     link: Option<Link>,
     /// Linhas esperando o processo subir.
     pending: Vec<String>,
+    /// Falas do turno que ainda não tiveram resposta nenhuma (voltam para a fila se a sessão fechar).
+    unsent: Vec<String>,
+    /// ⋯ › Guardar no diário pedido no meio de um turno: vai quando ele acabar.
+    diary_next: bool,
+    /// O modo mudou com a sessão subindo: vai ao conectar.
+    mode_changed: bool,
+    /// Identifica o relógio (muda em `shutdown`).
+    clock_epoch: u64,
+    /// "Nova conversa": a de hoje, gravada no disco, não volta.
+    fresh: bool,
     clock: Option<mpsc::Sender<Option<Instant>>>,
     t0: Instant,
     pub(crate) mascot: Mascot,
@@ -324,7 +334,7 @@ pub struct Swamp {
     fixed: bool,
     /// Recarregar a sessão no fim do turno (depois de um Desfazer).
     reload_pending: bool,
-    /// Desde quando o diário de antes de dormir está rodando.
+    /// Desde quando o diário de antes de dormir está rodando (até o turno acabar, mesmo com o sono cancelado).
     diary_since: Option<Instant>,
     /// Por que dormiu e se o diário terminou (o aviso de dormindo diz a verdade).
     pub(crate) slept: Option<(SleepWhy, bool)>,
@@ -369,6 +379,11 @@ impl Default for Swamp {
             generation: 0,
             link: None,
             pending: Vec::new(),
+            unsent: Vec::new(),
+            diary_next: false,
+            mode_changed: false,
+            clock_epoch: 0,
+            fresh: false,
             clock: None,
             t0,
             mascot: Mascot::new(0, seed()),
@@ -432,9 +447,9 @@ fn bg(f: impl FnOnce() -> Msg + Send + 'static) -> Task<Msg> {
             let _ = tx.send(f());
         });
         if ok.is_err() {
-            return Msg::SpawnFailed(t!("thread indisponível", "thread unavailable").into());
+            return Msg::Lar(Err(t!("thread indisponível", "thread unavailable").into()));
         }
-        rx.await.unwrap_or(Msg::SpawnFailed(t!("thread caiu", "thread crashed").into()))
+        rx.await.unwrap_or(Msg::Lar(Err(t!("thread caiu", "thread crashed").into())))
     })
 }
 
@@ -480,8 +495,10 @@ pub(crate) enum SleepWhy {
     Idle,
     /// Você mandou (⋯ › Mandar dormir, `/exit`).
     Asked,
-    /// O diário travou ou um cartão esperou demais: dormiu sem terminar.
+    /// O diário passou do prazo: dormiu sem terminar.
     Stuck,
+    /// Um cartão (aprovação, pergunta ou plano) esperou demais: o pedido foi cancelado.
+    Waiting,
 }
 
 /// O que mostrar no cabeçalho e a cor da bolinha.
@@ -562,15 +579,11 @@ impl Swamp {
 
     /// A ilha saiu do layout: encerra a sessão e o relógio (nada fica vivo sem a ilha).
     pub fn shutdown(&mut self) {
-        if let Some(l) = self.link.take() {
-            l.kill();
-        }
-        self.want = false;
+        self.close_session();
         self.clock = None;
+        self.clock_epoch += 1;
         self.sent_at = None;
-        self.generation += 1;
         self.started = false;
-        self.going_to_sleep = false;
     }
 
     /// A ilha apareceu ou sumiu (o sapo para quando some; o prazo do sono continua).
@@ -609,11 +622,51 @@ impl Swamp {
     /// Nunca responde um cartão pendente nem apaga o rascunho da caixa.
     pub fn ask(&mut self, text: &str) -> Task<Msg> {
         self.wake();
-        let busy = self.chat.busy;
-        self.chat.user(text);
-        if !busy {
-            self.send_line(proto::user(text));
-            self.activity(Activity::Thinking);
+        self.say(text);
+        self.reschedule()
+    }
+
+    /// Uma fala do usuário: sai já ou, com turno em andamento, espera na fila. O que ficou na fila de uma
+    /// sessão que fechou no meio vai junto, na frente.
+    fn say(&mut self, text: &str) {
+        self.chat.enqueue(text);
+        if !self.chat.busy {
+            self.flush_queue();
+        }
+    }
+
+    /// Manda o que esperava na fila, num turno só. `false` = fila vazia.
+    fn flush_queue(&mut self) -> bool {
+        let queued = self.chat.take_queued();
+        if queued.is_empty() {
+            return false;
+        }
+        self.send_line(proto::user(&queued.join("\n\n")));
+        self.unsent = queued;
+        self.activity(Activity::Thinking);
+        true
+    }
+
+    /// Guarda o dia no diário agora, num turno sem fala visível.
+    fn save_diary(&mut self) {
+        self.chat.hidden_turn();
+        self.send_line(proto::user("/diario"));
+        self.activity(Activity::Saving);
+    }
+
+    /// A conversa guardada não existe mais: começa outra, com a mensagem que esperava.
+    fn restart_lost(&mut self) -> Task<Msg> {
+        self.close_session();
+        self.chat.session_id.clear();
+        self.resume = None;
+        self.saved_id.clear();
+        self.fresh = true;
+        self.chat.info(
+            t!("Comecei uma conversa nova", "Started a new conversation"),
+            t!("A anterior não existe mais no Claude Code. O que foi para o diário continua comigo.", "The previous one no longer exists in Claude Code. What went into the diary is still with me."),
+        );
+        if !self.flush_queue() {
+            self.activity(Activity::Idle);
         }
         self.reschedule()
     }
@@ -648,7 +701,7 @@ impl Swamp {
 
     /// Muda a atividade; a cena só é refeita se o quadro mudou.
     fn activity(&mut self, a: Activity) {
-        // Dormindo, só você acorda ele (`wake`): evento atrasado da sessão que fechou não mexe no sapo.
+        // Dormindo, só você acorda ele (`wake`): nenhuma outra atividade mexe no sapo.
         if self.sleeping && a != Activity::Sleeping {
             return;
         }
@@ -881,6 +934,11 @@ impl Swamp {
         // As escolhas da pergunta respondida (ou recusada) não ficam para trás.
         self.picks.retain(|(k, _), _| k != id);
         self.hold = None;
+        // Você está aqui: os prazos recomeçam.
+        self.last_seen = Instant::now();
+        if let Some(t) = self.diary_since.as_mut() {
+            *t = self.last_seen;
+        }
         self.activity(Activity::Thinking);
     }
 
@@ -909,6 +967,13 @@ impl Swamp {
     }
 
     fn handle(&mut self, e: Event) -> Task<Msg> {
+        if e == Event::LostConversation {
+            return self.restart_lost();
+        }
+        // Ele já respondeu algo a este turno: a mensagem chegou.
+        if matches!(e, Event::Thinking | Event::TextDelta { .. } | Event::Assistant { .. } | Event::Ask(_) | Event::Compacted { .. } | Event::Result { .. }) {
+            self.unsent.clear();
+        }
         if let Event::Reply { request_id, ok: true, body } = &e
             && *request_id == self.init_id
         {
@@ -960,9 +1025,11 @@ impl Swamp {
         }
         // Fim de turno (bem, com erro ou interrompido): fila, sono, modo do plano.
         if was_busy && !self.chat.busy {
+            self.diary_since = None;
+            let to_sleep = self.going_to_sleep;
+            let diary = std::mem::take(&mut self.diary_next) && !to_sleep;
             if self.reload_pending {
-                self.reload_pending = false;
-                self.reload_session();
+                self.close_session();
             }
             self.last_seen = Instant::now();
             self.bar_since = None;
@@ -972,11 +1039,11 @@ impl Swamp {
                 self.chat.mode = "default".into();
                 self.send_line(proto::set_mode(&rid, "default"));
             }
-            let queued = self.chat.take_queued();
-            if !queued.is_empty() {
-                self.send_line(proto::user(&queued.join("\n\n")));
-                self.activity(Activity::Thinking);
-            } else if self.going_to_sleep {
+            if diary {
+                self.save_diary();
+            } else if self.flush_queue() {
+                // A mensagem que esperava já abriu o turno dela.
+            } else if to_sleep {
                 // O diário terminou bem (o turno acabou com resposta) ou não.
                 if let Some((_, saved)) = self.slept.as_mut() {
                     *saved = finished.is_some();
@@ -990,6 +1057,7 @@ impl Swamp {
             }
             if self.chat.session_id != self.saved_id && nilo::session_id_ok(&self.chat.session_id) {
                 self.saved_id = self.chat.session_id.clone();
+                self.fresh = false;
                 let id = self.saved_id.clone();
                 tasks.push(bg(move || {
                     write_day(&id);
@@ -1001,27 +1069,52 @@ impl Swamp {
         Task::batch(tasks)
     }
 
-    /// Fecha o processo e deixa a próxima mensagem continuar a mesma conversa (`--resume`): o Claude relê as
-    /// permissões do lar.
-    fn reload_session(&mut self) {
+    /// Encerra a sessão; a próxima mensagem continua a mesma conversa (`--resume`) noutro processo. O `Exited`
+    /// do que a ilha matou não chega (a assinatura cai junto): a conversa é liberada aqui, senão ficaria
+    /// "ocupada" sem ninguém para responder. A fila e o que não chegou a sair vão com a próxima mensagem.
+    fn close_session(&mut self) {
         if let Some(l) = self.link.take() {
             l.kill();
         }
         self.want = false;
-        self.resume = Some(self.chat.session_id.clone()).filter(|s| nilo::session_id_ok(s));
         self.generation += 1;
+        // App recém-aberto, ainda sem conversa: a de hoje, lida do disco, continua valendo.
+        if nilo::session_id_ok(&self.chat.session_id) {
+            self.resume = Some(self.chat.session_id.clone());
+        }
+        self.going_to_sleep = false;
+        self.diary_since = None;
+        self.reload_pending = false;
+        self.diary_next = false;
+        self.mode_changed = false;
+        self.pending.clear();
+        self.chat.requeue(&std::mem::take(&mut self.unsent));
+        self.bar_since = None;
+        self.picks.clear();
+        self.hold = None;
+        self.chat.abort_running();
+        if std::mem::take(&mut self.revert_mode) {
+            // As edições automáticas do plano valiam só para aquele turno: a próxima sessão não as herda.
+            self.chat.mode = "default".into();
+        }
+        // A fala cortada aparece até onde chegou.
+        self.sync_md();
     }
 
-    /// Quando o processo deve dormir (`None` = não deve): 20 min sem conversa; também com um cartão esperando
-    /// sem ninguém, e no máximo `DIARY_MAX` guardando o dia (o `claude` nunca fica vivo sem limite).
+    /// Quando o processo deve dormir (`None` = não deve): 20 min sem conversa; com um cartão, 20 min contados de
+    /// quando ele apareceu ou da sua última resposta; guardando o dia, no máximo `DIARY_MAX`.
     fn sleep_due(&self) -> Option<Instant> {
-        if self.link.is_none() || self.sleeping {
-            return None;
+        self.link.as_ref()?;
+        let card = self.chat.pending().is_some();
+        if let Some(t) = self.diary_since
+            && (self.going_to_sleep || !card)
+        {
+            return Some(t + DIARY_MAX);
         }
-        if self.going_to_sleep {
-            return self.diary_since.map(|t| t + DIARY_MAX);
+        if card {
+            return Some(self.card_since.map_or(self.last_seen, |c| c.max(self.last_seen)) + SLEEP_AFTER);
         }
-        (!self.chat.busy || self.chat.pending().is_some()).then_some(self.last_seen + SLEEP_AFTER)
+        (!self.chat.busy).then_some(self.last_seen + SLEEP_AFTER)
     }
 
     /// Hora de dormir: guarda no diário o que importa num turno oculto (se houve conversa) e depois fecha o
@@ -1031,9 +1124,7 @@ impl Swamp {
         if self.link.is_some() && self.turns >= 3 && !self.chat.busy {
             self.going_to_sleep = true;
             self.diary_since = Some(Instant::now());
-            self.chat.hidden_turn();
-            self.send_line(proto::user("/diario"));
-            self.activity(Activity::Saving);
+            self.save_diary();
         } else {
             self.fall_asleep();
         }
@@ -1041,22 +1132,34 @@ impl Swamp {
 
     /// Fecha o processo e o sapo pula na água.
     fn fall_asleep(&mut self) {
-        self.going_to_sleep = false;
+        self.close_session();
+        self.exited = false;
         self.sleeping = true;
-        if let Some(l) = self.link.take() {
-            l.kill();
-        }
-        self.want = false;
-        self.resume = Some(self.chat.session_id.clone()).filter(|s| nilo::session_id_ok(s));
         self.activity(Activity::Sleeping);
     }
 
+    /// Você voltou: acorda e, se ele ainda guardava o diário para dormir, desiste do sono (o diário termina, no
+    /// mesmo prazo, e a sessão segue aberta).
     fn wake(&mut self) {
+        if self.going_to_sleep {
+            self.going_to_sleep = false;
+            self.slept = None;
+        }
         if self.sleeping {
             self.sleeping = false;
             self.activity(Activity::Listening);
         }
         self.last_seen = Instant::now();
+    }
+
+    /// Você mexeu na caixa: ele acorda. Com mensagem na fila, segue dormindo até você mandar algo ou "Acordar"
+    /// (o botão fica, e dá tempo de corrigir ou tirar a mensagem).
+    fn stir(&mut self) {
+        if self.sleeping && self.chat.has_queued() {
+            self.last_seen = Instant::now();
+        } else {
+            self.wake();
+        }
     }
 
     /// Aplica uma mensagem; I/O só em tarefas (`devland-io`).
@@ -1078,9 +1181,13 @@ impl Swamp {
                 self.app = Some(r.app);
                 self.mcp = r.mcp;
                 self.claude = r.claude;
-                // Com uma sessão aberta (ou subindo), a de hoje continua a mesma.
-                if self.link.is_none() && !self.want {
+                // Com uma conversa na tela (ou subindo), ou uma nova pedida, a de hoje do disco não entra.
+                if self.link.is_none() && !self.want && !self.fresh && !nilo::session_id_ok(&self.chat.session_id) {
                     self.resume = r.resume;
+                }
+                // Mensagem que não saiu porque o Claude Code ou o lar falhou: tenta de novo agora.
+                if self.link.is_none() && !self.pending.is_empty() {
+                    self.want = true;
                 }
                 if matches!(self.problem, Some((ref t, _)) if t == LAR_PROBLEM) {
                     self.problem = None;
@@ -1091,7 +1198,9 @@ impl Swamp {
                 self.problem = Some((LAR_PROBLEM.into(), e));
                 Task::none()
             }
-            Msg::Connected(link) => {
+            // Sessão que a ilha já encerrou: o que ela ainda mandou não vale (soltar o `link` mata o processo).
+            Msg::Connected(g, _) | Msg::Session(g, _) | Msg::Blocked(g, _) | Msg::SpawnFailed(g, _) if g != self.generation => Task::none(),
+            Msg::Connected(_, link) => {
                 // Subiu: o aviso de "não achei o Claude Code" já não vale.
                 if matches!(self.problem, Some((ref t, _)) if t == SPAWN_PROBLEM) {
                     self.problem = None;
@@ -1100,21 +1209,19 @@ impl Swamp {
                 self.exited = false;
                 self.init_id = self.next_id("init");
                 link.send(proto::initialize(&self.init_id));
+                if std::mem::take(&mut self.mode_changed) {
+                    link.send(proto::set_mode(&self.next_id("mode"), &self.chat.mode));
+                }
                 for l in self.pending.drain(..) {
                     link.send(l);
                 }
                 self.reschedule()
             }
-            Msg::Session(Out::Event(e)) => self.handle(e),
-            Msg::Session(Out::Exited(_)) => {
-                self.link = None;
-                self.want = false;
-                self.bar_since = None;
-                self.chat.abort_running();
-                // A fala cortada pela queda aparece até onde chegou.
-                self.sync_md();
-                self.picks.clear();
-                if self.going_to_sleep {
+            Msg::Session(_, Out::Event(e)) => self.handle(e),
+            Msg::Session(_, Out::Exited(_)) => {
+                let to_sleep = self.going_to_sleep;
+                self.close_session();
+                if to_sleep {
                     self.fall_asleep();
                 } else if !self.sleeping {
                     self.exited = true;
@@ -1122,12 +1229,12 @@ impl Swamp {
                 }
                 self.reschedule()
             }
-            Msg::Blocked(e) => {
+            Msg::Blocked(_, e) => {
                 self.want = false;
                 self.problem = Some((LAR_PROBLEM.into(), e));
                 Task::none()
             }
-            Msg::SpawnFailed(e) => {
+            Msg::SpawnFailed(_, e) => {
                 self.want = false;
                 self.problem = Some((SPAWN_PROBLEM.into(), fmt(t!("{}. Instale o Claude Code e entre com a sua conta (claude.com/claude-code).", "{}. Install Claude Code and sign in with your account (claude.com/claude-code)."), &[&e])));
                 Task::none()
@@ -1158,8 +1265,15 @@ impl Swamp {
                 if self.sleep_due().is_some_and(|t| Instant::now() >= t) {
                     if self.going_to_sleep || self.chat.pending().is_some() {
                         // O diário travou, ou um cartão esperou demais sem ninguém: dorme assim mesmo.
-                        self.slept = Some((SleepWhy::Stuck, false));
+                        self.slept = Some((if self.going_to_sleep { SleepWhy::Stuck } else { SleepWhy::Waiting }, false));
+                        self.chat.expire_cards();
                         self.fall_asleep();
+                    } else if self.diary_since.is_some() {
+                        // Você voltou e o diário travou: a sua mensagem segue numa sessão nova.
+                        self.close_session();
+                        if !self.flush_queue() {
+                            self.activity(Activity::Idle);
+                        }
                     } else {
                         self.go_to_sleep(false);
                     }
@@ -1171,12 +1285,12 @@ impl Swamp {
                 // Clicar na caixa pede o teclado (o app liga o foco da ilha).
                 if matches!(a, text_editor::Action::Click(_) | text_editor::Action::Drag(_)) && !self.focused {
                     self.focused = true;
-                    self.wake();
+                    self.stir();
                 }
                 self.composer.perform(a);
                 if edit {
                     self.slash_sel = 0;
-                    self.wake();
+                    self.stir();
                     if !self.chat.busy {
                         self.activity(Activity::Listening);
                     }
@@ -1186,14 +1300,14 @@ impl Swamp {
             }
             Msg::Focus => {
                 self.focused = true;
-                self.wake();
+                self.stir();
                 self.reschedule()
             }
             Msg::Fill(t) => {
                 self.composer = text_editor::Content::with_text(&t);
                 self.composer.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
                 self.focused = true;
-                self.wake();
+                self.stir();
                 self.reschedule()
             }
             Msg::Send => {
@@ -1212,7 +1326,10 @@ impl Swamp {
                 self.wake();
                 // Comandos que no terminal abrem uma tela: aqui viram menu ou cartão da ilha.
                 if let Some(t) = self.native_command(&text) {
-                    return t;
+                    return Task::batch([t, self.reschedule()]);
+                }
+                if matches!(text.as_str(), "/clear" | "/nova") {
+                    return self.update(Msg::Picked(Menu::More, Some(1)));
                 }
                 // Com um cartão de ferramenta pendente, o texto vira "Não rodar, faça isto".
                 // (Nos primeiros 300 ms do cartão, o Enter era da mensagem que já vinha: vai para a fila.)
@@ -1220,19 +1337,11 @@ impl Swamp {
                     && self.card_since.is_none_or(|t| t.elapsed() >= CARD_GUARD)
                 {
                     let id = ask.request_id.clone();
-                    self.chat.user(&text);
+                    self.chat.user_sent(&text);
                     self.reply(&id, proto::deny(&ask, &text));
                     return self.reschedule();
                 }
-                if matches!(text.as_str(), "/clear" | "/nova") {
-                    return self.update(Msg::Picked(Menu::More, Some(1)));
-                }
-                let busy = self.chat.busy;
-                self.chat.user(&text);
-                if !busy {
-                    self.send_line(proto::user(&text));
-                    self.activity(Activity::Thinking);
-                }
+                self.say(&text);
                 if let Some(m) = crate::chat::user_mood(&text) {
                     self.emote(m);
                 }
@@ -1293,9 +1402,10 @@ impl Swamp {
                 if later {
                     self.reload_pending = true;
                 } else {
-                    self.reload_session();
+                    // O Claude relê as permissões do lar ao subir de novo.
+                    self.close_session();
                 }
-                Task::none()
+                self.reschedule()
             }
             Msg::Undone(_, Err(e)) => {
                 self.chat.undo_failed(&e);
@@ -1331,6 +1441,7 @@ impl Swamp {
                 self.reschedule()
             }
             Msg::Pick { id, q, label, multi } => {
+                self.last_seen = Instant::now();
                 let e = self.picks.entry((id, q)).or_default();
                 if multi {
                     if let Some(p) = e.iter().position(|x| *x == label) {
@@ -1395,45 +1506,49 @@ impl Swamp {
             Msg::Picked(_, None) | Msg::Picked(Menu::Mcp, _) => Task::none(),
             Msg::Picked(Menu::Mode, Some(i)) => {
                 let mode = ["default", "acceptEdits", "plan", "auto"].get(i as usize - 1).copied().unwrap_or("default");
-                let rid = self.next_id("mode");
                 self.chat.mode = mode.to_string();
-                self.send_line(proto::set_mode(&rid, mode));
+                // Sem processo, só anota: a próxima sessão já sobe nesse modo (a que está subindo recebe ao conectar).
+                if let Some(l) = self.link.clone() {
+                    l.send(proto::set_mode(&self.next_id("mode"), mode));
+                } else {
+                    self.mode_changed = self.want;
+                }
                 Task::none()
             }
             Msg::Picked(Menu::Model, Some(i)) => {
                 if let Some((value, _)) = self.models.get(i as usize - 1).cloned() {
+                    self.wake();
                     let rid = self.next_id("model");
                     self.send_line(proto::set_model(&rid, &value));
                 }
-                Task::none()
+                self.reschedule()
             }
             Msg::Picked(Menu::More, Some(i)) => match i {
                 // Nova conversa: fecha o processo e começa outra sessão.
                 1 => {
-                    if let Some(l) = self.link.take() {
-                        l.kill();
-                    }
+                    self.close_session();
+                    self.exited = false;
+                    self.fresh = true;
                     self.chat = Chat::default();
                     self.md.clear();
-                    self.picks.clear();
                     self.plan_md = None;
                     self.resume = None;
                     self.saved_id.clear();
-                    self.want = false;
-                    self.generation += 1;
                     self.activity(Activity::Idle);
-                    Task::none()
+                    self.reschedule()
                 }
                 2 => {
-                    self.chat.hidden_turn();
-                    self.send_line(proto::user("/diario"));
-                    self.activity(Activity::Saving);
+                    self.wake();
+                    if !self.chat.busy {
+                        self.save_diary();
+                    } else if self.diary_since.is_none() && !std::mem::replace(&mut self.diary_next, true) {
+                        self.chat.info(t!("Já guardo no diário", "Saving to the diary soon"), t!("Assim que esta resposta terminar.", "As soon as this reply ends."));
+                    }
                     self.reschedule()
                 }
                 3 => {
-                    self.chat.user("/compact");
-                    self.send_line(proto::user("/compact"));
-                    self.activity(Activity::Saving);
+                    self.wake();
+                    self.say("/compact");
                     self.reschedule()
                 }
                 4 => {
@@ -1511,6 +1626,7 @@ impl Swamp {
                 if self.sleeping {
                     self.sleeping = false;
                     self.activity(Activity::Idle);
+                    self.flush_queue();
                 }
                 self.last_seen = Instant::now();
                 let now = self.now();
@@ -1521,6 +1637,10 @@ impl Swamp {
             }
             Msg::Wake => {
                 self.wake();
+                // O que esperava na fila vai agora.
+                if !self.chat.busy {
+                    self.flush_queue();
+                }
                 self.reschedule()
             }
             Msg::Retry => {
@@ -1530,12 +1650,12 @@ impl Swamp {
                 self.configure(cfg, visible)
             }
             Msg::Reopen => {
-                self.resume = Some(self.chat.session_id.clone()).filter(|s| nilo::session_id_ok(s));
-                self.generation += 1;
+                self.wake();
                 self.want = true;
                 self.exited = false;
                 self.activity(Activity::Idle);
-                Task::none()
+                self.flush_queue();
+                self.reschedule()
             }
             Msg::PlanToggle => {
                 self.plan_open = !self.plan_open;
@@ -1557,9 +1677,9 @@ impl Swamp {
         }
     }
 
-    /// Telas do roteiro de capturas (`debug-shot`): os 7 estados sintéticos da conversa.
+    /// Telas do roteiro de capturas (`debug-shot`): os 8 estados sintéticos da conversa.
     pub fn debug_steps(&self) -> usize {
-        7
+        8
     }
 
     /// Dados fixos para capturas comparáveis: sapo sem animação (movimento reduzido: poses paradas), lar
@@ -1585,10 +1705,10 @@ impl Swamp {
 
     /// Captura (`debug-shot`), tela `n`: cada uma monta um estado sintético da conversa, sem processo.
     pub fn debug_step(&mut self, n: usize) -> Task<Msg> {
-        self.debug_focus = Some(n % 7 == 1);
+        self.debug_focus = Some(n % 8 == 1);
         #[cfg(feature = "fixture")]
         {
-            self.debug_hearts = n.is_multiple_of(7);
+            self.debug_hearts = n.is_multiple_of(8);
         }
         use serde_json::json;
         let ev = |v: serde_json::Value| proto::parse(&v.to_string());
@@ -1606,7 +1726,7 @@ impl Swamp {
         self.exited = false;
         self.chat.model = "claude-opus-5-5".into();
         let mut events = Vec::new();
-        match n % 7 {
+        match n % 8 {
             0 => {}
             1 => {
                 self.chat.user("Arruma o aviso da status line pra mostrar o caminho antigo");
@@ -1655,6 +1775,15 @@ impl Swamp {
                     ask("ExitPlanMode", json!({"plan": "# Criar cor.txt\n\nVocê escolheu **verde**.\n\n1. Criar `cor.txt` na pasta do lar.\n2. Gravar `verde`.\n\n## Como conferir\n\nLer o arquivo de volta."})),
                 ]);
             }
+            7 => {
+                // Dormiu esperando você: o que foi cancelado e a mensagem na fila.
+                self.chat.user("Escolhe uma cor e grava em cor.txt");
+                events.extend([ask("AskUserQuestion", json!({"questions": [{"question": "Qual cor você prefere?", "options": [{"label": "Azul"}, {"label": "Verde"}]}]}))]);
+                events.extend([
+                    tool("t6", "Bash", json!({"command": "cargo build --release -p frog-devland"})),
+                    ev(json!({"type": "control_request", "request_id": "r7b", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t6", "input": {"command": "cargo build --release -p frog-devland"}, "permission_suggestions": []}})),
+                ]);
+            }
             _ => {
                 self.chat.user("e aí, passou tudo?");
                 self.chat.allowed(vec!["Bash(cargo clippy:*)".into()]);
@@ -1667,6 +1796,13 @@ impl Swamp {
             }
         }
         let t: Vec<Task<Msg>> = events.into_iter().map(|e| self.handle(e)).collect();
+        if n % 8 == 7 {
+            self.chat.user("e depois abre ele");
+            self.slept = Some((SleepWhy::Waiting, false));
+            self.chat.expire_cards();
+            self.fall_asleep();
+            self.sync_users();
+        }
         Task::batch(t)
     }
 
@@ -1739,11 +1875,11 @@ impl Swamp {
                     let spec = Spec { brain: crate::session::Brain::default(), claude: claude.clone(), lar: lar.clone(), app: app.clone(), mcp: self.mcp, resume: self.resume.clone(), mode: if matches!(self.chat.mode.as_str(), "acceptEdits" | "plan" | "auto") { self.chat.mode.clone() } else { "default".into() } };
                     Subscription::run_with(Key { generation: self.generation, spec }, session_stream)
                 }
-                None => Subscription::run(missing_claude),
+                None => Subscription::run_with(self.generation, missing_claude),
             },
             _ => Subscription::none(),
         };
-        Subscription::batch([session, Subscription::run(clock_stream), if self.hold.is_some() { iced::window::frames().map(Msg::HoldFrame) } else { Subscription::none() }])
+        Subscription::batch([session, Subscription::run_with(self.clock_epoch, clock_stream), if self.hold.is_some() { iced::window::frames().map(Msg::HoldFrame) } else { Subscription::none() }])
     }
 
     /// A ilha (`view.rs`).
@@ -1752,8 +1888,8 @@ impl Swamp {
     }
 }
 
-/// Uma sessão: só a geração a identifica (mudar a config no meio não sobe um 2º processo; "Nova
-/// conversa", "Reabrir" e acordar sobem outra geração).
+/// Uma sessão: só a geração a identifica (mudar a config no meio não sobe um 2º processo). Muda quando a
+/// sessão acaba (`close_session`) e no "Reabrir"; o que chega de outra geração é ignorado.
 #[derive(Debug, Clone)]
 struct Key {
     generation: u64,
@@ -1786,7 +1922,7 @@ fn coalesce(batch: Vec<Out>) -> Vec<Out> {
 
 fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
     use iced::futures::{SinkExt, StreamExt};
-    let spec = k.spec.clone();
+    let (generation, spec) = (k.generation, k.spec.clone());
     iced::stream::channel(64, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
         let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
         // Conversa nova (dia novo ou "Nova conversa"): as dos dias anteriores saem (a memória fica no diário).
@@ -1795,7 +1931,7 @@ fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
         }
         // O `.claude` do lar só pode ter permissões (nada de hook ou env plantado): confere antes de subir.
         if let Err(e) = home::sanitize_lar(&spec.lar) {
-            let _ = out.send(Msg::Blocked(e)).await;
+            let _ = out.send(Msg::Blocked(generation, e)).await;
             return;
         }
         match Session::start(&spec, move |o| {
@@ -1808,7 +1944,7 @@ fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
                     eprintln!("[frog-devland] swamp: o claude ficou fora de um job (comandos longos podem sobrar)");
                 }
                 let link = Link(Arc::new(Mutex::new(s)));
-                let _ = out.send(Msg::Connected(link.clone())).await;
+                let _ = out.send(Msg::Connected(generation, link.clone())).await;
                 while let Some(first) = rx.next().await {
                     // O que já chegou vai junto (sem timer): contrapressão natural.
                     let mut batch = vec![first];
@@ -1816,25 +1952,27 @@ fn session_stream(k: &Key) -> impl iced::futures::Stream<Item = Msg> + use<> {
                         batch.push(more);
                     }
                     for o in coalesce(batch) {
-                        if out.send(Msg::Session(o)).await.is_err() {
+                        if out.send(Msg::Session(generation, o)).await.is_err() {
                             return;
                         }
                     }
                 }
             }
             Err(e) => {
-                let _ = out.send(Msg::SpawnFailed(e.to_string())).await;
+                let _ = out.send(Msg::SpawnFailed(generation, e.to_string())).await;
             }
         }
     })
 }
 
-fn missing_claude() -> impl iced::futures::Stream<Item = Msg> + use<> {
-    iced::futures::stream::once(async { Msg::SpawnFailed(t!("não achei o claude.exe (PATH, %USERPROFILE%\\.local\\bin ou [dev] claude)", "couldn't find claude.exe (PATH, %USERPROFILE%\\.local\\bin or [dev] claude)").into()) })
+fn missing_claude(generation: &u64) -> impl iced::futures::Stream<Item = Msg> + use<> {
+    let generation = *generation;
+    iced::futures::stream::once(async move { Msg::SpawnFailed(generation, t!("não achei o claude.exe (PATH, %USERPROFILE%\\.local\\bin ou [dev] claude)", "couldn't find claude.exe (PATH, %USERPROFILE%\\.local\\bin or [dev] claude)").into()) })
 }
 
 /// O relógio do sapo: uma thread que dorme até o próximo prazo (ADR 0004). `None` = parado.
-fn clock_stream() -> impl iced::futures::Stream<Item = Msg> + use<> {
+/// `epoch` muda quando a ilha sai: ao voltar, é outro relógio.
+fn clock_stream(_epoch: &u64) -> impl iced::futures::Stream<Item = Msg> + use<> {
     use iced::futures::{SinkExt, StreamExt};
     iced::stream::channel(4, async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
         let (tx, rx) = mpsc::channel::<Option<Instant>>();
@@ -1959,13 +2097,13 @@ mod tests {
         use super::{Msg, Swamp};
         let mut s = Swamp::default();
         let ask = serde_json::json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "cargo build"}}});
-        let _ = s.update(Msg::Session(crate::session::Out::Event(crate::proto::parse(&ask.to_string()))));
+        let _ = s.update(Msg::Session(s.generation, crate::session::Out::Event(crate::proto::parse(&ask.to_string()))));
         let _ = s.update(Msg::Allow { id: "r1".into(), always: false });
         assert!(s.chat.pending().is_some(), "1 apertado junto com a chegada do cartão não aprova");
     }
 
     fn event(s: &mut super::Swamp, v: serde_json::Value) {
-        let _ = s.update(super::Msg::Session(crate::session::Out::Event(crate::proto::parse(&v.to_string()))));
+        let _ = s.update(super::Msg::Session(s.generation, crate::session::Out::Event(crate::proto::parse(&v.to_string()))));
     }
 
     fn delta(t: &str) -> serde_json::Value {
@@ -2022,7 +2160,7 @@ mod tests {
         s.chat.user("e agora?");
         event(&mut s, delta("Vou "));
         event(&mut s, delta("olhar"));
-        let _ = s.update(super::Msg::Session(crate::session::Out::Exited(None)));
+        let _ = s.update(super::Msg::Session(s.generation, crate::session::Out::Exited(None)));
         assert_eq!(shown(&s).last().map(String::as_str), Some("Vou olhar"));
     }
 
@@ -2072,7 +2210,7 @@ mod tests {
         event(&mut s, serde_json::json!({"type": "system", "subtype": "status", "permissionMode": "default"}));
         assert!(s.problem.is_none(), "trocou o modo: o aviso sai");
         s.want = true;
-        let _ = s.update(Msg::Blocked("settings.json estranho".into()));
+        let _ = s.update(Msg::Blocked(s.generation, "settings.json estranho".into()));
         assert!(matches!(&s.problem, Some((t, _)) if t == LAR_PROBLEM) && !s.want, "lar recusado: aviso e nada de processo");
         let _ = s.update(Msg::Retry);
         assert!(s.problem.is_none(), "Tentar de novo limpa e reinstala");
@@ -2134,6 +2272,333 @@ mod tests {
         assert!(rx.try_recv().is_err(), "o mesmo prazo não acorda a thread de novo");
         let _ = s.update(Msg::Tick);
         assert!(rx.try_recv().is_ok(), "depois do disparo, o próximo prazo vai (mesmo se for igual)");
+    }
+
+    /// Escreve na caixa e aperta Enter.
+    fn say(s: &mut super::Swamp, t: &str) {
+        let _ = s.update(super::Msg::Fill(t.into()));
+        let _ = s.update(super::Msg::Send);
+    }
+
+    fn ask() -> serde_json::Value {
+        serde_json::json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "cargo build"}, "permission_suggestions": []}})
+    }
+
+    #[test]
+    fn dormir_com_cartao_esperando_libera_a_conversa() {
+        use super::{Msg, SleepWhy, Swamp};
+        use crate::chat::Item;
+        let mut s = Swamp::default();
+        s.chat.user("compila");
+        event(&mut s, ask());
+        s.chat.user("e testa");
+        s.revert_mode = true;
+        s.chat.mode = "acceptEdits".into();
+        let old = s.generation;
+        s.slept = Some((SleepWhy::Waiting, false));
+        s.fall_asleep();
+        assert!(s.sleeping && !s.chat.busy && s.chat.pending().is_none(), "sem processo não há turno nem cartão");
+        assert_eq!(s.chat.mode, "default", "as edições automáticas do plano não passam para a próxima sessão");
+        assert!(matches!(s.chat.items.last(), Some(Item::User { queued: true, .. })), "a fila fica");
+        say(&mut s, "voltei");
+        assert!(!s.sleeping && s.want && s.chat.busy);
+        assert_eq!(s.pending, [crate::proto::user("e testa\n\nvoltei")], "a fila vai junto, na frente");
+        assert!(s.chat.items.iter().all(|i| !matches!(i, Item::User { queued: true, .. })));
+        // O fim atrasado do processo antigo não derruba o novo.
+        let _ = s.update(Msg::Session(old, crate::session::Out::Exited(None)));
+        assert!(s.want && s.chat.busy && !s.exited);
+        event(&mut s, result());
+        assert!(!s.chat.busy && !s.sleeping);
+    }
+
+    #[test]
+    fn voltar_durante_o_diario_cancela_o_sono() {
+        use super::{SleepWhy, Swamp};
+        use std::time::Instant;
+        let mut s = Swamp::default();
+        s.chat.hidden_turn();
+        s.going_to_sleep = true;
+        s.diary_since = Some(Instant::now());
+        s.slept = Some((SleepWhy::Idle, false));
+        say(&mut s, "voltei");
+        assert!(!s.going_to_sleep && s.slept.is_none());
+        assert!(s.diary_since.is_some(), "o diário segue com prazo: travado, não prende a mensagem");
+        event(&mut s, result());
+        assert!(!s.sleeping && s.chat.busy, "o diário acabou: a mensagem da fila abre o turno dela");
+        assert_eq!(s.pending, [crate::proto::user("voltei")]);
+        event(&mut s, result());
+        assert!(!s.sleeping && !s.chat.busy, "a resposta chegou inteira e ele segue acordado");
+    }
+
+    #[test]
+    fn diario_sem_ninguem_termina_dormindo() {
+        use super::{SleepWhy, Swamp};
+        let mut s = Swamp::default();
+        s.chat.hidden_turn();
+        s.going_to_sleep = true;
+        s.slept = Some((SleepWhy::Idle, false));
+        event(&mut s, result());
+        assert!(s.sleeping && !s.chat.busy);
+        assert_eq!(s.slept, Some((SleepWhy::Idle, true)));
+    }
+
+    #[test]
+    fn nova_conversa_no_meio_do_diario_comeca_limpa() {
+        use super::{Menu, Msg, Swamp};
+        let mut s = Swamp::default();
+        s.chat.hidden_turn();
+        s.going_to_sleep = true;
+        s.diary_since = Some(std::time::Instant::now());
+        s.pending.push("velha".into());
+        let _ = s.update(Msg::Picked(Menu::More, Some(1)));
+        assert!(!s.going_to_sleep && s.diary_since.is_none() && s.pending.is_empty() && !s.chat.busy);
+        say(&mut s, "oi");
+        assert_eq!(s.pending, [crate::proto::user("oi")]);
+    }
+
+    #[test]
+    fn tentar_de_novo_manda_o_que_nao_saiu() {
+        use super::{Msg, Ready, Swamp};
+        let mut s = Swamp::default();
+        say(&mut s, "oi");
+        let _ = s.update(Msg::SpawnFailed(s.generation, "não achei".into()));
+        assert!(!s.want);
+        let ready = Ready { lar: "l".into(), app: "a".into(), mcp: false, claude: Some("c".into()), resume: None };
+        let _ = s.update(Msg::Lar(Ok(ready)));
+        assert!(s.want && s.pending.len() == 1, "a mensagem que esperava sobe a sessão");
+    }
+
+    /// Uma sessão de mentira: um processo que não faz nada, só para haver `link`.
+    fn linked(s: &mut super::Swamp) {
+        use crate::session::{Brain, Session, Spec};
+        use std::sync::{Arc, Mutex};
+        let exe = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap()).join(r"System32\where.exe");
+        let dir = std::env::temp_dir();
+        let spec = Spec { brain: Brain::Claude, claude: exe, lar: dir.clone(), app: dir, mcp: false, resume: None, mode: "default".into() };
+        let (ses, _) = Session::start(&spec, |_| {}).unwrap();
+        let _ = s.update(super::Msg::Connected(s.generation, super::Link(Arc::new(Mutex::new(ses)))));
+    }
+
+    fn ago(d: std::time::Duration) -> std::time::Instant {
+        std::time::Instant::now().checked_sub(d + std::time::Duration::from_secs(1)).unwrap()
+    }
+
+    #[test]
+    fn cartao_que_chega_tarde_tem_o_prazo_inteiro() {
+        use super::{Msg, SLEEP_AFTER, SleepWhy, Swamp};
+        let mut s = Swamp::default();
+        s.chat.user("compila tudo");
+        linked(&mut s);
+        s.last_seen = ago(SLEEP_AFTER);
+        event(&mut s, ask());
+        let _ = s.update(Msg::Tick);
+        assert!(!s.sleeping && s.chat.pending().is_some(), "o turno demorou, mas o cartão acabou de aparecer");
+        s.card_since = Some(ago(SLEEP_AFTER));
+        let _ = s.update(Msg::Tick);
+        assert!(s.sleeping);
+        assert_eq!(s.slept, Some((SleepWhy::Waiting, false)));
+    }
+
+    #[test]
+    fn acordar_manda_a_fila() {
+        use super::{Msg, Swamp};
+        for wake in [Msg::Wake, Msg::Pet, Msg::Reopen] {
+            let mut s = Swamp::default();
+            s.chat.user("compila");
+            s.chat.user("e testa");
+            s.fall_asleep();
+            s.sleeping = !matches!(wake, Msg::Reopen);
+            let _ = s.update(wake);
+            assert!(!s.sleeping && s.want && s.chat.busy);
+            assert_eq!(s.pending, [crate::proto::user("e testa")]);
+            assert!(s.chat.items.iter().all(|i| !matches!(i, crate::chat::Item::User { queued: true, .. })));
+        }
+        // Mexer na caixa não esconde o botão enquanto há fila; mandar uma mensagem acorda e leva tudo.
+        let mut s = Swamp::default();
+        s.chat.user("compila");
+        s.chat.user("e testa");
+        s.fall_asleep();
+        let _ = s.update(Msg::Focus);
+        let _ = s.update(Msg::Fill("e abre".into()));
+        assert!(s.sleeping && !s.want);
+        let _ = s.update(Msg::Send);
+        assert!(!s.sleeping);
+        assert_eq!(s.pending, [crate::proto::user("e testa\n\ne abre")]);
+        // Fila vazia: acordar não sobe processo.
+        let mut s = Swamp::default();
+        s.fall_asleep();
+        let _ = s.update(Msg::Wake);
+        assert!(!s.want && !s.chat.busy);
+    }
+
+    #[test]
+    fn texto_no_lugar_do_cartao_sai_uma_vez_so() {
+        use super::Swamp;
+        let mut s = Swamp::default();
+        s.chat.user("compila");
+        event(&mut s, ask());
+        s.card_since = None;
+        say(&mut s, "usa o make");
+        assert_eq!(s.pending.len(), 1, "a recusa leva o texto");
+        assert!(s.pending[0].contains("usa o make") && s.pending[0].contains("control_response"));
+        s.pending.clear();
+        event(&mut s, result());
+        assert!(s.pending.is_empty() && !s.chat.busy, "não vai de novo no fim do turno");
+    }
+
+    #[test]
+    fn comando_no_meio_do_turno_vai_uma_vez_e_sozinho() {
+        use super::{Menu, Msg, Swamp};
+        let mut s = Swamp::default();
+        s.chat.user("compila");
+        say(&mut s, "e testa");
+        let _ = s.update(Msg::Picked(Menu::More, Some(3)));
+        let _ = s.update(Msg::Picked(Menu::More, Some(2)));
+        assert!(s.pending.is_empty(), "nada fura o turno em andamento");
+        for want in ["/diario", "e testa", "/compact"] {
+            event(&mut s, result());
+            assert_eq!(std::mem::take(&mut s.pending), [crate::proto::user(want)]);
+        }
+        event(&mut s, result());
+        assert!(s.pending.is_empty() && !s.chat.busy);
+    }
+
+    #[test]
+    fn fala_sem_resposta_nenhuma_volta_para_a_fila_na_queda() {
+        use super::{Msg, Swamp};
+        let exited = || crate::session::Out::Exited(None);
+        let mut s = Swamp { resume: Some("11111111-2222-4333-8444-555555555555".into()), ..Swamp::default() };
+        let today = s.resume.clone();
+        say(&mut s, "oi");
+        linked(&mut s);
+        assert!(s.pending.is_empty(), "foi ao processo");
+        let _ = s.update(Msg::Session(s.generation, exited()));
+        assert!(s.exited && !s.chat.busy);
+        let _ = s.update(Msg::Reopen);
+        assert_eq!(s.pending, [crate::proto::user("oi")]);
+        assert_eq!(s.resume, today, "Reabrir continua a conversa de hoje");
+        // Com resposta começada, não vai de novo.
+        event(&mut s, delta("oi!"));
+        let _ = s.update(Msg::Session(s.generation, exited()));
+        assert!(s.chat.take_queued().is_empty());
+    }
+
+    #[test]
+    fn a_fila_que_volta_e_a_fala_certa() {
+        use super::Swamp;
+        use crate::chat::Item;
+        let mut s = Swamp::default();
+        say(&mut s, "B");
+        s.chat.user_sent("D");
+        s.close_session();
+        let queued: Vec<&str> = s.chat.items.iter().filter_map(|i| if let Item::User { text, queued: true } = i { Some(text.as_str()) } else { None }).collect();
+        assert_eq!(queued, ["B"]);
+    }
+
+    #[test]
+    fn conversa_que_nao_existe_mais_comeca_outra() {
+        use super::Swamp;
+        let mut s = Swamp { resume: Some("11111111-2222-4333-8444-555555555555".into()), ..Swamp::default() };
+        say(&mut s, "oi");
+        linked(&mut s);
+        event(&mut s, serde_json::json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": "11111111-2222-4333-8444-555555555555", "errors": ["No conversation found with session ID: 11111111-2222-4333-8444-555555555555"], "startup_failure_reason": "resume_target_not_found"}));
+        assert!(s.resume.is_none() && s.chat.session_id.is_empty() && s.fresh);
+        assert!(s.want && s.chat.busy && s.link.is_none());
+        assert_eq!(s.pending, [crate::proto::user("oi")], "a mensagem segue na conversa nova");
+    }
+
+    #[test]
+    fn modo_escolhido_com_a_sessao_subindo_vale_o_ultimo() {
+        use super::{Menu, Msg, Swamp};
+        let mut s = Swamp::default();
+        say(&mut s, "oi");
+        let _ = s.update(Msg::Picked(Menu::Mode, Some(4)));
+        assert!(s.mode_changed);
+        assert_eq!(s.pending, [crate::proto::user("oi")], "o modo não fica na fila de linhas");
+        let _ = s.update(Msg::Picked(Menu::Mode, Some(1)));
+        assert_eq!(s.chat.mode, "default");
+        linked(&mut s);
+        assert!(!s.mode_changed);
+    }
+
+    #[test]
+    fn queda_e_sono_nao_aparecem_juntos() {
+        use super::{Msg, Swamp};
+        let mut s = Swamp::default();
+        s.chat.user("oi");
+        let _ = s.update(Msg::Session(s.generation, crate::session::Out::Exited(None)));
+        assert!(s.exited);
+        s.fall_asleep();
+        assert!(s.sleeping && !s.exited);
+        let _ = s.update(Msg::Reopen);
+        assert!(!s.sleeping, "Reabrir também acorda");
+    }
+
+    #[test]
+    fn limpar_com_cartao_na_tela_comeca_outra_conversa() {
+        use super::Swamp;
+        let mut s = Swamp::default();
+        s.chat.user("compila");
+        event(&mut s, ask());
+        s.card_since = None;
+        say(&mut s, "/clear");
+        assert!(s.chat.items.is_empty() && s.pending.is_empty());
+    }
+
+    #[test]
+    fn diario_travado_nao_prende_quem_voltou() {
+        use super::{DIARY_MAX, Msg, SLEEP_AFTER, Swamp};
+        let mut s = Swamp::default();
+        linked(&mut s);
+        s.turns = 3;
+        s.last_seen = ago(SLEEP_AFTER);
+        let _ = s.update(Msg::Tick);
+        assert!(s.going_to_sleep && s.chat.busy, "foi guardar o diário");
+        say(&mut s, "voltei");
+        assert!(s.pending.is_empty(), "espera o diário");
+        s.diary_since = Some(ago(DIARY_MAX));
+        let _ = s.update(Msg::Tick);
+        assert!(!s.sleeping && s.link.is_none() && s.want, "o diário travou: sessão nova");
+        assert_eq!(s.pending, [crate::proto::user("voltei")]);
+    }
+
+    #[test]
+    fn o_que_nao_saiu_volta_para_a_fila_ao_dormir() {
+        use super::{Menu, Msg, Ready, Swamp};
+        let mut s = Swamp::default();
+        say(&mut s, "oi");
+        let _ = s.update(Msg::SpawnFailed(s.generation, "não achei".into()));
+        let _ = s.update(Msg::Picked(Menu::More, Some(5)));
+        let ready = Ready { lar: "l".into(), app: "a".into(), mcp: false, claude: Some("c".into()), resume: None };
+        let _ = s.update(Msg::Lar(Ok(ready)));
+        assert!(s.sleeping && !s.want && s.pending.is_empty(), "dormindo, nada sobe sozinho");
+        // Trocar o modo com ele dormindo só anota.
+        let _ = s.update(Msg::Picked(Menu::Mode, Some(3)));
+        assert!(!s.want && s.chat.mode == "plan");
+        say(&mut s, "voltei");
+        assert_eq!(s.pending, [crate::proto::user("oi\n\nvoltei")], "um turno só, na ordem");
+    }
+
+    #[test]
+    fn processo_que_cai_continua_a_conversa_e_nova_nao_volta_a_antiga() {
+        use super::{Menu, Msg, Ready, Swamp};
+        let id = "0123abcd-0000-4000-8000-000000000000";
+        let mut s = Swamp::default();
+        s.chat.user("oi");
+        s.want = true;
+        s.chat.session_id = id.into();
+        let g = s.generation;
+        let _ = s.update(Msg::Session(g, crate::session::Out::Exited(None)));
+        assert!(s.exited && !s.chat.busy && s.generation > g);
+        assert_eq!(s.resume.as_deref(), Some(id));
+        // Erro atrasado de uma sessão que já acabou não derruba a de agora.
+        say(&mut s, "e aí?");
+        let _ = s.update(Msg::SpawnFailed(g, "velho".into()));
+        assert!(s.want && s.problem.is_none());
+        let _ = s.update(Msg::Picked(Menu::More, Some(1)));
+        let ready = Ready { lar: "l".into(), app: "a".into(), mcp: false, claude: None, resume: Some(id.into()) };
+        let _ = s.update(Msg::Lar(Ok(ready)));
+        assert!(s.resume.is_none(), "a conversa que você deixou não volta");
     }
 
     #[test]

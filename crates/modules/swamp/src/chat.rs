@@ -17,6 +17,8 @@ pub enum Run {
     Done,
     /// Saiu com erro (primeira linha da saída).
     Failed(String),
+    /// Esperava você e foi cancelada: não chegou a rodar (o rótulo já diz o motivo).
+    NotRun,
 }
 
 /// Uma ação do Wooglet, já no idioma da interface ("Buscou…", "Editou… +12 −3").
@@ -49,6 +51,8 @@ pub enum Card {
 pub enum Tone {
     /// Informação (destaque).
     Info,
+    /// Algo que já passou, só para constar (sem destaque).
+    Past,
     /// Atenção (API cheia).
     Caution,
     /// Erro.
@@ -318,30 +322,45 @@ pub fn user_mood(text: &str) -> Option<Mood> {
     }
 }
 
+/// Os verbos das linhas de ferramenta, nos dois idiomas: passado, gerúndio e negado.
+const VERBS: [(&str, &str, &str); 16] = [
+    ("Leu", "Lendo", "Não leu"),
+    ("Buscou", "Buscando", "Não buscou"),
+    ("Procurou", "Procurando", "Não procurou"),
+    ("Editou", "Editando", "Não editou"),
+    ("Escreveu", "Escrevendo", "Não escreveu"),
+    ("Rodou", "Rodando", "Não rodou"),
+    ("Abriu", "Abrindo", "Não abriu"),
+    ("Pesquisou", "Pesquisando", "Não pesquisou"),
+    ("Read", "Reading", "Didn't read"),
+    ("Searched", "Searching", "Didn't search"),
+    ("Looked for", "Looking for", "Didn't look for"),
+    ("Edited", "Editing", "Didn't edit"),
+    ("Wrote", "Writing", "Didn't write"),
+    ("Ran", "Running", "Didn't run"),
+    ("Opened", "Opening", "Didn't open"),
+    ("Looked up", "Looking up", "Didn't look up"),
+];
+
+/// Troca o verbo do rótulo. Só o verbo inteiro (um nome de ferramenta como "ReadX" não vira "ReadingX").
+fn with_verb(label: &str, form: fn(&(&'static str, &'static str, &'static str)) -> &'static str) -> Option<String> {
+    VERBS.iter().find_map(|v| label.strip_prefix(v.0).filter(|rest| rest.starts_with(' ')).map(|rest| format!("{}{rest}", form(v))))
+}
+
 /// A ação em andamento no gerúndio ("Rodou cargo test" → "Rodando cargo test"): o passado mentiria
 /// sobre o estado enquanto ela roda. Vale nos dois idiomas (a linha nasce no idioma do momento).
 pub fn doing(label: &str) -> String {
-    const VERBS: [(&str, &str); 16] = [
-        ("Leu", "Lendo"),
-        ("Buscou", "Buscando"),
-        ("Procurou", "Procurando"),
-        ("Editou", "Editando"),
-        ("Escreveu", "Escrevendo"),
-        ("Rodou", "Rodando"),
-        ("Abriu", "Abrindo"),
-        ("Pesquisou", "Pesquisando"),
-        ("Read", "Reading"),
-        ("Searched", "Searching"),
-        ("Looked for", "Looking for"),
-        ("Edited", "Editing"),
-        ("Wrote", "Writing"),
-        ("Ran", "Running"),
-        ("Opened", "Opening"),
-        ("Looked up", "Looking up"),
-    ];
-    // Só o verbo inteiro (um nome de ferramenta como "ReadX" não vira "ReadingX").
-    VERBS.iter().find_map(|(past, now)| label.strip_prefix(past).filter(|rest| rest.starts_with(' ')).map(|rest| format!("{now}{rest}"))).unwrap_or_else(|| label.to_string())
+    with_verb(label, |v| v.1).unwrap_or_else(|| label.to_string())
 }
+
+/// A ação que não chegou a rodar, com o motivo ("Não rodou cargo test: ficou sem resposta").
+fn not_done(label: &str, why: &str) -> String {
+    match with_verb(label, |v| v.2) {
+        Some(l) => format!("{l}: {why}"),
+        None => fmt(t!("{} (cancelado: {})", "{} (canceled: {})"), &[&label, &why]),
+    }
+}
+
 /// Linha e alvo de uma ferramenta.
 fn describe(t: &ToolUse) -> (Tool, String, Option<(usize, usize)>) {
     let i = &t.input;
@@ -401,19 +420,38 @@ impl Chat {
         }
     }
 
+    /// Há mensagem esperando na fila?
+    pub fn has_queued(&self) -> bool {
+        self.items.iter().any(|i| matches!(i, Item::User { queued: true, .. }))
+    }
+
+    /// Fala do usuário que espera a vez (`take_queued`).
+    pub fn enqueue(&mut self, text: &str) {
+        self.items.push(Item::User { text: text.to_string(), queued: true });
+    }
+
+    /// Fala do usuário que já saiu por outro caminho (o motivo de recusar um cartão): aparece, sem ir para a fila.
+    pub fn user_sent(&mut self, text: &str) {
+        self.items.push(Item::User { text: text.to_string(), queued: false });
+    }
+
     /// Turno sem fala visível (o `/diario`: antes de dormir ou por ⋯ › Guardar).
     pub fn hidden_turn(&mut self) {
         self.start_turn();
     }
 
-    /// Fim do turno com fila: as mensagens que esperavam saem agora (a ilha manda juntas) e abrem o turno
-    /// seguinte. A fila fica na ilha, não no stdin do Claude, para o "Tirar" funcionar.
+    /// As mensagens que esperavam saem agora, juntas (no fim do turno ou com a próxima fala, se a sessão
+    /// fechou), e abrem o turno seguinte. A fila fica na ilha, não no stdin do Claude, para o "Tirar" funcionar.
+    /// Um comando (`/compact`) só vale sozinho: vai num turno dele, e o resto da fila espera o próximo.
     pub fn take_queued(&mut self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out: Vec<String> = Vec::new();
         for i in &mut self.items {
             if let Item::User { text, queued, .. } = i
                 && *queued
             {
+                if out.first().is_some_and(|first| first.starts_with('/') || text.starts_with('/')) {
+                    break;
+                }
                 *queued = false;
                 out.push(text.clone());
             }
@@ -422,6 +460,15 @@ impl Chat {
             self.start_turn();
         }
         out
+    }
+
+    /// Estas falas ficaram sem resposta nenhuma (a sessão fechou antes): voltam para a fila.
+    pub fn requeue(&mut self, texts: &[String]) {
+        for t in texts.iter().rev() {
+            if let Some(Item::User { queued, .. }) = self.items.iter_mut().rev().find(|i| matches!(i, Item::User { queued: false, text } if text == t)) {
+                *queued = true;
+            }
+        }
     }
 
     /// Tira da fila a mensagem `index`, se ainda não saiu e ainda é aquela (`text`) (botão "Tirar").
@@ -475,11 +522,42 @@ impl Chat {
         self.items.push(Item::Woo { id: self.next_woo, text });
     }
 
-    /// O processo saiu no meio: o que rodava falhou (sem barra eterna).
+    /// A sessão acabou (caiu ou a ilha encerrou): libera o turno, tira os cartões e o que rodava falhou.
     pub fn abort_running(&mut self) {
         self.busy = false;
         self.writing = None;
-        self.set_runs(|r| matches!(r, Run::Running | Run::Waiting), Run::Failed(t!("A sessão fechou no meio.", "The session closed midway.").into()));
+        self.set_runs(|r| *r == Run::Running, Run::Failed(t!("A sessão fechou no meio.", "The session closed midway.").into()));
+        self.cancel_cards(t!("a sessão fechou", "the session closed"));
+    }
+
+    /// O cartão esperou demais: sai, e a conversa conta o que ficou sem resposta.
+    pub fn expire_cards(&mut self) {
+        self.cancel_cards(t!("ficou sem resposta", "you didn't answer"));
+    }
+
+    /// Tira os cartões sem perder o que eles pediam: a linha da ferramenta diz que não rodou; a pergunta e o
+    /// plano, que não têm linha, viram um aviso no lugar.
+    fn cancel_cards(&mut self, why: &str) {
+        for item in &mut self.items {
+            let (title, text) = match item {
+                Item::Tools(rows) => {
+                    for r in rows.iter_mut().filter(|r| r.run == Run::Waiting) {
+                        (r.run, r.label, r.diff) = (Run::NotRun, not_done(&r.label, why), None);
+                    }
+                    continue;
+                }
+                Item::Card(Card::Question { ask }) => {
+                    let asked: Vec<&str> = ask.input["questions"].as_array().into_iter().flatten().filter_map(|q| q["question"].as_str()).collect();
+                    (t!("Pergunta sem resposta", "Unanswered question"), short(&asked.join(" "), 200))
+                }
+                Item::Card(Card::Plan { plan, .. }) => {
+                    let head = plan.lines().map(|l| l.trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or_default();
+                    (t!("Plano sem resposta", "Unanswered plan"), short(head, 200))
+                }
+                _ => continue,
+            };
+            *item = Item::Notice { tone: Tone::Past, title: title.into(), text, undo: Vec::new() };
+        }
         self.items.retain(|i| !matches!(i, Item::Card(_)));
     }
 
@@ -736,7 +814,7 @@ impl Chat {
                 }
                 Some(Beat::Finished(self.mood.take().unwrap_or(Mood::Neutro)))
             }
-            Event::Reply { .. } | Event::RateLimit { .. } | Event::Other(_) => None,
+            Event::Reply { .. } | Event::RateLimit { .. } | Event::LostConversation | Event::Other(_) => None,
         }
     }
 }
@@ -853,8 +931,32 @@ mod tests {
     }
 
     #[test]
+    fn cartao_cancelado_deixa_o_que_pedia() {
+        let ask = |tool: &str, input: serde_json::Value| {
+            crate::proto::parse(&serde_json::json!({"type": "control_request", "request_id": tool, "request": {"subtype": "can_use_tool", "tool_name": tool, "tool_use_id": "t1", "input": input, "permission_suggestions": []}}).to_string())
+        };
+        let mut c = Chat::default();
+        c.user("compila");
+        c.apply(&crate::proto::parse(&serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cargo build"}}]}}).to_string()));
+        c.apply(&ask("Bash", serde_json::json!({"command": "cargo build"})));
+        c.apply(&ask("AskUserQuestion", serde_json::json!({"questions": [{"question": "Qual cor?"}]})));
+        c.apply(&ask("ExitPlanMode", serde_json::json!({"plan": "\n# Criar cor.txt\n\n1. Criar"})));
+        c.expire_cards();
+        assert!(c.pending().is_none());
+        assert!(matches!(&c.items[1], Item::Tools(r) if r[0].run == Run::NotRun && r[0].label == "Não rodou cargo build: ficou sem resposta"));
+        let notices: Vec<(&str, &str)> = c.items.iter().filter_map(|i| if let Item::Notice { title, text, .. } = i { Some((title.as_str(), text.as_str())) } else { None }).collect();
+        assert_eq!(notices, [("Pergunta sem resposta", "Qual cor?"), ("Plano sem resposta", "Criar cor.txt")]);
+        // A sessão fecha depois: o motivo continua o verdadeiro.
+        c.abort_running();
+        assert!(matches!(&c.items[1], Item::Tools(r) if r[0].label.ends_with("ficou sem resposta")));
+    }
+
+    #[test]
     fn gerundio() {
         assert_eq!(doing("Rodou cargo test"), "Rodando cargo test");
+        assert_eq!(not_done("Rodou cargo test", "ficou sem resposta"), "Não rodou cargo test: ficou sem resposta");
+        assert_eq!(not_done("Looked for *.rs", "no answer"), "Didn't look for *.rs: no answer");
+        assert_eq!(not_done("Devland: get_wsl", "ficou sem resposta"), "Devland: get_wsl (cancelado: ficou sem resposta)");
         assert_eq!(doing("Subagente: x"), "Subagente: x");
         assert_eq!(doing("Ran cargo test"), "Running cargo test");
         assert_eq!(doing("Looked for *.rs"), "Looking for *.rs");

@@ -53,3 +53,9 @@ Escopo atual: ilhas flutuantes no desktop, visual Windows 11 (ADR 0002). M0–M5
 | 5 | Codex como cérebro do Wooglet (spike do `codex app-server` antes) | aprovação, `deny` e memória protegida como no Claude; senão para no spike | ⏸ fora da 1.3: spike feito (`swamp/SPIKE-CODEX.md`), regras ok com configuração estrita; os termos do login não dizem se um app novo pode usá-lo |
 | 6 | winget (ARM64 fica para depois) | atualizar pelo winget não quebra status line, autostart nem MCP | ◐ manifesto pronto (`scripts/winget-manifest.ps1`); depois da release: teste local de instalar e o PR no `winget-pkgs`; atualizar, só na versão seguinte |
 | 7 | Atualização pelo app, com assinatura própria do projeto (ADR 0008) | baixa, confere e pede ok; versão que não abre volta sozinha; nada entra sem assinatura | ◐ chave gerada; falta a 1ª troca real (a versão seguinte à 1.3.0) |
+
+## v1.4 (tarefa F-63 da Task Land)
+| # | Entrega | Critério | Status |
+|---|---|---|---|
+| 1 | O chat do Wooglet não trava mais depois do sono | dormir sempre libera a conversa; voltar durante o diário cancela o sono | 🟡 feito; falta validar |
+| 2 | Renomear sessões na Agent Land (lápis na linha; o nome vai ao Claude Code ao retomar) | o nome sobrevive a reiniciar o app; `/rename` do terminal aparece na ilha | ⏳ |

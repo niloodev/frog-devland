@@ -1,5 +1,14 @@
 # Validação visual (acumulada)
 
+## 1.4.0: o chat do Wooglet depois do sono (2026-12-29)
+Conferido por teste, também com o Claude Code de verdade (prazo do sono adiantado): cartão esperando, volta com o diário travado, queda no meio da resposta e acordar continuando a conversa. Com o app instalado:
+- [ ] **Cartão esperando**: pedir algo que precise de aprovação, sair por mais de 20 min e voltar: ele dormiu, a conversa mostra o que ficou sem resposta (comando, pergunta ou plano) e uma mensagem nova acorda e é respondida.
+- [ ] **Fila com ele dormindo**: a mensagem que esperava diz "vai quando ele acordar"; "Acordar" manda ela na hora. Clicar na caixa não esconde o botão.
+- [ ] **Escrever no lugar de aprovar**: o texto vai uma vez só, sem "Na fila".
+- [ ] **Compactar ou guardar no diário no meio de uma resposta**: vai uma vez só, depois que ela termina.
+- [ ] **PC suspenso**: conversar 3 vezes ou mais, suspender o PC por mais de 20 min, voltar e escrever logo: a resposta chega inteira e ele segue acordado (com o diário travado, em até 2 min).
+- [ ] **Monitor desligado ou desconectado** com a Swamp Land nele: ao voltar, o chat responde e continua a conversa.
+
 ## 1.3.0: atualização pelo app (2026-12-22)
 Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real pelo app será a da versão seguinte à 1.3.0. Com o app instalado:
 - [ ] **Escolher**: em Opções › Geral, "Versões novas" em Automático; "Versão" mostra "em dia".

@@ -44,6 +44,8 @@ pub enum Event {
     Init { session_id: String, model: String, permission_mode: Option<String>, mcp: Vec<(String, String)> },
     /// Mudou o modo de permissão (`system/status`).
     Mode(String),
+    /// A conversa do `--resume` não existe mais (o processo fecha em seguida).
+    LostConversation,
     /// Pedaço de texto da resposta.
     TextDelta { text: String, parent: Option<String> },
     /// O modelo está pensando (deltas de thinking).
@@ -148,6 +150,10 @@ pub fn parse(line: &str) -> Event {
         }
         "result" => {
             let sub = s(&v, "subtype");
+            // A conversa do `--resume` não existe mais (o texto cobre versões sem o motivo).
+            if s(&v, "startup_failure_reason") == "resume_target_not_found" || v.pointer("/errors/0").and_then(Value::as_str).is_some_and(|e| e.starts_with("No conversation found")) {
+                return Event::LostConversation;
+            }
             Event::Result {
                 ok: !v.get("is_error").and_then(Value::as_bool).unwrap_or(false),
                 interrupted: sub == "error_during_execution",

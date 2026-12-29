@@ -141,6 +141,7 @@ fn tool_rows<'a>(s: &'a Swamp, l: &Look, rows: &'a [ToolRow]) -> Element<'a, Msg
             Run::Waiting => (l.text(), l.caution()),
             Run::Done => (l.text_secondary(), l.text_tertiary()),
             Run::Failed(_) => (l.critical(), l.critical()),
+            Run::NotRun => (l.text_secondary(), l.text_tertiary()),
         };
         let label: Element<'a, Msg> = match r.run {
             // Em andamento no gerúndio; o passado só quando acabou.
@@ -348,7 +349,7 @@ fn card<'a>(s: &'a Swamp, l: &Look, c: &'a Card, has_text: bool) -> Element<'a, 
 
 fn notice_icon(t: Tone) -> Icon {
     match t {
-        Tone::Info => icons::INFO,
+        Tone::Info | Tone::Past => icons::INFO,
         Tone::Caution => icons::WARNING,
         Tone::Critical => icons::WARNING,
     }
@@ -358,6 +359,7 @@ fn notice_icon(t: Tone) -> Icon {
 fn notice<'a>(l: &Look, tone: Tone, icon: Icon, title: &'a str, desc: Element<'a, Msg>, action: Option<Element<'a, Msg>>) -> Element<'a, Msg> {
     let tint = match tone {
         Tone::Info => l.accent,
+        Tone::Past => l.text_secondary(),
         Tone::Caution => l.caution(),
         Tone::Critical => l.critical(),
     };
@@ -402,7 +404,16 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
                 };
                 let mut c = Column::new().push(body);
                 if *queued {
-                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, t!("Na fila: vai depois desta resposta", "Queued: goes after this reply")).color(l.text_tertiary())).push(button(ui::caption(l, t!("Tirar", "Remove")).color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
+                    let when = if s.chat.busy {
+                        t!("Na fila: vai depois desta resposta", "Queued: goes after this reply")
+                    } else if s.sleeping {
+                        t!("Na fila: vai quando ele acordar", "Queued: goes when he wakes up")
+                    } else if s.exited {
+                        t!("Na fila: vai ao reabrir", "Queued: goes when you reopen")
+                    } else {
+                        t!("Na fila: vai com a sua próxima mensagem", "Queued: goes with your next message")
+                    };
+                    c = c.push(Row::new().spacing(ui::GAP).align_y(Alignment::Center).push(ui::caption(l, when).color(l.text_tertiary())).push(button(ui::caption(l, t!("Tirar", "Remove")).color(l.accent)).padding([2, 4]).on_press(Msg::Unqueue(i, text.clone())).style(kit::row_style(l))));
                 }
                 bubble_in(l, w, true, *queued, c.into())
             }
@@ -448,6 +459,10 @@ fn chat<'a>(s: &'a Swamp, l: &Look, w: f32, has_text: bool) -> Element<'a, Msg> 
             Some((SleepWhy::Stuck, _)) => t!(
                 "Foi dormir sem terminar o diário. Depois de acordar, use ⋯ › Guardar no diário agora se quiser guardar algo.",
                 "Went to sleep without finishing the diary. Once he's awake, use ⋯ › Save to diary now if you want to keep something."
+            ),
+            Some((SleepWhy::Waiting, _)) => t!(
+                "Ficou 20 min esperando a sua resposta e cancelou o que ia fazer. Se ainda quiser, peça de novo.",
+                "Waited 20 min for your answer and canceled what he was about to do. Ask again if you still want it."
             ),
             Some((SleepWhy::Idle, true)) => t!(
                 "Ficou 20 min sem conversa e guardou no diário o que importava. Escreva qualquer coisa para acordar ele.",
