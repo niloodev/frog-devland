@@ -17,7 +17,8 @@ Conferido por teste, por captura e com o `--name` do Claude Code de verdade; no 
 - [ ] **Clique duplo** no lápis, no ✓ e no ×: nada abre nem é fixado sem querer.
 - [ ] **Retomar com nome novo**, no Windows e no WSL: o Claude Code mostra o nome (e na lista do `/resume`).
 - [ ] **`/rename` no terminal** depois de renomear na ilha: a ilha passa a mostrar o do terminal.
-- [ ] **Ilha estreita**: lápis, alfinete e ▷ cabem, e o título corta sem invadir os botões.
+- [ ] **Ilha estreita**: lápis, alfinete e ▷ cabem, o título corta sem invadir os botões e o horário aparece inteiro (vem antes do modelo).
+- [ ] **Task Land, Esc**: editando o nome do quadro ou da coluna, o título ou um item, Esc volta ao que era; Enter e clicar fora salvam. Na descrição, Esc conclui e grava.
 
 ## 1.3.0: atualização pelo app (2026-12-22)
 Conferido por teste com exes de verdade (`scripts/test-update.ps1`) e por captura (cenário `update`). A primeira troca real pelo app será a da versão seguinte à 1.3.0. Com o app instalado:

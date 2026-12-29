@@ -157,7 +157,7 @@ pub enum Msg {
     Input(String),
     /// Enter no campo.
     Submit,
-    /// Esc: cancela o arrasto ou fecha o campo ("novo …" descarta; os demais gravam), a pesquisa ou o painel.
+    /// Esc: cancela o arrasto ou fecha o campo sem gravar (só a descrição grava), a pesquisa ou o painel.
     Escape,
     /// Limpar a pesquisa e os filtros.
     ClearAll,
@@ -583,7 +583,7 @@ impl Tasks {
         if blank { self.apply(Op::DeleteTask { task: id }).1 } else { Task::none() }
     }
 
-    /// Fecha o campo aberto gravando o que há nele (Esc nos campos de "novo" descarta antes, em `update`);
+    /// Fecha o campo aberto gravando o que há nele (Esc descarta, em `update`);
     /// `submit` = Enter: nos de tarefa e item, reabre outro.
     fn commit_edit(&mut self, submit: bool) -> Task<Msg> {
         let Some(e) = self.edit.take() else { return Task::none() };
@@ -723,17 +723,13 @@ impl Tasks {
                 if self.cal.take().is_some() {
                     return Task::none();
                 }
-                // Campos de "novo" fecham sem criar; edição de algo existente confirma (como clicar fora).
-                if matches!(self.edit, Some(Edit::NewTask(..) | Edit::NewColumn(_) | Edit::NewCheck(_) | Edit::NewLabel(_))) {
-                    self.edit = None;
-                    return Task::none();
-                }
                 // Desistiu da tarefa nova sem escrever nada: fecha o painel (e a tarefa some).
                 if self.draft.is_some() && self.draft == self.open_id() && matches!(&self.edit, Some(Edit::Title(v)) if v.trim().is_empty()) {
                     return self.update(Msg::Back);
                 }
-                if self.edit.is_some() {
-                    return self.commit_edit(false);
+                // Campo de uma linha: fecha sem criar nem mudar (Enter ou clicar fora é que gravam).
+                if self.edit.take().is_some() {
+                    return Task::none();
                 }
                 if self.body.is_some() {
                     return self.finish_body();
@@ -1195,6 +1191,21 @@ mod tests {
         let _ = t.update(Msg::Submit);
         assert_eq!(titles(&t), ["Ligar", "Mais uma"]);
         assert!(matches!(&t.edit, Some(Edit::NewTask(_, v)) if v.is_empty()), "Enter reabre");
+        // Editando o que já existe, a mesma regra.
+        let id = new_task(&mut t, col, "Pagar", "");
+        let rename = |t: &mut Tasks, v: &str| {
+            let _ = t.update(Msg::Open(id));
+            let _ = t.update(Msg::StartEdit(Edit::Title("Pagar".into())));
+            let _ = t.update(Msg::Input(v.into()));
+        };
+        let title = |t: &Tasks| t.store.as_ref().unwrap().task(id).unwrap().title.clone();
+        rename(&mut t, "Pagar hoje");
+        let _ = t.update(Msg::Escape);
+        assert!(t.edit.is_none() && t.open_id() == Some(id), "o painel fica");
+        assert_eq!(title(&t), "Pagar");
+        rename(&mut t, "Pagar hoje");
+        let _ = t.keyboard_lost();
+        assert_eq!(title(&t), "Pagar hoje");
     }
 
     fn body(t: &Tasks, id: u64) -> String {

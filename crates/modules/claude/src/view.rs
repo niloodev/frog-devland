@@ -281,25 +281,24 @@ fn session_row<'a>(c: &'a Claude, l: &Look, s: &'a SessionRow) -> Element<'a, Ms
         parts.push("WSL");
     }
     parts.push(&s.project);
-    if !s.model.is_empty() {
-        parts.push(&s.model);
-    }
-    parts.push(match s.live {
-        Some(true) => t!("trabalhando", "working"),
-        Some(false) => t!("aguardando", "waiting"),
-        None => "",
-    });
     // Uma alocação por linha (a lista é refeita a cada redesenho): o horário é escrito direto.
     let mut second = String::with_capacity(64);
-    for p in parts.iter().filter(|p| !p.is_empty()) {
-        if !second.is_empty() {
-            second.push_str(" · ");
-        }
-        second.push_str(p);
-    }
-    if let (None, Some(w)) = (s.live, s.when) {
+    let add = |second: &mut String, p: std::fmt::Arguments| {
         use std::fmt::Write as _;
-        let _ = write!(second, "{}{w}", if second.is_empty() { "" } else { " · " });
+        let _ = write!(second, "{}{p}", if second.is_empty() { "" } else { " · " });
+    };
+    for p in parts.iter().filter(|p| !p.is_empty()) {
+        add(&mut second, format_args!("{p}"));
+    }
+    match (s.live, s.when) {
+        (Some(true), _) => add(&mut second, format_args!("{}", t!("trabalhando", "working"))),
+        (Some(false), _) => add(&mut second, format_args!("{}", t!("aguardando", "waiting"))),
+        (None, Some(w)) => add(&mut second, format_args!("{w}")),
+        (None, None) => {}
+    }
+    // Por último: em ilha estreita, é o modelo que corta, não o horário.
+    if !s.model.is_empty() {
+        add(&mut second, format_args!("{}", s.model));
     }
     // Estado só nas abertas (bolinha); fechadas, caixa vazia.
     let dot: Element<'a, Msg> = match s.live {
